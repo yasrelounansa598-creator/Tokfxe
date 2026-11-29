@@ -1726,14 +1726,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const answerCall = async () => {
-    if (!incomingCall?.callId) return;
+    const call = incomingCall;
+    const callId = call?.callId;
+    const partnerId = call?.partner?.id;
+    if (!call || !callId || !partnerId) {
+      showToast('بيانات المكالمة غير مكتملة؛ أعد المحاولة.');
+      return;
+    }
     if (!db || !currentUser?.uid) {
       showToast('يلزم تسجيل الدخول والاتصال بالخدمة لقبول المكالمة.');
       return;
     }
 
-    const call = incomingCall;
-    const callId = call.callId;
     activeCallIdRef.current = callId;
 
     try {
@@ -1742,7 +1746,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStreamRef.current = localStream;
 
       const signaling = createFirestoreSignalTransport(db, currentUser.uid, callId);
-      const peer = new P2PPeer(currentUser.uid, call.partner.id, callId, signaling, {
+      const peer = new P2PPeer(currentUser.uid, partnerId, callId, signaling, {
         onRemoteStream: (remoteStream) => {
           setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
         },
