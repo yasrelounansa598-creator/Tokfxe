@@ -61,6 +61,7 @@ export class P2PPeer {
     if (this.closed) return;
     const payload = message.payload;
     if (payload.type === "hangup") {
+      this.options.onHangup?.();
       this.close();
       return;
     }
