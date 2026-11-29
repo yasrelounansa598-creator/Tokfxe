@@ -1322,10 +1322,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           startedAt: room.createdAt || 'مباشر الآن',
           isPrivate: room.isPrivate,
         }));
-        setLiveRooms((previous) => {
-          const localOnly = previous.filter((item) => item.id.startsWith('live-') && !mapped.some((room) => room.id === item.id));
-          return [...mapped, ...localOnly];
-        });
+        setLiveRooms(mapped);
       } catch (error) {
         console.warn('[Tok Fxe LiveKit] Room discovery unavailable:', error);
       }
