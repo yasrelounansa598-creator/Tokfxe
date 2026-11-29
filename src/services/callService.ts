@@ -95,21 +95,28 @@ export async function acquireUserMedia(
 export async function initiateFirestoreCall(
   callData: Omit<FirestoreCallDoc, 'status' | 'createdAt'>
 ): Promise<string> {
-  if (!db) return callData.callId;
+  if (!db) throw new Error('Firestore is not configured; online calls are unavailable.');
 
-  try {
-    const callDocRef = doc(db, 'calls', callData.callId);
-    const payload: FirestoreCallDoc = {
-      ...callData,
-      status: 'ringing',
-      createdAt: new Date().toISOString(),
-    };
+  const callDocRef = doc(db, 'calls', callData.callId);
+  const payload: FirestoreCallDoc = {
+    ...callData,
+    status: 'ringing',
+    createdAt: new Date().toISOString(),
+  };
 
-    await setDoc(callDocRef, payload);
-  } catch (err) {
-    console.warn('[Tok Fxe Call] Firestore call initiation notice (publish firestore.rules to enable multi-device signaling):', err);
-  }
+  // Do not report a successful call if the invitation was not actually stored.
+  await setDoc(callDocRef, payload);
   return callData.callId;
+}
+
+/**
+ * Marks an incoming call as accepted. SDP/ICE exchange is handled by the P2P signaling mailbox.
+ */
+export async function acceptFirestoreCall(callId: string): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured; online calls are unavailable.');
+  await updateDoc(doc(db, 'calls', callId), {
+    status: 'accepted',
+  });
 }
 
 /**
