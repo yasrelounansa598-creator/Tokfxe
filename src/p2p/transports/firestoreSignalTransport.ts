@@ -44,8 +44,10 @@ function isSignalEnvelope(value: unknown): value is SignalEnvelope {
 export function createFirestoreSignalTransport(
   firestore: Firestore,
   localUserId: string,
+  conversationId: string,
 ): SignalTransport {
   if (!localUserId.trim()) throw new Error("An authenticated user ID is required for P2P signaling.");
+  if (!conversationId.trim()) throw new Error("A conversation ID is required for P2P signaling.");
 
   return {
     async send(message) {
@@ -55,7 +57,7 @@ export function createFirestoreSignalTransport(
       if (!message.to || message.to === localUserId) {
         throw new Error("A different recipient is required for P2P signaling.");
       }
-      if (!isSignalEnvelope(message)) {
+      if (message.conversationId !== conversationId || !isSignalEnvelope(message)) {
         throw new Error("Invalid P2P signaling message.");
       }
       await addDoc(collection(firestore, SIGNAL_COLLECTION), message);
@@ -65,6 +67,7 @@ export function createFirestoreSignalTransport(
       const inbox = query(
         collection(firestore, SIGNAL_COLLECTION),
         where("to", "==", localUserId),
+        where("conversationId", "==", conversationId),
       );
 
       return onSnapshot(inbox, (snapshot) => {
