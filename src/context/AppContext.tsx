@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import type { Room } from 'livekit-client';
 import {
   VideoItem,
   CommentItem,
@@ -49,6 +50,7 @@ import {
   mapFirebaseAuthError,
 } from '../firebase/config';
 import { db } from '../firebase/firestore';
+import { createLiveRoom, connectLiveRoom as connectToLiveKitRoom, fetchLiveRooms, endLiveRoom } from '../services/liveKitService';
 import {
   getUserProfile,
   getUserProfileByUsername,
@@ -123,6 +125,8 @@ interface AppContextType {
   activeLiveComments: LiveComment[];
   activeGiftBanner: { gift: LiveGift; senderName: string } | null;
   userCameraStream: MediaStream | null;
+  liveKitRoom: Room | null;
+  liveKitRoomName: string | null;
   lastStreamSummary: {
     title: string;
     duration: string;
@@ -304,6 +308,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeLiveComments, setActiveLiveComments] = useState<LiveComment[]>([]);
   const [activeGiftBanner, setActiveGiftBanner] = useState<{ gift: LiveGift; senderName: string } | null>(null);
   const [userCameraStream, setUserCameraStream] = useState<MediaStream | null>(null);
+  const [liveKitRoom, setLiveKitRoom] = useState<Room | null>(null);
+  const [liveKitRoomName, setLiveKitRoomName] = useState<string | null>(null);
   const [broadcastStartTime, setBroadcastStartTime] = useState<number | null>(null);
   const [lastStreamSummary, setLastStreamSummary] = useState<{
     title: string;
@@ -1285,6 +1291,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // Refresh real LiveKit rooms so other signed-in users can discover active broadcasts.
+  useEffect(() => {
+    if (!currentUser) return;
+    let mounted = true;
+    const refreshRooms = async () => {
+      try {
+        const remoteRooms = await fetchLiveRooms(currentUser);
+        if (!mounted) return;
+        const mapped: LiveStreamRoom[] = remoteRooms.map((room) => ({
+          id: room.roomName,
+          host: {
+            id: room.host.id,
+            name: room.host.name,
+            username: room.host.username,
+            avatar: room.host.avatar,
+            isVerified: room.host.isVerified,
+            isFollowed: false,
+            followersCount: room.host.followersCount,
+            isLive: true,
+          },
+          title: room.title,
+          coverUrl: room.host.avatar,
+          category: room.category,
+          type: room.type,
+          viewersCount: 1,
+          likesCount: 0,
+          diamondsCount: 0,
+          isCoHost: false,
+          startedAt: room.createdAt || 'مباشر الآن',
+          isPrivate: room.isPrivate,
+        }));
+        setLiveRooms((previous) => {
+          const localOnly = previous.filter((item) => item.id.startsWith('live-') && !mapped.some((room) => room.id === item.id));
+          return [...mapped, ...localOnly];
+        });
+      } catch (error) {
+        console.warn('[Tok Fxe LiveKit] Room discovery unavailable:', error);
+      }
+    };
+    refreshRooms();
+    const timer = window.setInterval(refreshRooms, 15000);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [currentUser]);
+
   // Live Stream Simulation Chatter
   useEffect(() => {
     if (!activeLiveRoom) return;
@@ -1341,53 +1394,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isPrivate?: boolean;
     type?: 'video' | 'audio';
   }) => {
-    let stream: MediaStream | null = null;
-    try {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: params.type !== 'audio' ? { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } } : false,
-          audio: true,
-        });
-      }
-    } catch {
-      showToast('تم تفعيل وضع استوديو البث الذكي 🎙️');
+    if (!currentUser) {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      showToast('سجّل الدخول أولاً لبدء البث المباشر');
+      return;
     }
 
-    setUserCameraStream(stream);
+    let createdRoomName: string | null = null;
+    try {
+      const type = params.type || 'video';
+      const created = await createLiveRoom(currentUser, {
+        title: params.title || 'بث مباشر جديد على FexTok 🚀',
+        category: params.category || 'سوالف ومواهب',
+        type,
+        isPrivate: Boolean(params.isPrivate),
+        host: {
+          id: currentUser.uid,
+          name: userProfile.name,
+          username: userProfile.username,
+          avatar: userProfile.avatar,
+          isVerified: userProfile.isVerified,
+          followersCount: userProfile.followersCount,
+        },
+      });
+      createdRoomName = created.roomName;
+      const connected = await connectToLiveKitRoom(currentUser, created.roomName, true, type);
+      const newRoom: LiveStreamRoom = {
+        id: created.roomName,
+        host: {
+          id: userProfile.id,
+          name: userProfile.name,
+          username: userProfile.username,
+          avatar: userProfile.avatar,
+          isVerified: userProfile.isVerified,
+          isFollowed: true,
+          followersCount: userProfile.followersCount,
+          isLive: true,
+        },
+        title: params.title || 'بث مباشر جديد على FexTok 🚀',
+        coverUrl: params.coverUrl || userProfile.avatar,
+        category: params.category || 'سوالف ومواهب',
+        type,
+        viewersCount: 1,
+        likesCount: 0,
+        diamondsCount: 0,
+        isCoHost: false,
+        startedAt: 'الآن',
+        isPrivate: params.isPrivate || false,
+      };
 
-    const newRoom: LiveStreamRoom = {
-      id: `live-${Date.now()}`,
-      host: {
-        id: userProfile.id,
-        name: userProfile.name,
-        username: userProfile.username,
-        avatar: userProfile.avatar,
-        isVerified: userProfile.isVerified,
-        isFollowed: true,
-        followersCount: userProfile.followersCount,
-        isLive: true,
-      },
-      title: params.title || 'بث مباشر جديد على FexTok 🚀',
-      coverUrl: params.coverUrl || userProfile.avatar,
-      category: params.category || 'سوالف ومواهب',
-      type: params.type || 'video',
-      viewersCount: 142,
-      likesCount: 520,
-      diamondsCount: 45,
-      isCoHost: false,
-      startedAt: 'الآن',
-      isPrivate: params.isPrivate || false,
-    };
-
-    setLiveRooms((prev) => [newRoom, ...prev]);
-    setActiveLiveRoom(newRoom);
-    setIsBroadcasting(true);
-    setBroadcastStartTime(Date.now());
-    setUserProfile((prev) => ({ ...prev, isLive: true }));
-    setIsSetupLiveModalOpen(false);
-
-    setActiveLiveComments([
-      {
+      setLiveKitRoom(connected.room);
+      setLiveKitRoomName(created.roomName);
+      setUserCameraStream(connected.mediaStream);
+      setLiveRooms((prev) => [newRoom, ...prev.filter((room) => room.id !== newRoom.id)]);
+      setActiveLiveRoom(newRoom);
+      setIsBroadcasting(true);
+      setBroadcastStartTime(Date.now());
+      setUserProfile((prev) => ({ ...prev, isLive: true }));
+      setIsSetupLiveModalOpen(false);
+      setActiveLiveComments([{
         id: 'lc-welcome',
         userId: 'system',
         userName: 'نظام FexTok',
@@ -1395,10 +1461,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         text: 'أهلاً بكم في البث المباشر! يرجى الالتزام بإرشادات مجتمع فيكس توك والاحترام المتبادل 🛡️',
         isHost: true,
         timestamp: 'الآن',
-      },
-    ]);
-
-    showToast('أنت الآن على الهواء مباشرة! 🔴');
+      }]);
+      showToast('اتصلت بغرفة LiveKit وأنت الآن على الهواء مباشرة! 🔴');
+    } catch (error) {
+      if (createdRoomName && currentUser) {
+        endLiveRoom(currentUser, createdRoomName).catch((endError) =>
+          console.warn('[Tok Fxe LiveKit] Could not close failed room:', endError)
+        );
+      }
+      console.error('[Tok Fxe LiveKit] Start broadcast failed:', error);
+      showToast(error instanceof Error ? `تعذر بدء البث: ${error.message}` : 'تعذر الاتصال بخدمة البث المباشر');
+    }
   };
 
   const endBroadcasting = () => {
@@ -1420,6 +1493,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const confirmEndStreamAndSave = (saveReplay: boolean) => {
+    if (liveKitRoom) {
+      liveKitRoom.disconnect();
+      setLiveKitRoom(null);
+    }
+    if (currentUser && liveKitRoomName) {
+      endLiveRoom(currentUser, liveKitRoomName).catch((error) =>
+        console.warn('[Tok Fxe LiveKit] Failed to mark room ended:', error)
+      );
+    }
+    setLiveKitRoomName(null);
     if (userCameraStream) {
       userCameraStream.getTracks().forEach((track) => track.stop());
       setUserCameraStream(null);
@@ -1458,20 +1541,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('تم إنهاء البث المباشر بنجاح');
   };
 
-  const joinLiveRoom = (roomId: string) => {
-    const room = liveRooms.find((r) => r.id === roomId);
-    if (room) {
+  const joinLiveRoom = async (roomId: string) => {
+    const room = liveRooms.find((item) => item.id === roomId);
+    if (!room || !currentUser) {
+      if (!currentUser) {
+        setAuthModalMode('login');
+        setIsAuthModalOpen(true);
+        showToast('سجّل الدخول لمشاهدة البث المباشر');
+      }
+      return;
+    }
+    try {
+      const connected = await connectToLiveKitRoom(currentUser, roomId, false);
+      setLiveKitRoom(connected.room);
+      setLiveKitRoomName(roomId);
+      setUserCameraStream(null);
       setActiveLiveRoom(room);
-      setActiveLiveComments([
-        {
-          id: `lc-join-${Date.now()}`,
-          userId: userProfile.id,
-          userName: userProfile.name,
-          userAvatar: userProfile.avatar,
-          text: `انضم ${userProfile.name} إلى البث المباشر 👋`,
-          timestamp: 'الآن',
-        },
-      ]);
+      setActiveLiveComments([{
+        id: `lc-join-${Date.now()}`,
+        userId: userProfile.id,
+        userName: userProfile.name,
+        userAvatar: userProfile.avatar,
+        text: `انضم ${userProfile.name} إلى البث المباشر 👋`,
+        timestamp: 'الآن',
+      }]);
+    } catch (error) {
+      console.error('[Tok Fxe LiveKit] Join room failed:', error);
+      showToast(error instanceof Error ? `تعذر الانضمام: ${error.message}` : 'تعذر الانضمام إلى البث');
     }
   };
 
@@ -1479,6 +1575,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isBroadcasting) {
       endBroadcasting();
     } else {
+      liveKitRoom?.disconnect();
+      setLiveKitRoom(null);
+      setLiveKitRoomName(null);
       setActiveLiveRoom(null);
     }
   };
@@ -2121,6 +2220,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeLiveComments,
         activeGiftBanner,
         userCameraStream,
+        liveKitRoom,
+        liveKitRoomName,
         lastStreamSummary,
         startBroadcasting,
         endBroadcasting,
