@@ -33,4 +33,5 @@ export interface PeerConnectionOptions {
   onDataChannel?: (channel: RTCDataChannel) => void;
   onStateChange?: (state: RTCPeerConnectionState) => void;
   onError?: (error: unknown) => void;
+  onHangup?: () => void;
 }
