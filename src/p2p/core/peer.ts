@@ -1,10 +1,15 @@
 import type { PeerConnectionOptions, SignalEnvelope, SignalTransport } from "./types";
 
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: "stun:stun.l.google.com:19302" },
+];
+
 export class P2PPeer {
   private readonly pc: RTCPeerConnection;
   private readonly unsubscribe: () => void;
   private readonly pendingCandidates: RTCIceCandidateInit[] = [];
   private remoteDescriptionReady = false;
+  private closed = false;
 
   constructor(
     private readonly localId: string,
@@ -13,7 +18,9 @@ export class P2PPeer {
     private readonly signaling: SignalTransport,
     private readonly options: PeerConnectionOptions = {},
   ) {
-    this.pc = new RTCPeerConnection({ iceServers: options.iceServers ?? [] });
+    this.pc = new RTCPeerConnection({
+      iceServers: options.iceServers ?? DEFAULT_ICE_SERVERS,
+    });
     this.pc.ontrack = (event) => {
       const stream = event.streams[0];
       if (stream) options.onRemoteStream?.(stream);
@@ -21,30 +28,37 @@ export class P2PPeer {
     this.pc.ondatachannel = (event) => options.onDataChannel?.(event.channel);
     this.pc.onconnectionstatechange = () => options.onStateChange?.(this.pc.connectionState);
     this.pc.onicecandidate = (event) => {
-      if (event.candidate) void this.send({ type: "ice", candidate: event.candidate.toJSON() });
+      if (event.candidate) {
+        void this.send({ type: "ice", candidate: event.candidate.toJSON() })
+          .catch((error) => options.onError?.(error));
+      }
     };
     this.unsubscribe = signaling.subscribe((message) => {
       if (message.from !== remoteId || message.to !== localId ||
           message.conversationId !== conversationId) return;
-      void this.handleSignal(message);
+      void this.handleSignal(message).catch((error) => options.onError?.(error));
     });
   }
 
   async addLocalStream(stream: MediaStream): Promise<void> {
+    if (this.closed) throw new Error("Peer connection is already closed.");
     for (const track of stream.getTracks()) this.pc.addTrack(track, stream);
   }
 
   createDataChannel(label = "fextok"): RTCDataChannel {
+    if (this.closed) throw new Error("Peer connection is already closed.");
     return this.pc.createDataChannel(label, { ordered: true });
   }
 
   async startCall(): Promise<void> {
+    if (this.closed) throw new Error("Peer connection is already closed.");
     const offer = await this.pc.createOffer();
     await this.pc.setLocalDescription(offer);
     await this.send({ type: "offer", sdp: offer });
   }
 
   private async handleSignal(message: SignalEnvelope): Promise<void> {
+    if (this.closed) return;
     const payload = message.payload;
     if (payload.type === "hangup") {
       this.close();
@@ -61,9 +75,10 @@ export class P2PPeer {
       await this.pc.setRemoteDescription(payload.sdp);
       this.remoteDescriptionReady = true;
       await this.flushCandidates();
+    } else if (this.remoteDescriptionReady) {
+      await this.pc.addIceCandidate(payload.candidate);
     } else {
-      if (this.remoteDescriptionReady) await this.pc.addIceCandidate(payload.candidate);
-      else this.pendingCandidates.push(payload.candidate);
+      this.pendingCandidates.push(payload.candidate);
     }
   }
 
@@ -85,11 +100,14 @@ export class P2PPeer {
   }
 
   async hangup(): Promise<void> {
-    await this.send({ type: "hangup" }).catch(() => undefined);
+    if (this.closed) return;
+    await this.send({ type: "hangup" }).catch((error) => this.options.onError?.(error));
     this.close();
   }
 
   close(): void {
+    if (this.closed) return;
+    this.closed = true;
     this.unsubscribe();
     this.pc.ontrack = null;
     this.pc.ondatachannel = null;
