@@ -16,9 +16,9 @@ for (const key of required) {
 // Normalize them once so JWTs are signed with the exact configured credentials.
 const livekitApiKey = process.env.LIVEKIT_API_KEY.trim();
 const livekitApiSecret = process.env.LIVEKIT_API_SECRET.trim();
-const livekitUrl = process.env.LIVEKIT_URL.trim().replace(/\\/+$/, '');
+const livekitUrl = process.env.LIVEKIT_URL.trim().replace(/\/+$/, '');
 const livekitHttpUrl = livekitUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
-if (!/^https?:\\/\\//i.test(livekitHttpUrl)) {
+if (!/^https?:\/\//i.test(livekitHttpUrl)) {
   throw new Error('LIVEKIT_URL must be a valid LiveKit Cloud URL (wss:// or https://)');
 }
 const livekitRoomService = new RoomServiceClient(livekitHttpUrl, livekitApiKey, livekitApiSecret);
