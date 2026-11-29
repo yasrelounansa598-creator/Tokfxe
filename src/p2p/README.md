@@ -14,7 +14,7 @@ This branch adds a local-first foundation and wires the existing voice/video cal
 ## Deployment requirements
 
 1. The app must run in a secure context (HTTPS or localhost) for Web Crypto, camera/microphone, and WebRTC.
-2. Deploy the updated root `firestore.rules` before using the new `p2pSignals` mailbox. The adapter expects Firebase Auth UIDs as peer IDs.
+2. Deploy the updated root `firestore.rules` before using the call-scoped `/calls/{callId}/signals` mailbox. Rules restrict invitations and signaling to the two authenticated call participants; the adapter expects Firebase Auth UIDs as peer IDs.
 3. Firestore is used only as a rendezvous/signaling mailbox. It does not carry audio/video media, but reads/writes are subject to Firebase Spark quotas and limits.
 4. The peer wrapper defaults to a public STUN server. STUN alone cannot guarantee connectivity across restrictive NATs/firewalls. Some networks require TURN; no TURN credentials are bundled.
 5. Test two signed-in devices on separate networks. Permission prompts, browser autoplay rules, background suspension, and carrier NAT behavior can affect calls.
