@@ -33,7 +33,6 @@ service cloud.firestore {
 
     function isCallParticipant(callId) {
       return exists(/databases/$(database)/documents/calls/$(callId))
-        && get(/databases/$(database)/documents/calls/$(callId)).data.status in ['ringing', 'accepted']
         && (
           get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid
           || get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
@@ -271,14 +270,44 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.receiverId is string
+        && request.resource.data.receiverId != request.auth.uid
         && request.resource.data.callId == callId
-        && request.resource.data.status in ['ringing', 'accepted', 'rejected', 'ended']
+        && request.resource.data.callType in ['voice', 'video']
+        && request.resource.data.status == 'ringing'
         && request.resource.data.createdAt is string;
 
-      allow update: if isSignedIn() && (
-        resource.data.callerId == request.auth.uid
-        || resource.data.receiverId == request.auth.uid
-      );
+      allow update: if isSignedIn()
+        && (
+          resource.data.callerId == request.auth.uid
+          || resource.data.receiverId == request.auth.uid
+        )
+        && request.resource.data.callId == resource.data.callId
+        && request.resource.data.callerId == resource.data.callerId
+        && request.resource.data.receiverId == resource.data.receiverId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.callType == resource.data.callType
+        && (
+          (
+            request.auth.uid == resource.data.receiverId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          )
+          || (
+            request.auth.uid == resource.data.receiverId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'rejected'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
+            && request.resource.data.endedAt is string
+          )
+          || (
+            resource.data.status in ['ringing', 'accepted']
+            && request.resource.data.status == 'ended'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
+            && request.resource.data.endedAt is string
+          )
+        );
 
       allow delete: if isSignedIn() && (
         resource.data.callerId == request.auth.uid
