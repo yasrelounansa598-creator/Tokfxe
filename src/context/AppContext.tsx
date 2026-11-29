@@ -1652,7 +1652,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { stream: localStream } = await acquireUserMedia(type, userProfile.name);
       localStreamRef.current = localStream;
 
-      const signaling = createFirestoreSignalTransport(db, currentUser.uid);
+      const signaling = createFirestoreSignalTransport(db, currentUser.uid, callId);
       const peer = new P2PPeer(currentUser.uid, partner.id, callId, signaling, {
         onRemoteStream: (remoteStream) => {
           setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
@@ -1741,7 +1741,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { stream: localStream } = await acquireUserMedia(call.callType, userProfile.name);
       localStreamRef.current = localStream;
 
-      const signaling = createFirestoreSignalTransport(db, currentUser.uid);
+      const signaling = createFirestoreSignalTransport(db, currentUser.uid, callId);
       const peer = new P2PPeer(currentUser.uid, call.partner.id, callId, signaling, {
         onRemoteStream: (remoteStream) => {
           setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
