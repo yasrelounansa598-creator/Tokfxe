@@ -32,4 +32,5 @@ export interface PeerConnectionOptions {
   onRemoteStream?: (stream: MediaStream) => void;
   onDataChannel?: (channel: RTCDataChannel) => void;
   onStateChange?: (state: RTCPeerConnectionState) => void;
+  onError?: (error: unknown) => void;
 }
