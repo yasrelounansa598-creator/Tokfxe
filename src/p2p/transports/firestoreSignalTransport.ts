@@ -7,7 +7,7 @@ import {
   where,
   type Firestore,
 } from "firebase/firestore";
-import type { SignalEnvelope, SignalPayload, SignalTransport } from "./types";
+import type { SignalEnvelope, SignalPayload, SignalTransport } from "../core/types";
 
 const SIGNAL_COLLECTION = "p2pSignals";
 const MAX_SIGNAL_TEXT_LENGTH = 200_000;
