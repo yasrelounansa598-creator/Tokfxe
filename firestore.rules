@@ -31,6 +31,21 @@ service cloud.firestore {
         ));
     }
 
+    function isCallPeerPair(callId, senderId, recipientId) {
+      return exists(/databases/$(database)/documents/calls/$(callId))
+        && get(/databases/$(database)/documents/calls/$(callId)).data.status in ['ringing', 'accepted']
+        && (
+          (
+            get(/databases/$(database)/documents/calls/$(callId)).data.callerId == senderId
+            && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == recipientId
+          )
+          || (
+            get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == senderId
+            && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == recipientId
+          )
+        );
+    }
+
     function canAccessParentPost(postId) {
       return exists(/databases/$(database)/documents/posts/$(postId))
         && canAccessPost(get(/databases/$(database)/documents/posts/$(postId)).data);
@@ -282,6 +297,11 @@ service cloud.firestore {
         && request.resource.data.conversationId is string
         && request.resource.data.conversationId.size() > 0
         && request.resource.data.conversationId.size() <= 160
+        && isCallPeerPair(
+          request.resource.data.conversationId,
+          request.auth.uid,
+          request.resource.data.to
+        )
         && request.resource.data.sentAt is int
         && request.resource.data.payload is map
         && request.resource.data.payload.type in ['offer', 'answer', 'ice', 'hangup']
@@ -301,9 +321,11 @@ service cloud.firestore {
         );
 
       allow read: if isSignedIn()
-        && resource.data.to == request.auth.uid;
+        && resource.data.to == request.auth.uid
+        && isCallPeerPair(resource.data.conversationId, resource.data.from, resource.data.to);
 
       allow delete: if isSignedIn()
+        && isCallPeerPair(resource.data.conversationId, resource.data.from, resource.data.to)
         && (
           resource.data.to == request.auth.uid
           || resource.data.from == request.auth.uid
