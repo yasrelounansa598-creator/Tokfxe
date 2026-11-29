@@ -315,11 +315,19 @@ service cloud.firestore {
       );
 
       match /callerCandidates/{candidateId} {
-        allow read, write: if isSignedIn();
+        allow read: if isCallParticipant(callId);
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCallParticipant(callId);
       }
 
       match /receiverCandidates/{candidateId} {
-        allow read, write: if isSignedIn();
+        allow read: if isCallParticipant(callId);
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCallParticipant(callId);
       }
 
       match /signals/{signalId} {
