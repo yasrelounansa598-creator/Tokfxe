@@ -9,7 +9,6 @@ import {
 } from "firebase/firestore";
 import type { SignalEnvelope, SignalPayload, SignalTransport } from "../core/types";
 
-const SIGNAL_COLLECTION = "p2pSignals";
 const MAX_SIGNAL_TEXT_LENGTH = 200_000;
 
 function isSignalPayload(value: unknown): value is SignalPayload {
@@ -60,14 +59,13 @@ export function createFirestoreSignalTransport(
       if (message.conversationId !== conversationId || !isSignalEnvelope(message)) {
         throw new Error("Invalid P2P signaling message.");
       }
-      await addDoc(collection(firestore, SIGNAL_COLLECTION), message);
+      await addDoc(collection(firestore, "calls", conversationId, "signals"), message);
     },
 
     subscribe(handler) {
       const inbox = query(
-        collection(firestore, SIGNAL_COLLECTION),
+        collection(firestore, "calls", conversationId, "signals"),
         where("to", "==", localUserId),
-        where("conversationId", "==", conversationId),
       );
 
       return onSnapshot(inbox, (snapshot) => {
