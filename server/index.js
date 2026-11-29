@@ -47,10 +47,55 @@ function safeRoomName() {
 
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'fextok-livekit-api' }));
 
+app.get('/api/livekit/rooms', requireUser, async (req, res) => {
+  try {
+    const snapshot = await db.collection('liveRooms').where('status', '==', 'live').limit(50).get();
+    const rooms = snapshot.docs
+      .map(doc => ({ ...doc.data(), roomName: doc.id }))
+      .filter(room => !room.isPrivate || room.ownerUid === req.user.uid)
+      .sort((a, b) => {
+        const aTime = a.createdAt?.toMillis?.() || 0;
+        const bTime = b.createdAt?.toMillis?.() || 0;
+        return bTime - aTime;
+      })
+      .map(room => ({
+        roomName: room.roomName,
+        title: room.title || 'بث مباشر',
+        category: room.category || 'عام',
+        type: room.type === 'audio' ? 'audio' : 'video',
+        isPrivate: Boolean(room.isPrivate),
+        host: room.host || {
+          id: room.ownerUid,
+          name: 'مستخدم FexTok',
+          username: '',
+          avatar: '',
+          isVerified: false,
+          followersCount: 0,
+        },
+        createdAt: room.createdAt?.toDate?.()?.toISOString?.() || null,
+      }));
+    return res.json({ rooms });
+  } catch (error) {
+    console.error('List rooms failed:', error);
+    return res.status(500).json({ error: 'Could not list live rooms' });
+  }
+});
+
 app.post('/api/livekit/rooms', requireUser, async (req, res) => {
   try {
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 100) : '';
     const category = typeof req.body?.category === 'string' ? req.body.category.trim().slice(0, 40) : 'عام';
+    const type = req.body?.type === 'audio' ? 'audio' : 'video';
+    const isPrivate = Boolean(req.body?.isPrivate);
+    const suppliedHost = req.body?.host && typeof req.body.host === 'object' ? req.body.host : {};
+    const host = {
+      id: req.user.uid,
+      name: typeof suppliedHost.name === 'string' ? suppliedHost.name.slice(0, 60) : 'مستخدم FexTok',
+      username: typeof suppliedHost.username === 'string' ? suppliedHost.username.slice(0, 30) : '',
+      avatar: typeof suppliedHost.avatar === 'string' ? suppliedHost.avatar.slice(0, 500) : '',
+      isVerified: Boolean(suppliedHost.isVerified),
+      followersCount: Number.isFinite(suppliedHost.followersCount) ? Math.max(0, suppliedHost.followersCount) : 0,
+    };
     if (!title) return res.status(400).json({ error: 'A live title is required' });
 
     const roomName = safeRoomName();
@@ -59,6 +104,9 @@ app.post('/api/livekit/rooms', requireUser, async (req, res) => {
       ownerUid: req.user.uid,
       title,
       category,
+      type,
+      isPrivate,
+      host,
       status: 'live',
       createdAt: FieldValue.serverTimestamp(),
       endedAt: null,
@@ -81,6 +129,9 @@ app.post('/api/livekit/token', requireUser, async (req, res) => {
     }
 
     const isOwner = roomSnap.get('ownerUid') === req.user.uid;
+    if (roomSnap.get('isPrivate') && !isOwner) {
+      return res.status(403).json({ error: 'This live room is private' });
+    }
     const identity = req.user.uid;
     const token = new AccessToken(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET, {
       identity,
