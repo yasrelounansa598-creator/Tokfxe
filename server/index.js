@@ -4,13 +4,24 @@ import cors from 'cors';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import crypto from 'node:crypto';
 
 const required = ['FIREBASE_SERVICE_ACCOUNT_JSON', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_URL'];
 for (const key of required) {
-  if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
+  if (!process.env[key]?.trim()) throw new Error(`Missing required environment variable: ${key}`);
 }
+
+// Render environment values can accidentally contain surrounding whitespace.
+// Normalize them once so JWTs are signed with the exact configured credentials.
+const livekitApiKey = process.env.LIVEKIT_API_KEY.trim();
+const livekitApiSecret = process.env.LIVEKIT_API_SECRET.trim();
+const livekitUrl = process.env.LIVEKIT_URL.trim().replace(/\\/+$/, '');
+const livekitHttpUrl = livekitUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+if (!/^https?:\\/\\//i.test(livekitHttpUrl)) {
+  throw new Error('LIVEKIT_URL must be a valid LiveKit Cloud URL (wss:// or https://)');
+}
+const livekitRoomService = new RoomServiceClient(livekitHttpUrl, livekitApiKey, livekitApiSecret);
 
 const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
 if (!getApps().length) initializeApp({ credential: cert(serviceAccount) });
@@ -46,6 +57,22 @@ function safeRoomName() {
 }
 
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'fextok-livekit-api' }));
+
+// This endpoint verifies that the configured API key/secret pair is accepted by
+// the same LiveKit project before clients attempt WebSocket token authentication.
+app.get('/health/livekit', async (_req, res) => {
+  try {
+    await livekitRoomService.listRooms();
+    return res.json({ ok: true, livekit: 'connected' });
+  } catch (error) {
+    console.error('LiveKit credential verification failed:', error?.message || error);
+    return res.status(503).json({
+      ok: false,
+      livekit: 'unavailable',
+      error: 'LiveKit rejected the configured API credentials or URL. Verify that LIVEKIT_API_KEY, LIVEKIT_API_SECRET and LIVEKIT_URL belong to the same LiveKit project.',
+    });
+  }
+});
 
 app.get('/api/livekit/rooms', requireUser, async (req, res) => {
   try {
@@ -111,7 +138,7 @@ app.post('/api/livekit/rooms', requireUser, async (req, res) => {
       createdAt: FieldValue.serverTimestamp(),
       endedAt: null,
     });
-    return res.status(201).json({ roomName, livekitUrl: process.env.LIVEKIT_URL });
+    return res.status(201).json({ roomName, livekitUrl });
   } catch (error) {
     console.error('Create room failed:', error);
     return res.status(500).json({ error: 'Could not create live room' });
@@ -133,7 +160,7 @@ app.post('/api/livekit/token', requireUser, async (req, res) => {
       return res.status(403).json({ error: 'This live room is private' });
     }
     const identity = req.user.uid;
-    const token = new AccessToken(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET, {
+    const token = new AccessToken(livekitApiKey, livekitApiSecret, {
       identity,
       ttl: '10m',
       metadata: JSON.stringify({ uid: req.user.uid }),
@@ -145,7 +172,7 @@ app.post('/api/livekit/token', requireUser, async (req, res) => {
       canPublish: isOwner,
       canPublishData: true,
     });
-    return res.json({ token: await token.toJwt(), livekitUrl: process.env.LIVEKIT_URL });
+    return res.json({ token: await token.toJwt(), livekitUrl });
   } catch (error) {
     console.error('Issue token failed:', error);
     return res.status(500).json({ error: 'Could not issue LiveKit token' });
