@@ -2,16 +2,18 @@ import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth } from 'firebase/auth';
 
 /**
- * Firebase Web Client Configuration
- * Loaded securely from Vite environment variables (VITE_FIREBASE_*)
+ * Firebase Web Client Configuration.
+ * Environment variables override the public client defaults for deployment builds.
  */
 export const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyB4g39srxW8OIBgQemPTLwv-0UhsOEAe0w',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'tok-fxe.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'tok-fxe',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'tok-fxe.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '768418991396',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:768418991396:web:191f0cf6dde765a61af7b1',
+  databaseURL: 'https://tok-fxe-default-rtdb.firebaseio.com',
+  measurementId: 'G-67K5S5LJ5Z',
 };
 
 /**
