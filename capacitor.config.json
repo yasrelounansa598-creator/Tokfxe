@@ -1,0 +1,11 @@
+{
+  "appId": "com.tokfxe.mobile",
+  "appName": "Tokfxe",
+  "webDir": "dist",
+  "android": {
+    "path": "android-capacitor"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
