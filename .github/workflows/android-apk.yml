@@ -10,7 +10,6 @@ on:
       - "bun.lock"
       - "vite.config.ts"
       - "index.html"
-      - "capacitor.config.json"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
@@ -25,7 +24,7 @@ jobs:
   build-apk:
     name: Build installable Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Checkout Tokfxe
         uses: actions/checkout@v4
@@ -34,7 +33,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -45,13 +43,11 @@ jobs:
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install web and Capacitor dependencies
-        run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+      - name: Install project dependencies
+        run: npm install --legacy-peer-deps
 
       - name: Build Tokfxe web application
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
@@ -60,13 +56,39 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: npm run build
 
-      - name: Generate native Android project and sync web app
+      # Build in a clean staging directory so the existing Android/Compose
+      # prototype in this repository remains untouched.
+      - name: Create Capacitor Android wrapper
         run: |
+          mkdir -p /tmp/tokfxe-capacitor
+          cp -R dist /tmp/tokfxe-capacitor/dist
+          cd /tmp/tokfxe-capacitor
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init "Tokfxe" "com.tokfxe.mobile" --web-dir dist
           npx cap add android
           npx cap sync android
 
+      - name: Add camera and microphone permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("/tmp/tokfxe-capacitor/android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          marker = '<uses-permission android:name="android.permission.INTERNET" />'
+          extra = marker + '''
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+          '''
+          if "android.permission.CAMERA" not in s:
+              s = s.replace(marker, extra)
+          p.write_text(s)
+          PY
+
       - name: Build debug APK
-        working-directory: android-capacitor
+        working-directory: /tmp/tokfxe-capacitor/android
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
@@ -75,6 +97,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Tokfxe-Android-APK
-          path: android-capacitor/app/build/outputs/apk/debug/app-debug.apk
+          path: /tmp/tokfxe-capacitor/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
