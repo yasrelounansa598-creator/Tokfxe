@@ -76,16 +76,15 @@ import {
   subscribeToPostComments,
 } from '../services/interactionService';
 import {
-  RTC_CONFIG,
   acquireUserMedia,
   initiateFirestoreCall,
-  answerFirestoreCall,
+  acceptFirestoreCall,
   endFirestoreCall,
-  sendFirestoreIceCandidate,
   subscribeToIncomingCalls,
   subscribeToCallSession,
-  subscribeToRemoteIceCandidates,
 } from '../services/callService';
+import { P2PPeer } from '../p2p/core/peer';
+import { createFirestoreSignalTransport } from '../p2p/transports/firestoreSignalTransport';
 
 interface AppContextType {
   // Navigation
@@ -272,11 +271,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved ? JSON.parse(saved) : INITIAL_CALL_LOGS;
   });
 
-  // WebRTC Peer Connection & Stream References
-  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  // P2P WebRTC peer and local media lifecycle
+  const p2pPeerRef = useRef<P2PPeer | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const callSessionUnsubRef = useRef<(() => void) | null>(null);
-  const iceCandidatesUnsubRef = useRef<(() => void) | null>(null);
   const activeCallIdRef = useRef<string | null>(null);
 
 
@@ -1618,13 +1616,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStreamRef.current = null;
     }
 
-    if (peerConnectionRef.current) {
-      try {
-        peerConnectionRef.current.close();
-      } catch (e) {
-        console.warn('[Tok Fxe WebRTC] Error closing peer connection:', e);
-      }
-      peerConnectionRef.current = null;
+    if (p2pPeerRef.current) {
+      p2pPeerRef.current.close();
+      p2pPeerRef.current = null;
     }
 
     if (callSessionUnsubRef.current) {
@@ -1632,21 +1626,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       callSessionUnsubRef.current = null;
     }
 
-    if (iceCandidatesUnsubRef.current) {
-      iceCandidatesUnsubRef.current();
-      iceCandidatesUnsubRef.current = null;
-    }
-
     activeCallIdRef.current = null;
     setActiveCall(null);
     setIncomingCall(null);
   };
 
-  // Calling System Engine with real WebRTC & Firestore Signaling
+  // Calling system: Firestore is used only for the invitation/signaling mailbox.
+  // Audio/video media is exchanged directly over the WebRTC peer connection.
   const startCall = async (partner: Creator, type: 'voice' | 'video') => {
     const whoCanCall = userProfile?.securitySettings?.whoCanCall ?? 'friends';
     if (whoCanCall === 'no_one') {
       showToast('المكالمات معطلة في إعدادات الخصوصية لديك ⚙️');
+      return;
+    }
+    if (!db || !currentUser?.uid || !partner.id) {
+      showToast('يلزم تسجيل الدخول والاتصال بالخدمة لبدء مكالمة عبر الإنترنت.');
       return;
     }
 
@@ -1655,38 +1649,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       showToast(`جارِ الاتصال بـ ${partner.name}... 📞`);
-
-      // 1. Acquire Camera and/or Microphone
       const { stream: localStream } = await acquireUserMedia(type, userProfile.name);
       localStreamRef.current = localStream;
 
-      // 2. Initialize RTCPeerConnection with STUN/TURN
-      const pc = new RTCPeerConnection(RTC_CONFIG);
-      peerConnectionRef.current = pc;
-
-      // 3. Add local tracks
-      localStream.getTracks().forEach((track) => {
-        pc.addTrack(track, localStream);
+      const signaling = createFirestoreSignalTransport(db, currentUser.uid, callId);
+      const peer = new P2PPeer(currentUser.uid, partner.id, callId, signaling, {
+        onRemoteStream: (remoteStream) => {
+          setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
+        },
+        onStateChange: (state) => {
+          if (state === 'connected') {
+            setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
+          } else if (state === 'failed') {
+            showToast('تعذر إنشاء اتصال مباشر. قد تحتاج الشبكة إلى خادم TURN.');
+            void endFirestoreCall(callId, 'ended');
+            cleanupCallResources();
+          }
+        },
+        onHangup: () => {
+          showToast('أنهى الطرف الآخر المكالمة');
+          void endFirestoreCall(callId, 'ended');
+          cleanupCallResources();
+        },
+        onError: (error) => {
+          console.warn('[Tok Fxe P2P] Call signaling error:', error);
+          showToast('حدث خطأ أثناء تبادل بيانات الاتصال.');
+        },
       });
+      p2pPeerRef.current = peer;
+      await peer.addLocalStream(localStream);
 
-      // 4. Handle incoming remote tracks
-      pc.ontrack = (event) => {
-        const remoteStream = event.streams[0];
-        setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
-      };
-
-      // 5. Send ICE candidates to Firestore
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          sendFirestoreIceCandidate(callId, 'caller', event.candidate);
-        }
-      };
-
-      // 6. Generate SDP Offer
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-
-      // 7. Update active call state immediately
       setActiveCall({
         callId,
         isActive: true,
@@ -1701,95 +1693,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isConnecting: true,
       });
 
-      // 8. Write call record with offer to Firestore
-      if (db && currentUser?.uid) {
-        await initiateFirestoreCall({
-          callId,
-          callerId: currentUser.uid,
-          callerName: userProfile.name,
-          callerUsername: userProfile.username,
-          callerAvatar: userProfile.avatar,
-          receiverId: partner.id,
-          receiverName: partner.name,
-          receiverUsername: partner.username,
-          receiverAvatar: partner.avatar,
-          callType: type,
-          offer: { type: offer.type as RTCSdpType, sdp: offer.sdp || '' },
-        });
+      await initiateFirestoreCall({
+        callId,
+        callerId: currentUser.uid,
+        callerName: userProfile.name,
+        callerUsername: userProfile.username,
+        callerAvatar: userProfile.avatar,
+        receiverId: partner.id,
+        receiverName: partner.name,
+        receiverUsername: partner.username,
+        receiverAvatar: partner.avatar,
+        callType: type,
+      });
 
-        // 9. Listen for receiver's answer and state transitions
-        callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
-          if (!pc.currentRemoteDescription && updatedCall.answer) {
-            await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.answer as RTCSessionDescriptionInit));
-            setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
-          }
-          if (updatedCall.status === 'rejected') {
-            showToast('تم رفض المكالمة من الطرف الآخر');
-            cleanupCallResources();
-          } else if (updatedCall.status === 'ended') {
-            showToast('أنهى الطرف الآخر المكالمة');
-            cleanupCallResources();
-          }
-        });
+      callSessionUnsubRef.current = subscribeToCallSession(callId, (updatedCall) => {
+        if (updatedCall.status === 'rejected') {
+          showToast('تم رفض المكالمة من الطرف الآخر');
+          cleanupCallResources();
+        } else if (updatedCall.status === 'ended') {
+          showToast('أنهى الطرف الآخر المكالمة');
+          cleanupCallResources();
+        }
+      });
 
-        // 10. Listen for remote ICE candidates
-        iceCandidatesUnsubRef.current = subscribeToRemoteIceCandidates(callId, 'receiver', async (candidate) => {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-          } catch (e) {
-            console.warn('[Tok Fxe WebRTC] Error adding receiver ICE candidate:', e);
-          }
-        });
-      } else {
-        // Fallback for offline demo: loopback local stream after 800ms
-        setTimeout(() => {
-          setActiveCall((prev) => (prev ? { ...prev, remoteStream: localStream, isConnecting: false } : null));
-        }, 800);
-      }
+      await peer.startCall();
     } catch (err) {
-      console.error('[Tok Fxe WebRTC] Error starting call:', err);
-      showToast('تعذر بدء المكالمة، تأكد من صلاحيات الكاميرا');
+      console.error('[Tok Fxe P2P] Error starting call:', err);
+      showToast(err instanceof Error ? err.message : 'تعذر بدء المكالمة.');
+      void endFirestoreCall(callId, 'ended');
       cleanupCallResources();
     }
   };
 
   const answerCall = async () => {
-    if (!incomingCall?.callId) return;
-    const callId = incomingCall.callId;
+    const call = incomingCall;
+    const callId = call?.callId;
+    const partnerId = call?.partner?.id;
+    if (!call || !callId || !partnerId) {
+      showToast('بيانات المكالمة غير مكتملة؛ أعد المحاولة.');
+      return;
+    }
+    if (!db || !currentUser?.uid) {
+      showToast('يلزم تسجيل الدخول والاتصال بالخدمة لقبول المكالمة.');
+      return;
+    }
+
     activeCallIdRef.current = callId;
 
     try {
       showToast('جارِ الاتصال بالمكالمة... 🟢');
-
-      // 1. Acquire Local Camera/Mic
-      const { stream: localStream } = await acquireUserMedia(incomingCall.callType, userProfile.name);
+      const { stream: localStream } = await acquireUserMedia(call.callType, userProfile.name);
       localStreamRef.current = localStream;
 
-      // 2. Initialize RTCPeerConnection
-      const pc = new RTCPeerConnection(RTC_CONFIG);
-      peerConnectionRef.current = pc;
-
-      // 3. Add local tracks
-      localStream.getTracks().forEach((track) => {
-        pc.addTrack(track, localStream);
+      const signaling = createFirestoreSignalTransport(db, currentUser.uid, callId);
+      const peer = new P2PPeer(currentUser.uid, partnerId, callId, signaling, {
+        onRemoteStream: (remoteStream) => {
+          setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
+        },
+        onStateChange: (state) => {
+          if (state === 'connected') {
+            setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
+          } else if (state === 'failed') {
+            showToast('تعذر إنشاء اتصال مباشر. قد تحتاج الشبكة إلى خادم TURN.');
+            void endFirestoreCall(callId, 'ended');
+            cleanupCallResources();
+          }
+        },
+        onHangup: () => {
+          showToast('أنهى الطرف الآخر المكالمة');
+          void endFirestoreCall(callId, 'ended');
+          cleanupCallResources();
+        },
+        onError: (error) => {
+          console.warn('[Tok Fxe P2P] Call signaling error:', error);
+          showToast('حدث خطأ أثناء تبادل بيانات الاتصال.');
+        },
       });
+      p2pPeerRef.current = peer;
+      await peer.addLocalStream(localStream);
 
-      // 4. Handle incoming remote tracks
-      pc.ontrack = (event) => {
-        const remoteStream = event.streams[0];
-        setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
-      };
-
-      // 5. Send ICE candidates as receiver
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          sendFirestoreIceCandidate(callId, 'receiver', event.candidate);
-        }
-      };
-
-      // 6. Transition state
       setActiveCall({
-        ...incomingCall,
+        ...call,
         isIncoming: false,
         localStream,
         remoteStream: null,
@@ -1797,33 +1781,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setIncomingCall(null);
 
-      // 7. Subscribe to call session to receive offer and update with answer
-      callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
-        if (updatedCall.offer && !pc.currentRemoteDescription) {
-          await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.offer as RTCSessionDescriptionInit));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await answerFirestoreCall(callId, answer);
-          setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
-        }
-
-        if (updatedCall.status === 'ended') {
-          showToast('أنهى الطرف الآخر المكالمة');
+      callSessionUnsubRef.current = subscribeToCallSession(callId, (updatedCall) => {
+        if (updatedCall.status === 'ended' || updatedCall.status === 'rejected') {
+          showToast('انتهت المكالمة من الطرف الآخر');
           cleanupCallResources();
         }
       });
 
-      // 8. Listen for caller's ICE candidates
-      iceCandidatesUnsubRef.current = subscribeToRemoteIceCandidates(callId, 'caller', async (candidate) => {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (e) {
-          console.warn('[Tok Fxe WebRTC] Error adding caller ICE candidate:', e);
-        }
-      });
+      await acceptFirestoreCall(callId);
     } catch (err) {
-      console.error('[Tok Fxe WebRTC] Error answering call:', err);
-      showToast('تعذر قبول المكالمة');
+      console.error('[Tok Fxe P2P] Error answering call:', err);
+      showToast(err instanceof Error ? err.message : 'تعذر قبول المكالمة.');
+      void endFirestoreCall(callId, 'rejected');
       cleanupCallResources();
     }
   };

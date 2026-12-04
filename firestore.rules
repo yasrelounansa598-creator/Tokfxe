@@ -31,6 +31,29 @@ service cloud.firestore {
         ));
     }
 
+    function isCallParticipant(callId) {
+      return exists(/databases/$(database)/documents/calls/$(callId))
+        && (
+          get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid
+          || get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+        );
+    }
+
+    function isCallPeerPair(callId, senderId, recipientId) {
+      return exists(/databases/$(database)/documents/calls/$(callId))
+        && get(/databases/$(database)/documents/calls/$(callId)).data.status in ['ringing', 'accepted']
+        && (
+          (
+            get(/databases/$(database)/documents/calls/$(callId)).data.callerId == senderId
+            && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == recipientId
+          )
+          || (
+            get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == senderId
+            && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == recipientId
+          )
+        );
+    }
+
     function canAccessParentPost(postId) {
       return exists(/databases/$(database)/documents/posts/$(postId))
         && canAccessPost(get(/databases/$(database)/documents/posts/$(postId)).data);
@@ -247,14 +270,44 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.receiverId is string
+        && request.resource.data.receiverId != request.auth.uid
         && request.resource.data.callId == callId
-        && request.resource.data.status in ['ringing', 'accepted', 'rejected', 'ended']
+        && request.resource.data.callType in ['voice', 'video']
+        && request.resource.data.status == 'ringing'
         && request.resource.data.createdAt is string;
 
-      allow update: if isSignedIn() && (
-        resource.data.callerId == request.auth.uid
-        || resource.data.receiverId == request.auth.uid
-      );
+      allow update: if isSignedIn()
+        && (
+          resource.data.callerId == request.auth.uid
+          || resource.data.receiverId == request.auth.uid
+        )
+        && request.resource.data.callId == resource.data.callId
+        && request.resource.data.callerId == resource.data.callerId
+        && request.resource.data.receiverId == resource.data.receiverId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.callType == resource.data.callType
+        && (
+          (
+            request.auth.uid == resource.data.receiverId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          )
+          || (
+            request.auth.uid == resource.data.receiverId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'rejected'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
+            && request.resource.data.endedAt is string
+          )
+          || (
+            resource.data.status in ['ringing', 'accepted']
+            && request.resource.data.status == 'ended'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
+            && request.resource.data.endedAt is string
+          )
+        );
 
       allow delete: if isSignedIn() && (
         resource.data.callerId == request.auth.uid
@@ -262,11 +315,58 @@ service cloud.firestore {
       );
 
       match /callerCandidates/{candidateId} {
-        allow read, write: if isSignedIn();
+        allow read: if isCallParticipant(callId);
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCallParticipant(callId);
       }
 
       match /receiverCandidates/{candidateId} {
-        allow read, write: if isSignedIn();
+        allow read: if isCallParticipant(callId);
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCallParticipant(callId);
+      }
+
+      match /signals/{signalId} {
+        allow create: if isSignedIn()
+          && isCallPeerPair(callId, request.auth.uid, request.resource.data.to)
+          && request.resource.data.version == 1
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.to is string
+          && request.resource.data.conversationId == callId
+          && request.resource.data.sentAt is int
+          && request.resource.data.payload is map
+          && request.resource.data.payload.type in ['offer', 'answer', 'ice', 'hangup']
+          && (
+            (
+              request.resource.data.payload.type in ['offer', 'answer']
+              && request.resource.data.payload.sdp is map
+              && request.resource.data.payload.sdp.sdp is string
+              && request.resource.data.payload.sdp.sdp.size() > 0
+              && request.resource.data.payload.sdp.sdp.size() <= 200000
+            )
+            || (
+              request.resource.data.payload.type == 'ice'
+              && request.resource.data.payload.candidate is map
+            )
+            || request.resource.data.payload.type == 'hangup'
+          );
+
+        allow read: if isSignedIn()
+          && resource.data.to == request.auth.uid
+          && isCallParticipant(callId);
+
+        allow delete: if isSignedIn()
+          && isCallParticipant(callId)
+          && (
+            resource.data.to == request.auth.uid
+            || resource.data.from == request.auth.uid
+          );
+
+        allow update: if false;
       }
     }
 

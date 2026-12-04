@@ -19,5 +19,15 @@
   "background_color": "#05070B",
   "theme_color": "#05070B",
   "display": "standalone",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "id": "/",
+  "scope": "/",
+  "lang": "ar",
+  "dir": "rtl",
+  "categories": [
+    "social",
+    "entertainment",
+    "video"
+  ],
+  "prefer_related_applications": false
 }

@@ -55,120 +55,15 @@ export interface FirestoreCallDoc {
 }
 
 /**
- * Generates an animated synthetic media stream with canvas + audio oscillator.
- * Guarantees that if a physical webcam is missing, denied, or in an iframe/test,
- * the WebRTC peer connection still successfully transmits real video/audio frames!
- */
-export function createSyntheticMediaStream(callType: 'voice' | 'video', label = 'Tok Fxe Live'): MediaStream {
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 640;
-  const ctx = canvas.getContext('2d');
-
-  let animFrameId: number;
-  let t = 0;
-
-  function draw() {
-    if (!ctx) return;
-    t += 0.05;
-
-    // Background gradient
-    const grad = ctx.createLinearGradient(0, 0, 480, 640);
-    grad.addColorStop(0, '#07090E');
-    grad.addColorStop(0.5, '#0E1424');
-    grad.addColorStop(1, '#1A0B2E');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 480, 640);
-
-    // Neon pulsing circle
-    const cx = 240 + Math.sin(t) * 30;
-    const cy = 280 + Math.cos(t) * 20;
-    const radius = 90 + Math.sin(t * 2) * 15;
-
-    const radialGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, radius);
-    radialGrad.addColorStop(0, '#00D9FF');
-    radialGrad.addColorStop(0.7, '#8A2BFF');
-    radialGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = radialGrad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    // App Watermark & Label
-    ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.fillText('Tok Fxe Video Call 📹', 240, 440);
-
-    ctx.font = '16px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = '#00D9FF';
-    ctx.fillText(label, 240, 475);
-
-    animFrameId = requestAnimationFrame(draw);
-  }
-
-  draw();
-
-  // Create video track from canvas (30 FPS)
-  const videoStream = canvas.captureStream(30);
-  const videoTrack = videoStream.getVideoTracks()[0];
-
-  // Create subtle audio tone for WebRTC audio negotiation
-  let audioTrack: MediaStreamTrack | null = null;
-  try {
-    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioContextClass) {
-      const audioCtx = new AudioContextClass();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      const dest = audioCtx.createMediaStreamDestination();
-
-      osc.frequency.setValueAtTime(440, audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.001, audioCtx.currentTime); // very quiet carrier tone
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start();
-
-      audioTrack = dest.stream.getAudioTracks()[0];
-    }
-  } catch {
-    // Audio synthesis fallback optional
-  }
-
-  const tracks: MediaStreamTrack[] = [];
-  if (callType === 'video' && videoTrack) {
-    tracks.push(videoTrack);
-  }
-  if (audioTrack) {
-    tracks.push(audioTrack);
-  }
-
-  const compositeStream = new MediaStream(tracks);
-
-  // Clean up canvas loop when track ends
-  if (videoTrack) {
-    videoTrack.addEventListener('ended', () => {
-      cancelAnimationFrame(animFrameId);
-    });
-  }
-
-  return compositeStream;
-}
-
-/**
- * Safely requests camera & microphone streams.
- * If user denies or device lacks hardware camera, falls back cleanly to synthetic stream.
+ * Requests real camera/microphone devices. Never substitutes generated media:
+ * a synthetic stream can make a call appear connected while transmitting no user audio/video.
  */
 export async function acquireUserMedia(
   callType: 'voice' | 'video',
-  customLabel = 'الكاميرا المحلية'
-): Promise<{ stream: MediaStream; isSynthetic: boolean }> {
+  _customLabel = 'الكاميرا المحلية'
+): Promise<{ stream: MediaStream; isSynthetic: false }> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-    console.warn('[Tok Fxe Call] navigator.mediaDevices not supported, using fallback stream.');
-    return {
-      stream: createSyntheticMediaStream(callType, customLabel),
-      isSynthetic: true,
-    };
+    throw new Error('المكالمات تتطلب HTTPS ومتصفحاً يدعم الوصول إلى الكاميرا والميكروفون.');
   }
 
   try {
@@ -188,12 +83,9 @@ export async function acquireUserMedia(
       },
     });
     return { stream, isSynthetic: false };
-  } catch (err: unknown) {
-    console.warn('[Tok Fxe Call] getUserMedia failed or was rejected. Falling back to synthetic media:', err);
-    return {
-      stream: createSyntheticMediaStream(callType, customLabel),
-      isSynthetic: true,
-    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown device error';
+    throw new Error(`تعذر الوصول إلى الكاميرا أو الميكروفون: ${reason}`);
   }
 }
 
@@ -203,21 +95,28 @@ export async function acquireUserMedia(
 export async function initiateFirestoreCall(
   callData: Omit<FirestoreCallDoc, 'status' | 'createdAt'>
 ): Promise<string> {
-  if (!db) return callData.callId;
+  if (!db) throw new Error('Firestore is not configured; online calls are unavailable.');
 
-  try {
-    const callDocRef = doc(db, 'calls', callData.callId);
-    const payload: FirestoreCallDoc = {
-      ...callData,
-      status: 'ringing',
-      createdAt: new Date().toISOString(),
-    };
+  const callDocRef = doc(db, 'calls', callData.callId);
+  const payload: FirestoreCallDoc = {
+    ...callData,
+    status: 'ringing',
+    createdAt: new Date().toISOString(),
+  };
 
-    await setDoc(callDocRef, payload);
-  } catch (err) {
-    console.warn('[Tok Fxe Call] Firestore call initiation notice (publish firestore.rules to enable multi-device signaling):', err);
-  }
+  // Do not report a successful call if the invitation was not actually stored.
+  await setDoc(callDocRef, payload);
   return callData.callId;
+}
+
+/**
+ * Marks an incoming call as accepted. SDP/ICE exchange is handled by the P2P signaling mailbox.
+ */
+export async function acceptFirestoreCall(callId: string): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured; online calls are unavailable.');
+  await updateDoc(doc(db, 'calls', callId), {
+    status: 'accepted',
+  });
 }
 
 /**
