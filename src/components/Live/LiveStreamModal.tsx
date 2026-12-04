@@ -116,7 +116,7 @@ export const LiveStreamModal: React.FC = () => {
                   isPrivate ? 'bg-[#FE2C55]/20 text-[#FE2C55] border border-[#FE2C55]/40' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
                 }`}
               >
-                {isPrivate ? 'الأصدقاء فقط 🔒' : 'عام للجميع 🌍'}
+                {isPrivate ? 'خاص بالمضيف فقط 🔒' : 'عام للجميع 🌍'}
               </button>
             </div>
 

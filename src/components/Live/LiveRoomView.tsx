@@ -21,6 +21,7 @@ import { useApp } from '../../context/AppContext';
 import { GiftDrawer } from './GiftDrawer';
 import { InviteCoHostDrawer } from './InviteCoHostDrawer';
 import { EndStreamModal } from './EndStreamModal';
+import { LiveKitRemoteStage } from './LiveKitRemoteStage';
 
 interface FloatingHeartItem {
   id: number;
@@ -35,6 +36,7 @@ export const LiveRoomView: React.FC = () => {
     leaveLiveRoom,
     isBroadcasting,
     userCameraStream,
+    liveKitRoom,
     activeLiveComments,
     activeGiftBanner,
     sendLiveComment,
@@ -123,6 +125,8 @@ export const LiveRoomView: React.FC = () => {
                 muted
                 className={`w-full h-full object-cover ${cameraFlipped ? 'scale-x-[-1]' : ''}`}
               />
+            ) : !isBroadcasting && liveKitRoom ? (
+              <LiveKitRemoteStage room={liveKitRoom} />
             ) : (
               <video
                 src={activeLiveRoom.streamUrl || '/videos/fextok_cyber_city.mp4'}
@@ -148,6 +152,8 @@ export const LiveRoomView: React.FC = () => {
                   muted
                   className={`w-full h-full object-cover ${cameraFlipped ? 'scale-x-[-1]' : ''}`}
                 />
+              ) : !isBroadcasting && liveKitRoom ? (
+                <LiveKitRemoteStage room={liveKitRoom} />
               ) : (
                 <video
                   src={activeLiveRoom.streamUrl || '/videos/fextok_cyber_city.mp4'}
