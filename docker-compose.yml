@@ -7,7 +7,7 @@ services:
     container_name: tokfxe-web
     restart: unless-stopped
     ports:
-      - "${TOKFXE_HTTP_PORT:-8080}:80"
+      - "${TOKFXE_HTTP_PORT:-8090}:80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
       interval: 30s
