@@ -14,3 +14,27 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  tokfxe-https:
+    image: caddy:2-alpine
+    container_name: tokfxe-https
+    restart: unless-stopped
+    profiles: ["https"]
+    depends_on:
+      tokfxe-web:
+        condition: service_healthy
+    environment:
+      TOKFXE_DOMAIN: ${TOKFXE_DOMAIN:?Set TOKFXE_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
