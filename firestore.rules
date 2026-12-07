@@ -43,7 +43,15 @@ service cloud.firestore {
       allow read: if isSignedIn();
 
       allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'usernameLowercase', 'email',
+          'photoURL', 'bio', 'createdAt', 'updatedAt', 'isPrivate',
+          'followersCount', 'followingCount', 'postsCount', 'isVerified'
+        ])
         && request.resource.data.uid == userId
+        && request.resource.data.displayName is string
+        && request.resource.data.username is string
+        && request.resource.data.email is string
         && request.resource.data.followersCount == 0
         && request.resource.data.followingCount == 0
         && request.resource.data.postsCount == 0
@@ -91,11 +99,8 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/usernames/$(username)).data.uid == request.auth.uid
         );
 
-      allow update: if isSignedIn()
-        && resource.data.uid == request.auth.uid;
-
-      allow delete: if isSignedIn()
-        && resource.data.uid == request.auth.uid;
+      // Username reservations are immutable from clients to prevent hijacking.
+      allow update, delete: if false;
     }
 
     // -------------------------------------------------
@@ -284,13 +289,6 @@ service cloud.firestore {
         && request.resource.data.callType == resource.data.callType
         && request.resource.data.createdAt == resource.data.createdAt
         && (
-          // The caller may publish/update only the initial offer while ringing.
-          (request.auth.uid == resource.data.callerId
-            && resource.data.status == 'ringing'
-            && request.resource.data.status == 'ringing'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer'])
-            && validCallDescription(request.resource.data.offer))
-          ||
           // Only the receiver may accept and publish an SDP answer.
           (request.auth.uid == resource.data.receiverId
             && resource.data.status == 'ringing'
@@ -318,6 +316,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid;
         allow create: if isSignedIn()
           && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid
+          && get(/databases/$(database)/documents/calls/$(callId)).data.status in ['ringing', 'accepted']
           && request.resource.data.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'])
           && request.resource.data.candidate is string;
         allow update, delete: if false;
@@ -328,6 +327,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid;
         allow create: if isSignedIn()
           && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+          && get(/databases/$(database)/documents/calls/$(callId)).data.status in ['ringing', 'accepted']
           && request.resource.data.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'])
           && request.resource.data.candidate is string;
         allow update, delete: if false;
