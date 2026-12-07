@@ -34,6 +34,22 @@ normally block camera/microphone access there. For real remote users, configure 
 domain with DNS pointing to this computer, forward TCP ports 80 and 443 on the
 router, and terminate HTTPS with a trusted certificate (for example, Caddy).
 
+## Public HTTPS (requires a domain)
+
+After the domain points to this computer and router ports 80/TCP and 443/TCP are
+forwarded to it, copy the example environment file and edit the domain/email:
+
+```bash
+cp .env.example .env
+nano .env
+docker compose --profile https up -d --build
+docker compose ps
+```
+
+Set `TOKFXE_DOMAIN` to your real domain and `ACME_EMAIL` to an email address.
+Do not use the example values. The Caddy profile obtains and renews the HTTPS
+certificate automatically when DNS and inbound ports are configured correctly.
+
 ## Current scope and next server phase
 
 This first deployment serves the web client only. Firestore still provides the
