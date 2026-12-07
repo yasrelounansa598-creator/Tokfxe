@@ -790,13 +790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteAccount = () => {
-    localStorage.clear();
-    setIsAuthenticated(false);
-    setIsSettingsModalOpen(false);
-    showToast('تم حذف الحساب نهائياً');
-    setTimeout(() => {
-      window.location.reload();
-    }, 1000);
+    showToast('حذف الحساب نهائياً غير متاح بعد. لم يتم حذف حسابك أو بياناتك.');
   };
 
   // Video Interactions
@@ -1500,6 +1494,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const sendLiveGift = (giftId: string) => {
+    if (currentUser) {
+      showToast('إرسال الهدايا المدفوعة غير مفعّل للحسابات المسجلة حتى يكتمل نظام الرصيد الآمن.');
+      return;
+    }
     const gift = GIFTS_CATALOG.find((g) => g.id === giftId);
     if (!gift || !activeLiveRoom) return;
 
@@ -1908,25 +1906,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [activeCall?.isActive]);
 
   // Wallet Purchases (Google Play Billing simulation)
-  const buyCoins = (pkg: CoinPackage) => {
-    const totalAdded = pkg.coins + (pkg.bonusCoins || 0);
-    setUserProfile((prev) => ({
-      ...prev,
-      coinsBalance: prev.coinsBalance + totalAdded,
-    }));
-
-    const tx: WalletTransaction = {
-      id: `tx-${Date.now()}`,
-      type: 'purchase',
-      amount: totalAdded,
-      description: `شراء ${totalAdded} عملة عبر Google Play (${pkg.priceUSD}$)`,
-      timestamp: 'الآن',
-    };
-    setWalletTransactions((prev) => [tx, ...prev]);
-
-    soundEffects.playCommentSent();
-    showToast(`تم شراء ${totalAdded} عملة بنجاح عبر Google Play! 🪙`);
-    setIsWalletModalOpen(false);
+  const buyCoins = (_pkg: CoinPackage) => {
+    showToast('شراء العملات غير مفعّل بعد. لم يتم تنفيذ أي دفع أو إضافة رصيد.');
   };
 
   // Direct Messaging
