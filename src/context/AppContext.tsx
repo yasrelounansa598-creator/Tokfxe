@@ -1740,15 +1740,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             console.warn('[Tok Fxe WebRTC] Error adding receiver ICE candidate:', e);
           }
         });
-      } else {
-        // Fallback for offline demo: loopback local stream after 800ms
-        setTimeout(() => {
-          setActiveCall((prev) => (prev ? { ...prev, remoteStream: localStream, isConnecting: false } : null));
-        }, 800);
       }
     } catch (err) {
       console.error('[Tok Fxe WebRTC] Error starting call:', err);
-      showToast('تعذر بدء المكالمة، تأكد من صلاحيات الكاميرا');
+      showToast('تعذر بدء المكالمة. تحقق من HTTPS وصلاحيات الكاميرا والميكروفون والاتصال.');
       cleanupCallResources();
     }
   };
@@ -1823,7 +1818,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     } catch (err) {
       console.error('[Tok Fxe WebRTC] Error answering call:', err);
-      showToast('تعذر قبول المكالمة');
+      showToast('تعذر قبول المكالمة. تحقق من HTTPS وصلاحيات الكاميرا والميكروفون.');
       cleanupCallResources();
     }
   };
