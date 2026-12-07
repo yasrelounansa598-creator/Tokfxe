@@ -239,34 +239,98 @@ service cloud.firestore {
     // -------------------------------------------------
     // 5. Video and Voice Calls
     // -------------------------------------------------
+    function isCallParticipant(callData) {
+      return isSignedIn()
+        && (callData.callerId == request.auth.uid
+          || callData.receiverId == request.auth.uid);
+    }
+
+    function validCallDescription(value) {
+      return value is map
+        && value.keys().hasOnly(['type', 'sdp'])
+        && value.type in ['offer', 'answer']
+        && value.sdp is string
+        && value.sdp.size() > 0
+        && value.sdp.size() <= 100000;
+    }
+
     match /calls/{callId} {
-      allow read: if isSignedIn() && (
-        resource.data.callerId == request.auth.uid
-        || resource.data.receiverId == request.auth.uid
-      );
+      allow read: if isCallParticipant(resource.data);
 
       allow create: if isSignedIn()
-        && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'callId', 'callerId', 'callerName', 'callerUsername', 'callerAvatar',
+          'receiverId', 'receiverName', 'receiverUsername', 'receiverAvatar',
+          'callType', 'status', 'offer', 'createdAt'
+        ])
         && request.resource.data.callId == callId
-        && request.resource.data.status in ['ringing', 'accepted', 'rejected', 'ended']
-        && request.resource.data.createdAt is string;
+        && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.receiverId is string
+        && request.resource.data.receiverId != request.auth.uid
+        && request.resource.data.callType in ['voice', 'video']
+        && request.resource.data.status == 'ringing'
+        && request.resource.data.createdAt is string
+        && request.resource.data.callerName is string
+        && request.resource.data.callerUsername is string
+        && request.resource.data.receiverName is string
+        && request.resource.data.receiverUsername is string
+        && (!('offer' in request.resource.data)
+          || validCallDescription(request.resource.data.offer));
 
-      allow update: if isSignedIn() && (
-        resource.data.callerId == request.auth.uid
-        || resource.data.receiverId == request.auth.uid
-      );
+      allow update: if isCallParticipant(resource.data)
+        && request.resource.data.callId == resource.data.callId
+        && request.resource.data.callerId == resource.data.callerId
+        && request.resource.data.receiverId == resource.data.receiverId
+        && request.resource.data.callType == resource.data.callType
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          // The caller may publish/update only the initial offer while ringing.
+          (request.auth.uid == resource.data.callerId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'ringing'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer'])
+            && validCallDescription(request.resource.data.offer))
+          ||
+          // Only the receiver may accept and publish an SDP answer.
+          (request.auth.uid == resource.data.receiverId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answer'])
+            && validCallDescription(request.resource.data.answer))
+          ||
+          // Only the receiver may reject a ringing call.
+          (request.auth.uid == resource.data.receiverId
+            && resource.data.status == 'ringing'
+            && request.resource.data.status == 'rejected'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt']))
+          ||
+          // Either participant may end an established or ringing call.
+          (request.resource.data.status == 'ended'
+            && resource.data.status in ['ringing', 'accepted']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
+            && request.resource.data.endedAt is string)
+        );
 
-      allow delete: if isSignedIn() && (
-        resource.data.callerId == request.auth.uid
-        || resource.data.receiverId == request.auth.uid
-      );
+      allow delete: if false;
 
       match /callerCandidates/{candidateId} {
-        allow read, write: if isSignedIn();
+        allow read: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid;
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'])
+          && request.resource.data.candidate is string;
+        allow update, delete: if false;
       }
 
       match /receiverCandidates/{candidateId} {
-        allow read, write: if isSignedIn();
+        allow read: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'])
+          && request.resource.data.candidate is string;
+        allow update, delete: if false;
       }
     }
 
