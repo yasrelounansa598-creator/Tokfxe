@@ -22,7 +22,7 @@ docker compose ps
 docker compose logs -f tokfxe-web
 ```
 
-Open `http://SERVER_LAN_IP:8080` from a device on the same network.
+Open `http://SERVER_LAN_IP:8090` from a device on the same network.
 Set `TOKFXE_HTTP_PORT` in the shell or a local, untracked `.env` file to change
 the port. Never commit production secrets or a populated `.env` file.
 
