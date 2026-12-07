@@ -24,7 +24,10 @@ docker compose logs -f tokfxe-web
 
 Open `http://SERVER_LAN_IP:8090` from a device on the same network.
 Set `TOKFXE_HTTP_PORT` in the shell or a local, untracked `.env` file to change
-the port. Never commit production secrets or a populated `.env` file.
+the port. The example file contains placeholder Firebase web settings: replace
+them with your existing Firebase web-app values, or remove those placeholder
+`VITE_FIREBASE_*` lines to use the project's existing client defaults. Never put
+Firebase Admin credentials or other server secrets in any `VITE_*` variable.
 
 ## Important browser requirement
 
