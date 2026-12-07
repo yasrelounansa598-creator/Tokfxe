@@ -12,8 +12,8 @@ import {
 import { db } from '../firebase/firestore';
 
 /**
- * WebRTC ICE Server Configuration:
- * Public Google STUN servers + OpenRelay TURN servers for NAT / symmetric firewall traversal.
+ * WebRTC ICE configuration. Production TURN credentials must be supplied by
+ * the authenticated server; shared public TURN credentials are intentionally removed.
  */
 export const RTC_CONFIG: RTCConfiguration = {
   // STUN assists direct peer-to-peer connections. Production TURN credentials
@@ -50,7 +50,7 @@ export interface FirestoreCallDoc {
  */
 export async function acquireUserMedia(
   callType: 'voice' | 'video'
-): Promise<{ stream: MediaStream; isSynthetic: false }> {
+): Promise<{ stream: MediaStream }> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('MEDIA_DEVICES_UNAVAILABLE');
   }
@@ -71,7 +71,7 @@ export async function acquireUserMedia(
     throw new Error('REQUIRED_MEDIA_TRACK_MISSING');
   }
 
-  return { stream, isSynthetic: false };
+  return { stream };
 }
 
 /**
