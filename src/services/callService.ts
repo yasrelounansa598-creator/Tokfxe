@@ -92,7 +92,8 @@ export async function initiateFirestoreCall(
 
     await setDoc(callDocRef, payload);
   } catch (err) {
-    console.warn('[Tok Fxe Call] Firestore call initiation notice (publish firestore.rules to enable multi-device signaling):', err);
+    console.error('[Tok Fxe Call] Firestore call initiation failed:', err);
+    throw err;
   }
   return callData.callId;
 }
