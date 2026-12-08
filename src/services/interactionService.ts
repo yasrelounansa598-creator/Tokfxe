@@ -201,10 +201,13 @@ export function subscribeToPostComments(
         callback(comments);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        console.warn('[Tok Fxe] Comments subscription warning:', error);
+        callback([]);
       }
     );
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    console.warn('[Tok Fxe] Failed to initialize comments subscription:', error);
+    callback([]);
+    return () => {};
   }
 }

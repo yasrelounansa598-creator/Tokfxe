@@ -1,0 +1,62 @@
+name: tokfxe-backend
+
+services:
+  tokfxe-postgres:
+    image: postgres:16-alpine
+    container_name: tokfxe-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tokfxe}
+      POSTGRES_USER: ${POSTGRES_USER:-tokfxe_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in backend/.env}
+    volumes:
+      - tokfxe-postgres-data:/var/lib/postgresql/data
+    networks:
+      - tokfxe-backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tokfxe_user} -d ${POSTGRES_DB:-tokfxe}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  tokfxe-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tokfxe-api
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
+      PORT: "8091"
+      POSTGRES_HOST: tokfxe-postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-tokfxe}
+      POSTGRES_USER: ${POSTGRES_USER:-tokfxe_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in backend/.env}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tokfxe_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in backend/.env}@tokfxe-postgres:5432/${POSTGRES_DB:-tokfxe}
+    ports:
+      - "127.0.0.1:8091:8091"
+    depends_on:
+      tokfxe-postgres:
+        condition: service_healthy
+    networks:
+      - tokfxe-backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8091/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  tokfxe-backend-network:
+    name: tokfxe-backend-network
+    driver: bridge
+
+volumes:
+  tokfxe-postgres-data:
+    name: tokfxe-postgres-data

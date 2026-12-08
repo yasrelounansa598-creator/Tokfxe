@@ -151,11 +151,14 @@ export function subscribeToPublicPosts(
         callback(posts);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        console.warn('[Tok Fxe] Public posts subscription warning:', error);
+        callback([]);
       }
     );
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    console.warn('[Tok Fxe] Failed to initialize public posts subscription:', error);
+    callback([]);
+    return () => {};
   }
 }
 
