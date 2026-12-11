@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { X, Coins, ShoppingBag, History, Info, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { COIN_PACKAGES } from '../../data/mockData';
+import { GIFTS_CATALOG } from '../../data/mockData';
 
 export const WalletModal: React.FC = () => {
-  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletDiamondsEarned, walletLoading, walletError, refreshWallet, currentUser } = useApp();
+  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletDiamondsEarned, walletInventory, supporterLevel, creatorLevel, buyGift, walletLoading, walletError, refreshWallet, currentUser } = useApp();
   const [activeTab, setActiveTab] = useState<'store' | 'history'>('store');
 
   if (!isWalletModalOpen) return null;
@@ -29,7 +29,7 @@ export const WalletModal: React.FC = () => {
         {/* Current Balance Card */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-transparent border border-amber-500/30 mb-4 shrink-0 flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-amber-300 font-bold block mb-0.5">رصيدك الحالي</span>
+            <span className="text-[11px] text-amber-300 font-bold block mb-0.5">رصيد العملات الداخلي</span>
             <div className="flex items-center gap-2">
               <Coins className="w-6 h-6 text-amber-400" />
               <span className="text-2xl font-black text-white font-mono">{walletBalance === null ? '—' : walletBalance.toLocaleString('ar-DZ')}</span>
@@ -41,9 +41,15 @@ export const WalletModal: React.FC = () => {
             <span>الرصيد من خادم المحفظة فقط</span>
           </div>
         </div>
-        <div className="mb-4 flex items-center justify-between rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-3 py-2 text-xs">
-          <span className="text-slate-300">الماسات المكتسبة</span>
-          <span className="font-bold text-cyan-300">{walletDiamondsEarned === null ? '—' : walletDiamondsEarned.toLocaleString('ar-DZ')}</span>
+        <div className="mb-4 grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-3 py-2 text-xs">
+            <span className="text-slate-300 block">مستوى الداعم</span>
+            <strong className="text-cyan-300">Lv. {supporterLevel ?? '—'}</strong>
+          </div>
+          <div className="rounded-xl border border-purple-400/20 bg-purple-400/5 px-3 py-2 text-xs">
+            <span className="text-slate-300 block">مستوى المبدع</span>
+            <strong className="text-purple-300">Lv. {creatorLevel ?? '—'}</strong>
+          </div>
         </div>
 
         {walletLoading && (
@@ -71,7 +77,7 @@ export const WalletModal: React.FC = () => {
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span>شحن العملات</span>
+            <span>متجر الهدايا</span>
           </button>
 
           <button
@@ -88,45 +94,24 @@ export const WalletModal: React.FC = () => {
         {/* Tab 1: Store Packages */}
         {activeTab === 'store' ? (
           <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5 no-scrollbar">
-            {COIN_PACKAGES.map((pkg) => (
-              <div
-                key={pkg.id}
-                className="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10 hover:border-amber-400/50 transition-all"
-              >
+            {GIFTS_CATALOG.map((gift) => (
+              <div key={gift.id} className="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
-                    <Coins className="w-5 h-5 text-amber-400" />
-                  </div>
+                  <span className="text-3xl">{gift.icon}</span>
                   <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-black text-white font-mono">{pkg.coins}</span>
-                      <span className="text-xs text-slate-300 font-bold">عملة</span>
-                      {pkg.bonusCoins && (
-                        <span className="px-1.5 py-0.2 bg-emerald-500/20 text-emerald-400 text-[9px] font-bold rounded">
-                          +{pkg.bonusCoins} مجاناً
-                        </span>
-                      )}
-                    </div>
-                    {pkg.popular && (
-                      <span className="text-[10px] text-amber-400 font-bold block mt-0.5">
-                        ⭐ الباقة الأكثر طلباً
-                      </span>
-                    )}
+                    <span className="text-sm font-bold text-white block">{gift.nameAr}</span>
+                    <span className="text-[10px] text-slate-400">في مخزونك: {walletInventory[gift.id] || 0}</span>
+                    <span className="text-[10px] text-amber-300 block">{gift.diamonds.toLocaleString('ar-DZ')} عملة</span>
                   </div>
                 </div>
-
-                <button
-                  disabled
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-extrabold text-xs shadow-md active:scale-95 transition-transform flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                >
-                  <span>قريباً</span>
+                <button onClick={() => void buyGift(gift.id)} disabled={!currentUser || walletBalance === null || walletLoading || walletBalance < gift.diamonds} className="px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs disabled:opacity-40 disabled:cursor-not-allowed">
+                  شراء وحفظ
                 </button>
               </div>
             ))}
-
-            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-[10px] text-slate-400 flex items-center gap-2 mt-3">
-              <Info className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>الشحن غير مفعّل بعد. الوسائل المستهدفة: بريدي موب، البطاقة الذهبية، CIB، وGoogle Play. لن يُضاف أي رصيد قبل تأكيد الدفع من الخادم.</span>
+            <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-[10px] leading-5 text-slate-400">
+              تشتري الهدية مرة واحدة وتصبح ملكاً لك داخل مخزونك. يمكنك الاحتفاظ بها أو إهداؤها لمستخدم آخر. لا توجد عمليات تحويل إلى أموال أو رهانات أو صناديق حظ.
+              <p className="mt-1 text-amber-200">شحن العملات بالوسائل الجزائرية وGoogle Play سيُفعّل بعد ربط بوابات الدفع والتحقق من عملياتها على الخادم.</p>
             </div>
           </div>
         ) : (
