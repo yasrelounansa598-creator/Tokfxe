@@ -164,7 +164,7 @@ export const InboxView: React.FC = () => {
                   <button
                     onClick={() => {
                       setShowChatOptions(false);
-                      showToast('تم كتم إشعارات المحادثة 🔕');
+                      showToast('ميزة كتم إشعارات المحادثة غير مفعّلة بعد.');
                     }}
                     className="w-full px-3 py-2 text-right text-xs text-slate-300 hover:bg-white/5"
                   >
@@ -173,7 +173,7 @@ export const InboxView: React.FC = () => {
                   <button
                     onClick={() => {
                       setShowChatOptions(false);
-                      showToast('تم مسح المحادثة محلياً 🗑️');
+                      showToast('حذف المحادثة غير متاح حالياً؛ لم يتم حذف أي بيانات.');
                     }}
                     className="w-full px-3 py-2 text-right text-xs text-slate-400 hover:bg-white/5 border-t border-white/5"
                   >
