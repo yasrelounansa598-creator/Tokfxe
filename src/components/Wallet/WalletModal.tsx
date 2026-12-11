@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { X, Coins, ShoppingBag, History, Info, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { X, Coins, ShoppingBag, History, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { GIFTS_CATALOG } from '../../data/mockData';
 
 export const WalletModal: React.FC = () => {
-  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletDiamondsEarned, walletInventory, supporterLevel, creatorLevel, buyGift, walletLoading, walletError, refreshWallet, currentUser } = useApp();
+  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletInventory, supporterLevel, creatorLevel, buyGift, walletLoading, walletError, refreshWallet, currentUser } = useApp();
   const [activeTab, setActiveTab] = useState<'store' | 'history'>('store');
 
   if (!isWalletModalOpen) return null;
@@ -146,7 +146,7 @@ export const WalletModal: React.FC = () => {
                     tx.amount > 0 ? 'text-emerald-400' : 'text-[#FE2C55]'
                   }`}
                 >
-                  {tx.amount > 0 ? `+${tx.amount}` : tx.amount} {tx.currency === 'diamonds' ? 'ماسة' : 'عملة'}
+                  {tx.amount > 0 ? `+${tx.amount}` : tx.amount} {tx.currency === 'gifts' ? 'هدية' : tx.currency === 'diamonds' ? 'ماسة' : 'عملة'}
                 </span>
               </div>
             ))}
