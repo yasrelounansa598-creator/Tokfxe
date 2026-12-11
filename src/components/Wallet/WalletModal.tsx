@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Coins, ShoppingBag, History, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { X, Coins, ShoppingBag, History, ArrowDownLeft, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { GIFTS_CATALOG } from '../../data/mockData';
 
@@ -17,12 +17,17 @@ export const WalletModal: React.FC = () => {
       <div className="relative w-full max-w-sm bg-[#0E1424] border border-amber-500/40 rounded-3xl p-5 shadow-2xl text-right animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4 shrink-0">
-          <button
-            onClick={() => setIsWalletModalOpen(false)}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => void refreshWallet()} disabled={walletLoading} className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1.5 text-[10px] text-slate-300 disabled:opacity-40">
+              <RefreshCw className={`h-3 w-3 ${walletLoading ? 'animate-spin' : ''}`} /> تحديث
+            </button>
+            <button
+              onClick={() => setIsWalletModalOpen(false)}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold text-white font-heading">محفظة العملات والهدايا</h3>
             <Coins className="w-4 h-4 text-amber-400" />
