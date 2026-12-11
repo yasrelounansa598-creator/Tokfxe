@@ -155,7 +155,7 @@ interface AppContextType {
   conversations: Conversation[];
   activeConversationId: string | null;
   setActiveConversationId: (id: string | null) => void;
-  openDirectConversation: (partner: Creator) => Promise<void>;
+  openDirectConversation: (partner: Creator) => Promise<boolean>;
   sendDirectMessage: (conversationId: string, text: string, mediaType?: 'text' | 'image' | 'video' | 'audio', mediaUrl?: string) => void;
   activeCall: ActiveCallState | null;
   incomingCall: ActiveCallState | null;
@@ -2282,14 +2282,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Open or create a real two-user Firestore conversation from a profile.
-  const openDirectConversation = async (partner: Creator) => {
+  const openDirectConversation = async (partner: Creator): Promise<boolean> => {
     if (!currentUser?.uid || !db) {
       showToast('سجّل الدخول لبدء محادثة خاصة.');
-      return;
+      return false;
     }
     if (!partner?.id || partner.id === currentUser.uid) {
       showToast('لا يمكن بدء محادثة مع هذا الحساب.');
-      return;
+      return false;
     }
 
     try {
@@ -2314,9 +2314,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setActiveConversationId(conversationId);
       setCurrentTab('inbox');
+      return true;
     } catch (error) {
       console.error('[Tok Fxe] Unable to open direct conversation:', error);
       showToast(error instanceof Error ? error.message : 'تعذر فتح المحادثة.');
+      return false;
     }
   };
 
