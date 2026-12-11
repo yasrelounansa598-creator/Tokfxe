@@ -156,7 +156,7 @@ interface AppContextType {
   activeConversationId: string | null;
   setActiveConversationId: (id: string | null) => void;
   openDirectConversation: (partner: Creator) => Promise<boolean>;
-  sendDirectMessage: (conversationId: string, text: string, mediaType?: 'text' | 'image' | 'video' | 'audio', mediaUrl?: string) => void;
+  sendDirectMessage: (conversationId: string, text: string, mediaType?: 'text' | 'image' | 'video' | 'audio', mediaUrl?: string) => Promise<boolean>;
   activeCall: ActiveCallState | null;
   incomingCall: ActiveCallState | null;
   callLogs: CallLogItem[];
@@ -393,9 +393,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUser || !db) return;
 
     let cancelled = false;
+    let latestSnapshotVersion = 0;
     const unsubscribe = subscribeToUserConversations(
       currentUser.uid,
       async (items) => {
+        const snapshotVersion = ++latestSnapshotVersion;
         try {
           const hydrated = await Promise.all(items.map(async (item) => {
             const partnerId = item.participantIds.find((id) => id !== currentUser.uid);
@@ -420,7 +422,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               messages: [],
             } as Conversation;
           }));
-          if (!cancelled) {
+          if (!cancelled && snapshotVersion === latestSnapshotVersion) {
             setConversations(hydrated.filter((item): item is Conversation => item !== null));
           }
         } catch (error) {
@@ -2317,30 +2319,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Direct Messaging: write to Firestore; the snapshot listener updates the UI after confirmation.
-  const sendDirectMessage = (
+  const sendDirectMessage = async (
     conversationId: string,
     text: string,
     mediaType: 'text' | 'image' | 'video' | 'audio' = 'text',
     mediaUrl?: string
-  ) => {
+  ): Promise<boolean> => {
     const conversation = conversations.find((item) => item.id === conversationId);
     if (!currentUser || !conversation || !db) {
       showToast('يجب تسجيل الدخول وفتح محادثة حقيقية لإرسال الرسائل.');
-      return;
+      return false;
     }
 
-    void sendFirestoreDirectMessage(
-      currentUser.uid,
-      conversation.user.id,
-      text,
-      mediaType,
-      mediaUrl || ''
-    ).then(() => {
+    try {
+      await sendFirestoreDirectMessage(
+        currentUser.uid,
+        conversation.user.id,
+        text,
+        mediaType,
+        mediaUrl || ''
+      );
       soundEffects.playCommentSent();
-    }).catch((error: unknown) => {
+      return true;
+    } catch (error: unknown) {
       console.error('[Tok Fxe] Direct message send failed:', error);
       showToast('فشل إرسال الرسالة. لم يتم تأكيد إرسالها إلى المستلم.');
-    });
+      return false;
+    }
   };
 
   // Reporting & Moderation
