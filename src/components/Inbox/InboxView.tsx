@@ -36,7 +36,7 @@ export const InboxView: React.FC = () => {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'messages' | 'calls' | 'activity'>('messages');
-  const [activityFilter, setActivityFilter] = useState<'all' | 'like' | 'comment' | 'follow'>('all');
+  const [activityFilter, setActivityFilter] = useState<'all' | 'like' | 'comment' | 'follow' | 'gift'>('all');
   const [chatInput, setChatInput] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -500,6 +500,7 @@ export const InboxView: React.FC = () => {
                   { label: 'الإعجابات ❤️', key: 'like' },
                   { label: 'التعليقات 💬', key: 'comment' },
                   { label: 'المتابعات 👤', key: 'follow' },
+                  { label: 'الهدايا 🎁', key: 'gift' },
                 ].map((item) => (
                   <button
                     key={item.key}
@@ -539,7 +540,11 @@ export const InboxView: React.FC = () => {
                       </span>
                     </div>
 
-                    {notif.videoPoster ? (
+                    {notif.type === 'gift' ? (
+                      <span className="px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-400/20 text-amber-200 text-[11px] font-bold shrink-0">
+                        🎁 هدية
+                      </span>
+                    ) : notif.videoPoster ? (
                       <img
                         src={notif.videoPoster}
                         alt="video"
