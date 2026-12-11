@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Grid,
   Heart,
@@ -26,10 +26,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { VideoItem, StreamReplay } from '../../types';
+import type { FirestorePost } from '../../services/postService';
+import { subscribeToUserPostAnalytics } from '../../services/postService';
 
 export const ProfileView: React.FC = () => {
   const {
     userProfile,
+    currentUser,
     updateProfile,
     videos,
     setActiveVideoIndex,
@@ -53,6 +56,24 @@ export const ProfileView: React.FC = () => {
   const [selectedReplay, setSelectedReplay] = useState<StreamReplay | null>(null);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [activePostOptions, setActivePostOptions] = useState<VideoItem | null>(null);
+  const [analyticsPosts, setAnalyticsPosts] = useState<FirestorePost[]>([]);
+
+  useEffect(() => {
+    if (!currentUser?.uid) {
+      setAnalyticsPosts([]);
+      return;
+    }
+    return subscribeToUserPostAnalytics(currentUser.uid, setAnalyticsPosts);
+  }, [currentUser?.uid]);
+
+  const analyticsTotals = analyticsPosts.reduce(
+    (totals, post) => ({
+      views: totals.views + (post.viewsCount || 0),
+      likes: totals.likes + (post.likesCount || 0),
+      comments: totals.comments + (post.commentsCount || 0),
+    }),
+    { views: 0, likes: 0, comments: 0 },
+  );
 
   // Edit form state
   const [name, setName] = useState(userProfile.name);
@@ -256,6 +277,29 @@ export const ProfileView: React.FC = () => {
         </div>
       </div>
 
+      {isAuthenticated && (
+        <section className="mx-4 mb-4 rounded-2xl border border-cyan-400/15 bg-cyan-400/[0.045] p-3">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold text-cyan-100">إحصاءات منشوراتك</h3>
+            <span className="text-[10px] text-slate-400">آخر {analyticsPosts.length} منشوراً · تحديث مباشر</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-black/20 p-2">
+              <div className="text-base font-black font-mono tabular-nums">{analyticsTotals.views.toLocaleString()}</div>
+              <div className="text-[10px] text-slate-400 mt-1">مشاهدات فريدة</div>
+            </div>
+            <div className="rounded-xl bg-black/20 p-2">
+              <div className="text-base font-black font-mono tabular-nums">{analyticsTotals.likes.toLocaleString()}</div>
+              <div className="text-[10px] text-slate-400 mt-1">إعجابات</div>
+            </div>
+            <div className="rounded-xl bg-black/20 p-2">
+              <div className="text-base font-black font-mono tabular-nums">{analyticsTotals.comments.toLocaleString()}</div>
+              <div className="text-[10px] text-slate-400 mt-1">تعليقات</div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Bio and Links */}
       <div className="px-6 text-center space-y-2">
         <p className="text-xs text-slate-200 leading-relaxed font-arabic max-w-sm mx-auto">
@@ -432,7 +476,7 @@ export const ProfileView: React.FC = () => {
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
                   <div className="absolute bottom-1 right-1.5 flex items-center gap-1 text-[10px] text-white font-mono drop-shadow-md pointer-events-none">
                     <Play className="w-3 h-3 fill-white" />
-                    <span>{(video.viewsCount / 1000).toFixed(0)}k</span>
+                    <span>{video.viewsCount >= 1000 ? `${(video.viewsCount / 1000).toFixed(1)}k` : video.viewsCount.toLocaleString()}</span>
                   </div>
                 </div>
               ))
