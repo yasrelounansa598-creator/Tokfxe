@@ -15,6 +15,7 @@ import {
   PhoneMissed,
   ShieldAlert,
   Image as ImageIcon,
+  Mic,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Creator } from '../../types';
@@ -71,8 +72,9 @@ export const InboxView: React.FC = () => {
 
     const conversationId = activeConversationId;
     const isVideo = file.type.startsWith('video/');
-    if (!isVideo && !file.type.startsWith('image/')) {
-      showToast('يمكن إرسال الصور والفيديو فقط حالياً.');
+    const isAudio = file.type.startsWith('audio/');
+    if (!isVideo && !isAudio && !file.type.startsWith('image/')) {
+      showToast('يمكن إرسال الصور والفيديو والملفات الصوتية فقط.');
       return;
     }
 
@@ -81,14 +83,14 @@ export const InboxView: React.FC = () => {
     try {
       const uploaded = await uploadMediaToStorage(
         file,
-        isVideo ? 'videos' : 'photos',
+        isVideo ? 'videos' : isAudio ? 'audio' : 'photos',
         currentUser.uid,
         setUploadProgress
       );
       const sent = await sendDirectMessage(
         conversationId,
         '',
-        isVideo ? 'video' : 'image',
+        isVideo ? 'video' : isAudio ? 'audio' : 'image',
         uploaded.downloadUrl
       );
       if (!sent) {
@@ -263,6 +265,9 @@ export const InboxView: React.FC = () => {
                   {msg.mediaType === 'video' && msg.mediaUrl && (
                     <video src={msg.mediaUrl} controls preload="metadata" className="max-w-full max-h-64 rounded-lg mb-2" />
                   )}
+                  {msg.mediaType === 'audio' && msg.mediaUrl && (
+                    <audio src={msg.mediaUrl} controls preload="metadata" className="w-full min-w-[220px] max-w-full mb-2" />
+                  )}
                   {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
                 </div>
                 <span className="text-[9px] text-slate-500 mt-1 px-1 flex items-center gap-1 font-mono">
@@ -286,17 +291,17 @@ export const InboxView: React.FC = () => {
             <input
               ref={mediaInputRef}
               type="file"
-              accept="image/*,video/*"
+              accept="image/*,video/*,audio/*"
               onChange={handleMediaSelection}
               className="hidden"
-              aria-label="اختيار صورة أو فيديو"
+              aria-label="اختيار صورة أو فيديو أو ملف صوتي"
             />
             <button
               type="button"
               onClick={() => mediaInputRef.current?.click()}
               disabled={isSendingMessage}
-              aria-label="إرفاق صورة أو فيديو"
-              title="إرفاق صورة أو فيديو"
+              aria-label="إرفاق صورة أو فيديو أو صوت"
+              title="إرفاق صورة أو فيديو أو صوت"
               className="w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-[#00F2FE] hover:bg-white/5 disabled:opacity-40"
             >
               <ImageIcon className="w-5 h-5" />
