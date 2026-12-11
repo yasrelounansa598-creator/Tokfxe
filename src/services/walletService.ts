@@ -22,6 +22,11 @@ export interface WalletSnapshot {
   coinBalance: number;
   diamondsEarned: number;
   transactions: WalletTransaction[];
+  inventory: Record<string, number>;
+  supporterXp: number;
+  creatorXp: number;
+  supporterLevel: number;
+  creatorLevel: number;
 }
 
 const apiBaseUrl = (): string => {
@@ -83,16 +88,18 @@ async function syncWalletUser(user: User): Promise<void> {
 
 export async function loadWallet(user: User): Promise<WalletSnapshot> {
   await syncWalletUser(user);
-  const [summary, history] = await Promise.all([
+  const [summary, history, inventoryResponse, progress] = await Promise.all([
     request<WalletSummaryResponse>(user, ''),
     request<WalletHistoryResponse>(user, '/transactions?limit=50&offset=0'),
+    request<{ items: Array<{ giftId: string; quantity: string | number }> }>(user, '/inventory'),
+    request<{ supporterXp: string | number; creatorXp: string | number; supporterLevel: number; creatorLevel: number }>(user, '/progress'),
   ]);
 
   const coinBalance = Number(summary.coinBalance);
   const diamondsEarned = Number(summary.diamondsEarned);
   if (!Number.isSafeInteger(coinBalance) || coinBalance < 0 ||
       !Number.isSafeInteger(diamondsEarned) || diamondsEarned < 0 ||
-      !Array.isArray(history.transactions)) {
+      !Array.isArray(history.transactions) || !Array.isArray(inventoryResponse.items)) {
     throw new Error('بيانات المحفظة المستلمة غير صالحة.');
   }
 
@@ -114,44 +121,63 @@ export async function loadWallet(user: User): Promise<WalletSnapshot> {
     };
   });
 
-  return { coinBalance, diamondsEarned, transactions };
+  const inventory: Record<string, number> = {};
+  for (const item of inventoryResponse.items) {
+    const quantity = Number(item.quantity);
+    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('بيانات مخزون الهدايا غير صالحة.');
+    inventory[item.giftId] = quantity;
+  }
+  return { coinBalance, diamondsEarned, transactions, inventory, supporterXp: Number(progress.supporterXp), creatorXp: Number(progress.creatorXp), supporterLevel: progress.supporterLevel, creatorLevel: progress.creatorLevel };
 }
 
-export interface SendGiftResult {
-  coinBalance: number;
+export interface GiftInventoryActionResult {
+  coinBalance?: number;
+  remainingQuantity?: number;
 }
 
-export async function sendWalletGift(
+async function postInventoryAction(
   user: User,
-  giftId: string,
-  receiverUid: string,
-): Promise<SendGiftResult> {
+  path: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   await syncWalletUser(user);
   const token = await user.getIdToken();
-  const response = await fetch(`${apiBaseUrl()}/api/wallet/gifts`, {
+  const response = await fetch(`${apiBaseUrl()}/api/wallet/inventory/${path}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({
-      giftId,
-      receiverUid,
-      idempotencyKey: crypto.randomUUID(),
-    }),
+    body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }),
   });
-
   const payload = await response.json().catch(() => null) as
-    | { coinBalance?: string | number; error?: { message?: string; code?: string } }
+    | { error?: { message?: string } }
+    | Record<string, unknown>
     | null;
   if (!response.ok) {
-    throw new Error(payload?.error?.message || 'تعذر إرسال الهدية من خادم المحفظة.');
+    const errorPayload = payload as { error?: { message?: string } } | null;
+    throw new Error(errorPayload?.error?.message || 'تعذر تنفيذ عملية مخزون الهدايا.');
   }
+  if (!payload) throw new Error('استجابة مخزون الهدايا غير صالحة.');
+  return payload as Record<string, unknown>;
+}
 
-  const coinBalance = Number(payload?.coinBalance);
-  if (payload?.coinBalance === undefined || !Number.isSafeInteger(coinBalance) || coinBalance < 0) {
-    throw new Error('استجابة إرسال الهدية من الخادم غير صالحة.');
-  }
+export async function purchaseWalletGift(user: User, giftId: string, quantity = 1): Promise<GiftInventoryActionResult> {
+  const payload = await postInventoryAction(user, 'purchase', { giftId, quantity });
+  const coinBalance = Number(payload.coinBalance);
+  if (!Number.isSafeInteger(coinBalance) || coinBalance < 0) throw new Error('رصيد العملات المستلم غير صالح.');
   return { coinBalance };
+}
+
+export async function sendWalletGift(
+  user: User,
+  giftId: string,
+  receiverUid: string,
+  quantity = 1,
+): Promise<GiftInventoryActionResult> {
+  const payload = await postInventoryAction(user, 'send', { giftId, receiverUid, quantity });
+  const remainingQuantity = Number(payload.remainingQuantity);
+  if (!Number.isSafeInteger(remainingQuantity) || remainingQuantity < 0) throw new Error('كمية الهدية المتبقية غير صالحة.');
+  return { remainingQuantity };
 }
