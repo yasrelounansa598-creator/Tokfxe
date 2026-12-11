@@ -228,6 +228,7 @@ export const InboxView: React.FC = () => {
             <input
               type="text"
               value={chatInput}
+              disabled={isSendingMessage}
               onChange={(e) => setChatInput(e.target.value)}
               placeholder="اكتب رسالة خاصة..."
               className="flex-1 bg-white/5 border border-white/10 rounded-full px-4 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#00F2FE]"
