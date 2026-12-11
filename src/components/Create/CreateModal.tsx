@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
+import exploreBanner from '../../assets/images/fextok_explore_banner_1793478781984.jpg';
 
 export const CreateModal: React.FC = () => {
   const { setCurrentTab, addNewVideo, showToast, currentUser } = useApp();
@@ -213,7 +214,7 @@ export const CreateModal: React.FC = () => {
         caption: thoughtText,
         textContent: thoughtText,
         mediaType: 'text',
-        posterUrl: '/src/assets/images/fextok_explore_banner_1793478781984.jpg',
+        posterUrl: exploreBanner,
         musicTitle: 'خواطر نيون هادئة - Tok Fxe',
         hashtags: ['#TokFxe', '#خواطر', '#منشور'],
         privacy,
