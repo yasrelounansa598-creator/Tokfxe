@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
+import { getFirestore } from 'firebase-admin/firestore';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 
 const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
@@ -81,7 +82,7 @@ export function createWalletRouter(auth:Auth):Router{
   const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
   const client=await getPool().connect();
   try{await client.query('BEGIN');
-   const ur=await client.query('SELECT id,firebase_uid FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
+   const ur=await client.query('SELECT id,firebase_uid,display_name,username,photo_url FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
    const sr=ur.rows.find(x=>x.firebase_uid===sender.uid),rr=ur.rows.find(x=>x.firebase_uid===receiverUid);
    if(!sr||!rr){await client.query('ROLLBACK');res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.'}});return;}
    const dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
@@ -103,7 +104,26 @@ export function createWalletRouter(auth:Auth):Router{
    }
    await client.query("INSERT INTO gift_inventory_transactions(user_id,counterparty_user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key) VALUES($1,$2,$3,$4,'sent',0,$5),($2,$1,$3,$4,'received',0,NULL)",[sr.id,rr.id,giftId,quantity,idempotencyKey]);
    const left=Number(stock.rows[0].quantity)-quantity,pr=await client.query('SELECT supporter_xp,creator_xp FROM creator_progress WHERE user_id=$1',[sr.id]);
-   await client.query('COMMIT');res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp),progressAwarded,xpAwarded:progressAwarded?xp:0});
+   await client.query('COMMIT');
+   let notificationCreated=false;
+   try{
+    await getFirestore().collection('notifications').add({
+     recipientId:receiverUid,
+     actorId:sender.uid,
+     actorName:sr.display_name,
+     actorUsername:sr.username,
+     actorAvatar:sr.photo_url||'',
+     type:'gift',
+     text:'أرسل لك '+GIFTS[giftId].name+' × '+quantity+' كهدية.',
+     time:new Date().toISOString(),
+     createdAt:new Date().toISOString(),
+     isRead:false,
+     giftId,
+     quantity,
+    });
+    notificationCreated=true;
+   }catch{/* Gift transfer is committed; a notification failure must not undo or misreport it. */}
+   res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp),progressAwarded,xpAwarded:progressAwarded?xp:0,notificationCreated});
   }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_SEND_FAILED',message:'تعذر نقل الهدية. لم يتم تأكيد العملية.'}});}finally{client.release();}
  });
  return router;
