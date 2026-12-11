@@ -150,8 +150,30 @@ export async function sendFirestoreDirectMessage(
   }
 
   const cleanText = text.trim();
-  if (!cleanText && !mediaUrl.trim()) return '';
+  const cleanMediaUrl = mediaUrl.trim();
+  if (!cleanText && !cleanMediaUrl) return '';
   if (cleanText.length > 2000) throw new Error('الرسالة أطول من الحد المسموح.');
+
+  if (mediaType === 'text') {
+    if (cleanMediaUrl) throw new Error('رسالة النص لا يمكن أن تحتوي على رابط وسائط.');
+  } else {
+    if (!cleanMediaUrl || cleanMediaUrl.length > 2048) {
+      throw new Error('رابط الوسائط غير صالح.');
+    }
+    try {
+      const parsedMediaUrl = new URL(cleanMediaUrl);
+      if (
+        parsedMediaUrl.protocol !== 'https:'
+        || parsedMediaUrl.hostname !== 'res.cloudinary.com'
+        || !parsedMediaUrl.pathname.startsWith('/aurmk69h/')
+      ) {
+        throw new Error('رابط الوسائط غير موثوق.');
+      }
+    } catch {
+      throw new Error('يجب أن يكون رابط الوسائط رابط Cloudinary آمنًا وصالحًا.');
+    }
+  }
+
   const conversationId = conversationIdFor(senderId, recipientId);
   const conversationRef = doc(db, 'conversations', conversationId);
   const messageRef = doc(collection(conversationRef, 'messages'));
@@ -190,7 +212,7 @@ export async function sendFirestoreDirectMessage(
         senderId,
         text: cleanText,
         mediaType,
-        mediaUrl,
+        mediaUrl: cleanMediaUrl,
         createdAt: now,
       });
     });
