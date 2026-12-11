@@ -2042,7 +2042,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (incomingCall) {
       const callId = incomingCall.callId;
       if (callId) {
-        endFirestoreCall(callId, 'rejected');
+        void endFirestoreCall(callId, 'rejected').catch((error) => {
+          console.error('[Tok Fxe Call] Failed to reject call on server:', error);
+          showToast('تعذر إرسال رفض المكالمة إلى الطرف الآخر.');
+        });
       }
 
       const logItem: CallLogItem = {
@@ -2064,7 +2067,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (activeCall) {
       const callId = activeCall.callId || activeCallIdRef.current;
       if (callId) {
-        endFirestoreCall(callId, 'ended');
+        void endFirestoreCall(callId, 'ended').catch((error) => {
+          console.error('[Tok Fxe Call] Failed to end call on server:', error);
+          showToast('انتهت المكالمة على جهازك لكن تعذر تحديث حالتها على الخادم.');
+        });
       }
 
       const mins = Math.floor(activeCall.durationSeconds / 60);
