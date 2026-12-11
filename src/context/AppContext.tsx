@@ -78,6 +78,11 @@ import {
   subscribeToPostComments,
 } from '../services/interactionService';
 import {
+  subscribeToUserConversations,
+  subscribeToConversationMessages,
+  sendFirestoreDirectMessage,
+} from '../services/messageService';
+import {
   RTC_CONFIG,
   acquireUserMedia,
   initiateFirestoreCall,
@@ -379,6 +384,94 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem('fextok_conversations', JSON.stringify(conversations));
   }, [conversations]);
+
+  // Load private conversations from Firestore for the authenticated account.
+  useEffect(() => {
+    if (!currentUser || !db) return;
+
+    let cancelled = false;
+    const unsubscribe = subscribeToUserConversations(
+      currentUser.uid,
+      async (items) => {
+        try {
+          const hydrated = await Promise.all(items.map(async (item) => {
+            const partnerId = item.participantIds.find((id) => id !== currentUser.uid);
+            if (!partnerId) return null;
+            const profile = await getUserProfile(partnerId);
+            if (!profile) return null;
+            return {
+              id: item.id,
+              user: {
+                id: partnerId,
+                name: profile.displayName || profile.username,
+                username: profile.username,
+                avatar: profile.photoURL || '',
+                isOnline: false,
+                isVerified: profile.isVerified === true,
+              },
+              lastMessage: item.lastMessage || '',
+              lastMessageTime: item.lastMessageAt
+                ? new Date(item.lastMessageAt).toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })
+                : '',
+              unreadCount: 0,
+              messages: [],
+            } as Conversation;
+          }));
+          if (!cancelled) {
+            setConversations(hydrated.filter((item): item is Conversation => item !== null));
+          }
+        } catch (error) {
+          if (!cancelled) {
+            console.warn('[Tok Fxe] Failed to load private conversations:', error);
+            showToast('تعذر تحميل المحادثات من الخادم.');
+          }
+        }
+      },
+      (error) => {
+        if (!cancelled) {
+          console.warn('[Tok Fxe] Conversation subscription failed:', error.message);
+          showToast('تعذر الاتصال بمحادثات Firestore. تحقق من القواعد والاتصال.');
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [currentUser?.uid]);
+
+  // Keep the selected conversation's messages synchronized across devices.
+  useEffect(() => {
+    if (!currentUser || !db || !activeConversationId) return;
+
+    const unsubscribe = subscribeToConversationMessages(
+      activeConversationId,
+      (items) => {
+        setConversations((previous) => previous.map((conversation) => {
+          if (conversation.id !== activeConversationId) return conversation;
+          const messages = items.map((item) => ({
+            id: item.id,
+            conversationId: activeConversationId,
+            senderId: item.senderId,
+            text: item.text,
+            timestamp: new Date(item.createdAt).toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' }),
+            isMine: item.senderId === currentUser.uid,
+            status: 'sent' as const,
+            mediaType: item.mediaType,
+            mediaUrl: item.mediaUrl,
+          }));
+          return { ...conversation, messages };
+        }));
+      },
+      (error) => {
+        console.warn('[Tok Fxe] Message subscription failed:', error.message);
+        showToast('تعذر تحميل رسائل هذه المحادثة.');
+      }
+    );
+
+    return unsubscribe;
+  }, [currentUser?.uid, activeConversationId]);
 
   useEffect(() => {
     localStorage.setItem('fextok_transactions', JSON.stringify(walletTransactions));
@@ -2179,36 +2272,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('شراء العملات غير مفعّل بعد. لم يتم تنفيذ أي دفع أو إضافة رصيد.');
   };
 
-  // Direct Messaging
-  const sendDirectMessage = (conversationId: string, text: string, mediaType: 'text' | 'image' | 'video' | 'audio' = 'text', mediaUrl?: string) => {
-    if (!text.trim() && !mediaUrl) return;
-    const newMsg: import('../types').DirectMessage = {
-      id: `m-${Date.now()}`,
-      conversationId,
-      senderId: 'me',
-      text: text.trim(),
-      timestamp: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-      isMine: true,
-      status: 'sent',
+  // Direct Messaging: write to Firestore; the snapshot listener updates the UI after confirmation.
+  const sendDirectMessage = (
+    conversationId: string,
+    text: string,
+    mediaType: 'text' | 'image' | 'video' | 'audio' = 'text',
+    mediaUrl?: string
+  ) => {
+    const conversation = conversations.find((item) => item.id === conversationId);
+    if (!currentUser || !conversation || !db) {
+      showToast('يجب تسجيل الدخول وفتح محادثة حقيقية لإرسال الرسائل.');
+      return;
+    }
+
+    void sendFirestoreDirectMessage(
+      currentUser.uid,
+      conversation.user.id,
+      text,
       mediaType,
-      mediaUrl,
-    };
-
-    setConversations((prev) =>
-      prev.map((conv) => {
-        if (conv.id === conversationId) {
-          return {
-            ...conv,
-            lastMessage: text.trim() || (mediaType === 'image' ? '📷 صورة' : '🎙️ رسالة صوتية'),
-            lastMessageTime: newMsg.timestamp,
-            messages: [...conv.messages, newMsg],
-          };
-        }
-        return conv;
-      })
-    );
-    soundEffects.playCommentSent();
-
+      mediaUrl || ''
+    ).then(() => {
+      soundEffects.playCommentSent();
+    }).catch((error: unknown) => {
+      console.error('[Tok Fxe] Direct message send failed:', error);
+      showToast('فشل إرسال الرسالة. لم يتم تأكيد إرسالها إلى المستلم.');
+    });
   };
 
   // Reporting & Moderation
