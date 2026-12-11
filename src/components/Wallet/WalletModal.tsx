@@ -4,8 +4,11 @@ import { useApp } from '../../context/AppContext';
 import { GIFTS_CATALOG } from '../../data/mockData';
 
 export const WalletModal: React.FC = () => {
-  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletInventory, supporterLevel, creatorLevel, buyGift, walletLoading, walletError, refreshWallet, currentUser } = useApp();
+  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletInventory, supporterLevel, creatorLevel, supporterXp, creatorXp, buyGift, walletLoading, walletError, refreshWallet, currentUser } = useApp();
   const [activeTab, setActiveTab] = useState<'store' | 'history'>('store');
+
+  const supporterTitle = supporterLevel === null ? '—' : supporterLevel >= 20 ? 'داعم أسطوري' : supporterLevel >= 10 ? 'داعم ذهبي' : supporterLevel >= 5 ? 'داعم فضي' : 'داعم جديد';
+  const creatorTitle = creatorLevel === null ? '—' : creatorLevel >= 20 ? 'مبدع أسطوري' : creatorLevel >= 10 ? 'مبدع ذهبي' : creatorLevel >= 5 ? 'مبدع مميز' : 'مبدع صاعد';
 
   if (!isWalletModalOpen) return null;
 
@@ -44,11 +47,13 @@ export const WalletModal: React.FC = () => {
         <div className="mb-4 grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-3 py-2 text-xs">
             <span className="text-slate-300 block">مستوى الداعم</span>
-            <strong className="text-cyan-300">Lv. {supporterLevel ?? '—'}</strong>
+            <strong className="text-cyan-300">Lv. {supporterLevel ?? '—'} · {supporterTitle}</strong>
+            <span className="block text-[10px] text-slate-500">{(supporterXp ?? 0).toLocaleString('ar-DZ')} نقطة دعم</span>
           </div>
           <div className="rounded-xl border border-purple-400/20 bg-purple-400/5 px-3 py-2 text-xs">
             <span className="text-slate-300 block">مستوى المبدع</span>
-            <strong className="text-purple-300">Lv. {creatorLevel ?? '—'}</strong>
+            <strong className="text-purple-300">Lv. {creatorLevel ?? '—'} · {creatorTitle}</strong>
+            <span className="block text-[10px] text-slate-500">{(creatorXp ?? 0).toLocaleString('ar-DZ')} نقطة إبداع</span>
           </div>
         </div>
 
