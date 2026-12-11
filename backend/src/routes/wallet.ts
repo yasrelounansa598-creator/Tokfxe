@@ -8,6 +8,13 @@ import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.j
 const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
 const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
 const sendSchema=z.object({giftId:z.enum(ids),receiverUid:z.string().trim().min(1).max(128),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
+const receiverProfileSchema=z.object({
+ username:z.string().trim().min(3).max(30).regex(/^[a-zA-Z0-9._]+$/),
+ displayName:z.string().trim().min(1).max(100),
+ photoURL:z.string().trim().max(2048).refine(value=>value===''||/^https:\/\//i.test(value)).optional().default(''),
+ bio:z.string().trim().max(300).optional().default(''),
+ website:z.string().trim().max(255).optional().default(''),
+});
 const GIFTS={
  'gift-rose':{name:'وردة حمراء',coins:1,xp:1},
  'gift-neon-heart':{name:'قلب نيون مشع',coins:10,xp:10},
@@ -82,6 +89,30 @@ export function createWalletRouter(auth:Auth):Router{
   const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
   const client=await getPool().connect();
   try{await client.query('BEGIN');
+   const receiverExists=await client.query('SELECT id FROM users WHERE firebase_uid=$1',[receiverUid]);
+   if(!receiverExists.rowCount){
+    try{
+     const [firebaseReceiver,profileSnapshot]=await Promise.all([
+      auth.getUser(receiverUid),
+      getFirestore().collection('users').doc(receiverUid).get(),
+     ]);
+     const parsedProfile=profileSnapshot.exists?receiverProfileSchema.safeParse(profileSnapshot.data()):null;
+     if(!firebaseReceiver.email||!parsedProfile?.success){
+      await client.query('ROLLBACK');
+      res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'حساب المستلم غير مكتمل أو غير مسجل في Tokfxe.'}});
+      return;
+     }
+     const profile=parsedProfile.data;
+     await client.query(
+      'INSERT INTO users(firebase_uid,username,username_lowercase,display_name,email,photo_url,bio,website) VALUES($1,$2,LOWER($2),$3,$4,$5,$6,$7) ON CONFLICT(firebase_uid) DO NOTHING',
+      [receiverUid,profile.username,profile.displayName,firebaseReceiver.email,profile.photoURL,profile.bio,profile.website],
+     );
+    }catch{
+     await client.query('ROLLBACK');
+     res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'تعذرت مزامنة حساب المستلم. تأكد من أن ملفه الشخصي مكتمل.'}});
+     return;
+    }
+   }
    const ur=await client.query('SELECT id,firebase_uid,display_name,username,photo_url FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
    const sr=ur.rows.find(x=>x.firebase_uid===sender.uid),rr=ur.rows.find(x=>x.firebase_uid===receiverUid);
    if(!sr||!rr){await client.query('ROLLBACK');res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.'}});return;}
