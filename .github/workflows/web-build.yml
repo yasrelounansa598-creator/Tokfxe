@@ -35,6 +35,12 @@ jobs:
       - name: Type-check TypeScript
         run: npm run lint
 
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+
+      - name: Type-check backend
+        run: npm run build --prefix backend
+
       - name: Build production web app
         run: npm run build
 
