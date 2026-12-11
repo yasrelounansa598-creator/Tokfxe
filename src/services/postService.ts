@@ -40,6 +40,7 @@ export interface FirestorePost {
   createdAt: string;
   likesCount: number;
   commentsCount: number;
+  viewsCount?: number;
   sharesCount?: number;
 }
 
@@ -81,6 +82,7 @@ export async function createFirestorePost(postData: {
     createdAt: now,
     likesCount: 0,
     commentsCount: 0,
+    viewsCount: 0,
     sharesCount: 0,
   };
 
