@@ -324,6 +324,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...INITIAL_USER,
           ...parsed,
+          // Never trust persisted client-side role data.
+          isAdmin: false,
           securitySettings: {
             ...INITIAL_USER.securitySettings,
             ...(parsed.securitySettings || {}),
