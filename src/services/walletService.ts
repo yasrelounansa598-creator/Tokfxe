@@ -1,6 +1,5 @@
 import type { User } from 'firebase/auth';
 import type { WalletTransaction } from '../types';
-import { getUserProfile } from './userService';
 
 interface WalletSummaryResponse {
   coinBalance: string | number;
@@ -61,26 +60,13 @@ async function request<T>(user: User, path: string): Promise<T> {
 }
 
 async function syncWalletUser(user: User): Promise<void> {
-  const profile = await getUserProfile(user.uid);
-  if (!profile?.username || !profile.displayName) {
-    throw new Error('لم نعثر على ملفك الشخصي في Firestore. أكمل إنشاء الملف الشخصي أولاً.');
-  }
-
   const token = await user.getIdToken();
   const response = await fetch(`${apiBaseUrl()}/api/users/sync`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({
-      username: profile.username,
-      displayName: profile.displayName,
-      photoURL: profile.photoURL || '',
-      bio: profile.bio || '',
-      website: profile.website || '',
-    }),
   });
   const payload = await response.json().catch(() => null) as
     | { error?: { message?: string } }
