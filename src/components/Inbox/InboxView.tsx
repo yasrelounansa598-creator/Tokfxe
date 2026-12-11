@@ -39,11 +39,12 @@ export const InboxView: React.FC = () => {
 
   const activeConversation = conversations.find((c) => c.id === activeConversationId);
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || !activeConversationId) return;
-    sendDirectMessage(activeConversationId, chatInput);
-    setChatInput('');
+    const messageText = chatInput.trim();
+    if (!messageText || !activeConversationId) return;
+    const sent = await sendDirectMessage(activeConversationId, messageText);
+    if (sent) setChatInput('');
   };
 
   const filteredNotifications = notifications.filter((n) => {
