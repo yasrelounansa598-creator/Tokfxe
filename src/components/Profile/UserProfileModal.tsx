@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Share2,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { VideoItem } from '../../types';
+import { loadPublicCreatorProgress, type CreatorProgressSnapshot } from '../../services/walletService';
 
 export const UserProfileModal: React.FC = () => {
   const {
@@ -35,11 +36,24 @@ export const UserProfileModal: React.FC = () => {
     blockUser,
     showToast,
     setActiveVideoIndex,
+    currentUser,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'videos' | 'photos' | 'posts' | 'liked'>('videos');
   const [showOptionsDropdown, setShowOptionsDropdown] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [creatorProgress, setCreatorProgress] = useState<CreatorProgressSnapshot | null>(null);
+  const profileUid = selectedUserProfile?.id || '';
+
+  useEffect(() => {
+    let active = true;
+    setCreatorProgress(null);
+    if (!currentUser || !profileUid) return () => { active = false; };
+    void loadPublicCreatorProgress(currentUser, profileUid)
+      .then((progress) => { if (active) setCreatorProgress(progress); })
+      .catch(() => { if (active) setCreatorProgress(null); });
+    return () => { active = false; };
+  }, [currentUser, profileUid]);
 
   if (!selectedUserProfile) return null;
 
@@ -235,6 +249,21 @@ export const UserProfileModal: React.FC = () => {
           <p className="text-xs text-slate-200 leading-relaxed font-arabic max-w-sm mx-auto px-4 mt-1">
             {user.bio || 'صانع محتوى في مجتمع Tok Fxe 🚀✨'}
           </p>
+
+          {creatorProgress && (
+            <div className="mt-3 mx-auto max-w-sm grid grid-cols-2 gap-2" aria-label="مستويات الدعم والإبداع">
+              <div className="rounded-xl border border-[#00F2FE]/20 bg-[#00F2FE]/5 px-3 py-2">
+                <div className="text-[10px] text-slate-400">مستوى الداعم</div>
+                <div className="text-sm font-black text-[#00F2FE]">المستوى {creatorProgress.supporterLevel}</div>
+                <div className="text-[10px] text-slate-400">{creatorProgress.supporterXp.toLocaleString('ar-DZ')} نقطة دعم</div>
+              </div>
+              <div className="rounded-xl border border-[#FE2C55]/20 bg-[#FE2C55]/5 px-3 py-2">
+                <div className="text-[10px] text-slate-400">مستوى المبدع</div>
+                <div className="text-sm font-black text-[#FE2C55]">المستوى {creatorProgress.creatorLevel}</div>
+                <div className="text-[10px] text-slate-400">{creatorProgress.creatorXp.toLocaleString('ar-DZ')} نقطة إبداع</div>
+              </div>
+            </div>
+          )}
 
           {/* Action Buttons Row */}
           <div className="flex items-center justify-center gap-2 mt-4 px-4 flex-wrap">
