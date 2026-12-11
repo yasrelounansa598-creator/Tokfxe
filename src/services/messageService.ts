@@ -1,6 +1,6 @@
 import {
-  addDoc,
   collection,
+  getDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -50,13 +50,14 @@ export function subscribeToUserConversations(
   );
 
   return onSnapshot(q, (snapshot) => {
-    onChange(snapshot.docs.map((item) => ({
+    const items = snapshot.docs.map((item) => ({
       id: item.id,
       ...item.data(),
-    } as FirestoreConversation)));
+    } as FirestoreConversation));
+    items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    onChange(items);
   }, (error) => {
     onError(error);
-    handleFirestoreError(error, OperationType.LIST, 'conversations');
   });
 }
 
@@ -82,7 +83,6 @@ export function subscribeToConversationMessages(
     } as FirestoreDirectMessage)));
   }, (error) => {
     onError(error);
-    handleFirestoreError(error, OperationType.LIST, `conversations/${conversationId}/messages`);
   });
 }
 
@@ -108,6 +108,7 @@ export async function sendFirestoreDirectMessage(
   const participantIds = [senderId, recipientId].sort();
 
   try {
+    const existingConversation = await getDoc(conversationRef);
     const batch = writeBatch(db);
     batch.set(messageRef, {
       senderId,
@@ -116,14 +117,21 @@ export async function sendFirestoreDirectMessage(
       mediaUrl,
       createdAt: now,
     });
-    batch.set(conversationRef, {
-      participantIds,
-      createdAt: now,
+    const metadata = {
       updatedAt: now,
       lastMessage: cleanText || (mediaType === 'image' ? '📷 صورة' : mediaType === 'video' ? '🎬 فيديو' : '🎙️ وسائط'),
       lastMessageAt: now,
       lastSenderId: senderId,
-    }, { merge: true });
+    };
+    if (existingConversation.exists()) {
+      batch.update(conversationRef, metadata);
+    } else {
+      batch.set(conversationRef, {
+        participantIds,
+        createdAt: now,
+        ...metadata,
+      });
+    }
     await batch.commit();
     return conversationId;
   } catch (error) {
