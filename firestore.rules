@@ -537,7 +537,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description']);
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       match /members/{memberId} {
-        allow read: if isSignedIn();
+        allow read: if isSignedIn() && memberId == request.auth.uid
+          && resource.data.userId == request.auth.uid;
         allow create: if isSignedIn()
           && request.auth.uid == memberId
           && request.resource.data.keys().hasOnly(['userId', 'role', 'joinedAt'])
