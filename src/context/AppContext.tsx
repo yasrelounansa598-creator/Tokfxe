@@ -49,6 +49,7 @@ import {
   mapFirebaseAuthError,
 } from '../firebase/config';
 import { db } from '../firebase/firestore';
+import defaultPostPoster from '../assets/images/fextok_neon_card1_1793478794414.jpg';
 import {
   getUserProfile,
   getUserProfileByUsername,
@@ -1296,7 +1297,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newVideo: VideoItem = {
       id: tempId,
       videoUrl: videoData.videoUrl || '',
-      posterUrl: videoData.posterUrl || (videoData.photos && videoData.photos[0]) || '/src/assets/images/fextok_neon_card1_1793478794414.jpg',
+      posterUrl: videoData.posterUrl || (videoData.photos && videoData.photos[0]) || defaultPostPoster,
       creator: {
         id: userProfile.id,
         name: userProfile.name,
