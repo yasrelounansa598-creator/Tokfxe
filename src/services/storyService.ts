@@ -5,6 +5,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  where,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
 
@@ -29,6 +30,7 @@ export async function createStory(input: Omit<StoryItem, 'id' | 'createdAt' | 'e
   const now = Date.now();
   await addDoc(collection(db, 'stories'), {
     ...input,
+    visibility: 'public',
     caption: input.caption.trim().slice(0, 180),
     createdAt: new Date(now).toISOString(),
     expiresAt: new Date(now + 24 * 60 * 60 * 1000).toISOString(),
@@ -40,7 +42,7 @@ export function subscribeToActiveStories(callback: (stories: StoryItem[]) => voi
     callback([]);
     return () => {};
   }
-  const storiesQuery = query(collection(db, 'stories'), orderBy('createdAt', 'desc'), limit(80));
+  const storiesQuery = query(collection(db, 'stories'), where('visibility', '==', 'public'), orderBy('createdAt', 'desc'), limit(80));
   return onSnapshot(storiesQuery, (snapshot) => {
     const now = Date.now();
     const stories = snapshot.docs
