@@ -81,6 +81,7 @@ import {
   subscribeToUserConversations,
   subscribeToConversationMessages,
   sendFirestoreDirectMessage,
+  ensureFirestoreConversation,
 } from '../services/messageService';
 import {
   RTC_CONFIG,
@@ -154,6 +155,7 @@ interface AppContextType {
   conversations: Conversation[];
   activeConversationId: string | null;
   setActiveConversationId: (id: string | null) => void;
+  openDirectConversation: (partner: Creator) => Promise<void>;
   sendDirectMessage: (conversationId: string, text: string, mediaType?: 'text' | 'image' | 'video' | 'audio', mediaUrl?: string) => void;
   activeCall: ActiveCallState | null;
   incomingCall: ActiveCallState | null;
@@ -2279,6 +2281,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('شراء العملات غير مفعّل بعد. لم يتم تنفيذ أي دفع أو إضافة رصيد.');
   };
 
+  // Open or create a real two-user Firestore conversation from a profile.
+  const openDirectConversation = async (partner: Creator) => {
+    if (!currentUser?.uid || !db) {
+      showToast('سجّل الدخول لبدء محادثة خاصة.');
+      return;
+    }
+    if (!partner?.id || partner.id === currentUser.uid) {
+      showToast('لا يمكن بدء محادثة مع هذا الحساب.');
+      return;
+    }
+
+    try {
+      const conversationId = await ensureFirestoreConversation(currentUser.uid, partner.id);
+      setConversations((previous) => {
+        if (previous.some((item) => item.id === conversationId)) return previous;
+        return [{
+          id: conversationId,
+          user: {
+            id: partner.id,
+            name: partner.name,
+            username: partner.username,
+            avatar: partner.avatar,
+            isOnline: false,
+            isVerified: partner.isVerified,
+          },
+          lastMessage: '',
+          lastMessageTime: '',
+          unreadCount: 0,
+          messages: [],
+        }, ...previous];
+      });
+      setActiveConversationId(conversationId);
+      setCurrentTab('inbox');
+    } catch (error) {
+      console.error('[Tok Fxe] Unable to open direct conversation:', error);
+      showToast(error instanceof Error ? error.message : 'تعذر فتح المحادثة.');
+    }
+  };
+
   // Direct Messaging: write to Firestore; the snapshot listener updates the UI after confirmation.
   const sendDirectMessage = (
     conversationId: string,
@@ -2462,6 +2503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         conversations,
         activeConversationId,
         setActiveConversationId,
+        openDirectConversation,
         sendDirectMessage,
         activeCall,
         incomingCall,
