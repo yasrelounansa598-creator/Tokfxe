@@ -53,6 +53,12 @@ export function createWalletRouter(auth:Auth):Router{
   const sx=Number(r.rows[0]?.supporter_xp??0),cx=Number(r.rows[0]?.creator_xp??0),sl=level(sx),cl=level(cx);
   res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl,supporterNextLevelXp:sl>=50?null:sl*sl*100,creatorNextLevelXp:cl>=50?null:cl*cl*100});
  }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات الحساب.'}});}});
+ router.get('/progress/:uid',async(req,res)=>{const targetUid=String(req.params.uid||'').trim();if(!targetUid||targetUid.length>128){res.status(400).json({error:{code:'INVALID_USER_ID',message:'معرّف المستخدم غير صالح.'}});return;}try{
+  const r=await getPool().query('SELECT u.id,cp.supporter_xp,cp.creator_xp FROM users u LEFT JOIN creator_progress cp ON cp.user_id=u.id WHERE u.firebase_uid=$1',[targetUid]);
+  if(!r.rowCount){res.status(404).json({error:{code:'USER_NOT_FOUND',message:'لم يتم العثور على هذا المستخدم.'}});return;}
+  const sx=Number(r.rows[0].supporter_xp??0),cx=Number(r.rows[0].creator_xp??0),sl=level(sx),cl=level(cx);
+  res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl});
+ }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات المستخدم.'}});}});
  router.post('/inventory/purchase',async(req,res)=>{
   const p=purchaseSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_PURCHASE',message:'بيانات شراء الهدية غير صحيحة.'}});return;}
   const user=currentUser(res),{giftId,quantity,idempotencyKey}=p.data,gift=GIFTS[giftId],client=await getPool().connect();
