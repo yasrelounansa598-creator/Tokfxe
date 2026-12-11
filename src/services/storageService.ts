@@ -19,6 +19,24 @@ export async function uploadMediaToStorage(
   isFallback?: boolean;
 }> {
 
+  const isVideo = folder === 'videos';
+  const maxBytes = isVideo ? 100 * 1024 * 1024 : 10 * 1024 * 1024;
+  const allowedMimePrefix = isVideo ? 'video/' : 'image/';
+
+  if (file.type && !file.type.startsWith(allowedMimePrefix)) {
+    throw new Error(isVideo ? 'يُسمح برفع ملفات الفيديو فقط.' : 'يُسمح برفع الصور فقط.');
+  }
+
+  if (file.size <= 0 || file.size > maxBytes) {
+    throw new Error(isVideo
+      ? 'حجم الفيديو يجب ألا يتجاوز 100 ميغابايت.'
+      : 'حجم الصورة يجب ألا يتجاوز 10 ميغابايت.');
+  }
+
+  if (!userId.trim()) {
+    throw new Error('معرّف المستخدم غير صالح لرفع الملف.');
+  }
+
   const timestamp = Date.now();
 
   const fileName = `${userId}_${timestamp}`;
@@ -39,6 +57,7 @@ export async function uploadMediaToStorage(
     const xhr = new XMLHttpRequest();
 
     xhr.open('POST', endpoint);
+    xhr.timeout = 120_000;
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
