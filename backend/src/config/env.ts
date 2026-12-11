@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  FIREBASE_PROJECT_ID: z.string().min(1).default('tok-fxe'),
   HOST: z.string().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8091),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
@@ -15,6 +16,7 @@ const envSchema = z.object({
 });
 
 export interface AppEnv {
+  FIREBASE_PROJECT_ID: string;
   NODE_ENV: 'development' | 'test' | 'production';
   HOST: string;
   PORT: number;
@@ -79,6 +81,7 @@ export function loadEnv(rawEnv: NodeJS.ProcessEnv = process.env): AppEnv {
     .filter(Boolean);
 
   return {
+    FIREBASE_PROJECT_ID: data.FIREBASE_PROJECT_ID,
     NODE_ENV: data.NODE_ENV,
     HOST: data.HOST,
     PORT: data.PORT,

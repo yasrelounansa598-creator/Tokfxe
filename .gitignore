@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local temporary and recovery files
+*.tsbuildinfo
+wget-log
+*-lh package-lock.json
+firestore.rules.bak*

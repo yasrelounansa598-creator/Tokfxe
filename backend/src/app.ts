@@ -3,17 +3,24 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { AppEnv } from './config/env.js';
+import { initializeFirebaseAdmin } from './config/firebase.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { requireAuth } from './middleware/requireAuth.js';
 import { createHealthRouter, type HealthDependencies } from './routes/health.js';
+import { createLiveRouter } from './routes/live.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
   health?: HealthDependencies;
 }
 
-export function createApp(env: Pick<AppEnv, 'CORS_ORIGINS'>, deps: AppDependencies = {}): Express {
+export function createApp(
+  env: Pick<AppEnv, 'CORS_ORIGINS'> & { FIREBASE_PROJECT_ID: string },
+  deps: AppDependencies = {}
+): Express {
   const app = express();
+  const firebaseAuth = initializeFirebaseAdmin(env.FIREBASE_PROJECT_ID);
 
   app.disable('x-powered-by');
   app.use(helmet());
@@ -56,6 +63,11 @@ export function createApp(env: Pick<AppEnv, 'CORS_ORIGINS'>, deps: AppDependenci
   });
 
   app.use(createHealthRouter(deps.health ?? { checkDatabaseHealth }));
+
+  app.get('/api/auth/me', requireAuth(firebaseAuth), (_req, res) => {
+    res.json({ authenticated: true, user: res.locals.authUser });
+  });
+  app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use(notFoundHandler);
   app.use(errorHandler);
 

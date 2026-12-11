@@ -35,6 +35,7 @@ export const LiveRoomView: React.FC = () => {
     leaveLiveRoom,
     isBroadcasting,
     userCameraStream,
+    switchLiveCamera,
     activeLiveComments,
     activeGiftBanner,
     sendLiveComment,
@@ -53,13 +54,23 @@ export const LiveRoomView: React.FC = () => {
   const [chatText, setChatText] = useState('');
   const [floatingHearts, setFloatingHearts] = useState<FloatingHeartItem[]>([]);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
-  const [cameraFlipped, setCameraFlipped] = useState(false);
 
-  // Bind real camera stream if broadcasting
+  // Bind the actual camera stream to the host preview.
   useEffect(() => {
-    if (hostVideoRef.current && userCameraStream) {
-      hostVideoRef.current.srcObject = userCameraStream;
+    const video = hostVideoRef.current;
+    if (!video) return;
+
+    video.srcObject = userCameraStream;
+    if (userCameraStream) {
+      void video.play().catch((error) => {
+        console.warn('[Tok Fxe Live] Camera preview playback failed:', error);
+      });
     }
+
+    return () => {
+      video.pause();
+      video.srcObject = null;
+    };
   }, [userCameraStream]);
 
   // Auto-scroll comments to bottom
@@ -121,7 +132,7 @@ export const LiveRoomView: React.FC = () => {
                 autoPlay
                 playsInline
                 muted
-                className={`w-full h-full object-cover ${cameraFlipped ? 'scale-x-[-1]' : ''}`}
+                className="w-full h-full object-cover"
               />
             ) : (
               <video
@@ -146,7 +157,7 @@ export const LiveRoomView: React.FC = () => {
                   autoPlay
                   playsInline
                   muted
-                  className={`w-full h-full object-cover ${cameraFlipped ? 'scale-x-[-1]' : ''}`}
+                  className="w-full h-full object-cover"
                 />
               ) : (
                 <video
@@ -368,9 +379,9 @@ export const LiveRoomView: React.FC = () => {
         )}
 
         {/* Camera Flip Button (Host only) */}
-        {isBroadcasting && (
+        {isBroadcasting && (userCameraStream?.getVideoTracks().length ?? 0) > 0 && (
           <button
-            onClick={() => setCameraFlipped(!cameraFlipped)}
+            onClick={() => void switchLiveCamera()}
             className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white active:scale-95"
             title="قلب الكاميرا"
           >

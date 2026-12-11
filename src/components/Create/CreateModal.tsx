@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
+  Camera,
   Music2,
   RefreshCw,
   Zap,
@@ -34,11 +35,106 @@ export const CreateModal: React.FC = () => {
   const [isReadyToPost, setIsReadyToPost] = useState(false);
   const [uploadedMediaUrl, setUploadedMediaUrl] = useState<string | null>(null);
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraFacingMode, setCameraFacingMode] =
+    useState<'user' | 'environment'>('environment');
+  const [cameraError, setCameraError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const cameraPreviewRef = useRef<HTMLVideoElement>(null);
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const recordIntervalRef = useRef<number | null>(null);
+
+  const stopPhotoCamera = () => {
+    cameraStream?.getTracks().forEach((track) => track.stop());
+    setCameraStream(null);
+  };
+
+  const startPhotoCamera = async (
+    facingMode: 'user' | 'environment' = cameraFacingMode
+  ): Promise<void> => {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      const message = 'الكاميرا تتطلب اتصالاً آمناً HTTPS ومتصفحاً يدعم الوصول إلى الكاميرا.';
+      setCameraError(message);
+      showToast(message);
+      return;
+    }
+
+    // Release the previous camera before requesting another one.
+    cameraStream?.getTracks().forEach((track) => track.stop());
+    setCameraStream(null);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+
+      if (!stream.getVideoTracks().length) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new Error('NO_VIDEO_TRACK');
+      }
+
+      setCameraFacingMode(facingMode);
+      setCameraError(null);
+      setCameraStream(stream);
+    } catch (error) {
+      const name = error instanceof Error ? error.name : '';
+      const message =
+        name === 'NotAllowedError'
+          ? 'تم رفض إذن الكاميرا. اسمح للمتصفح باستخدام الكاميرا من إعدادات الموقع.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'لم يتم العثور على كاميرا مناسبة في هذا الجهاز.'
+            : name === 'NotReadableError'
+              ? 'الكاميرا مشغولة بتطبيق آخر. أغلق التطبيقات التي تستخدمها ثم أعد المحاولة.'
+              : name === 'SecurityError'
+                ? 'المتصفح منع الكاميرا. تحقق من HTTPS وأذونات الموقع.'
+                : 'تعذر تشغيل الكاميرا. تحقق من الأذونات وأن الكاميرا غير مستخدمة.';
+      console.error('[Tok Fxe Camera] Capture camera failed:', error);
+      setCameraError(message);
+      showToast(message);
+    }
+  };
+
+  const capturePhoto = () => {
+    const video = cameraPreviewRef.current;
+
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      showToast('انتظر حتى تظهر معاينة الكاميرا ثم حاول التقاط الصورة.');
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    const context = canvas.getContext('2d');
+    if (!context) {
+      showToast('تعذر تجهيز الصورة. حاول مرة أخرى.');
+      return;
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        showToast('تعذر حفظ الصورة الملتقطة.');
+        return;
+      }
+
+      const photoUrl = URL.createObjectURL(blob);
+      setUploadedPhotos([photoUrl]);
+      setUploadedMediaUrl(photoUrl);
+      setIsReadyToPost(true);
+      stopPhotoCamera();
+      showToast('تم التقاط الصورة بنجاح. راجعها قبل النشر.');
+    }, 'image/jpeg', 0.92);
+  };
 
   // Filter styles
   const filterStyles: Record<string, string> = {
@@ -88,6 +184,7 @@ export const CreateModal: React.FC = () => {
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    stopPhotoCamera();
     const files = e.target.files;
     if (files && files.length > 0) {
       const urls: string[] = [];
@@ -120,13 +217,16 @@ export const CreateModal: React.FC = () => {
     }
 
     if (createMode === 'photo') {
+      if (uploadedPhotos.length === 0) {
+        showToast('التقط صورة أو اختر صورة من جهازك قبل النشر.');
+        return;
+      }
+
       addNewVideo({
         caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
         mediaType: 'image',
-        posterUrl: uploadedPhotos[0] || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80',
-        photos: uploadedPhotos.length > 0 ? uploadedPhotos : [
-          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80',
-        ],
+        posterUrl: uploadedPhotos[0],
+        photos: uploadedPhotos,
         musicTitle: 'أجواء تصوير احترافي - Tok Fxe',
         hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
         privacy,
@@ -152,6 +252,28 @@ export const CreateModal: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const video = cameraPreviewRef.current;
+    if (!video || !cameraStream) return;
+
+    video.srcObject = cameraStream;
+    void video.play().catch((error) => {
+      console.warn('[Tok Fxe Camera] Preview playback failed:', error);
+      setCameraError('تعذر عرض معاينة الكاميرا. أعد تشغيل الكاميرا.');
+    });
+
+    return () => {
+      video.pause();
+      video.srcObject = null;
+    };
+  }, [cameraStream]);
+
+  useEffect(() => {
+    return () => {
+      cameraStream?.getTracks().forEach((track) => track.stop());
+    };
+  }, [cameraStream]);
+
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col justify-between w-full h-full overflow-hidden select-none">
       {/* Viewfinder Canvas / Camera Simulation or Mode UI */}
@@ -171,6 +293,19 @@ export const CreateModal: React.FC = () => {
                 rows={5}
                 className="w-full bg-black/40 border border-white/15 rounded-2xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#00F2FE] resize-none"
               />
+            </div>
+          </div>
+        ) : createMode === 'photo' && cameraStream ? (
+          <div className="relative w-full h-full bg-black">
+            <video
+              ref={cameraPreviewRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
+              <span className="text-emerald-400">●</span> الكاميرا تعمل
             </div>
           </div>
         ) : uploadedMediaUrl ? (
@@ -218,6 +353,11 @@ export const CreateModal: React.FC = () => {
             <div className={`relative w-48 h-48 rounded-full border-2 border-dashed ${isRecording ? 'border-[#FE2C55] animate-pulse' : 'border-[#00F2FE]/40'} flex items-center justify-center`}>
               <Film className="w-12 h-12 text-slate-500/50" />
             </div>
+            {createMode === 'photo' && (
+              <p className="mt-5 max-w-xs px-5 text-center text-xs text-slate-300">
+                {cameraError || 'شغّل الكاميرا لالتقاط صورة، أو اختر صورة من جهازك.'}
+              </p>
+            )}
           </div>
         )}
 
@@ -342,8 +482,11 @@ export const CreateModal: React.FC = () => {
 
           <button
             onClick={() => {
+              stopPhotoCamera();
               setCreateMode('photo');
-              photoInputRef.current?.click();
+              setUploadedMediaUrl(null);
+              setUploadedPhotos([]);
+              setIsReadyToPost(false);
             }}
             className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
               createMode === 'photo'
@@ -431,12 +574,56 @@ export const CreateModal: React.FC = () => {
                 <span className="text-[11px]">مؤثرات</span>
               </button>
             </div>
+          ) : createMode === 'photo' ? (
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {cameraStream ? (
+                <>
+                  <button
+                    onClick={capturePhoto}
+                    className="flex min-h-11 items-center gap-2 rounded-xl bg-[#FE2C55] px-4 py-3 text-xs font-bold text-white"
+                  >
+                    <Camera className="h-4 w-4" />
+                    التقاط الصورة
+                  </button>
+                  <button
+                    onClick={() => void startPhotoCamera(
+                      cameraFacingMode === 'environment' ? 'user' : 'environment'
+                    )}
+                    className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    تبديل الكاميرا
+                  </button>
+                  <button
+                    onClick={stopPhotoCamera}
+                    className="min-h-11 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
+                  >
+                    إيقاف الكاميرا
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => void startPhotoCamera()}
+                    className="flex min-h-11 items-center gap-2 rounded-xl bg-[#FE2C55] px-4 py-3 text-xs font-bold text-white"
+                  >
+                    <Camera className="h-4 w-4" />
+                    تشغيل الكاميرا
+                  </button>
+                  <button
+                    onClick={() => photoInputRef.current?.click()}
+                    className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
+                  >
+                    <Upload className="h-4 w-4" />
+                    اختيار الصور
+                  </button>
+                </>
+              )}
+            </div>
           ) : (
             <div className="text-center py-2">
               <span className="text-xs text-slate-400">
-                {createMode === 'photo'
-                  ? 'اضغط زر (ألبوم صور) بالأعلى لاختيار الصور من هاتفك'
-                  : 'اكتب رسالتك أو خاطرتك في المربع أعلاه ثم اضغط نشر'}
+                اكتب رسالتك أو خاطرتك في المربع أعلاه ثم اضغط نشر
               </span>
             </div>
           )

@@ -61,6 +61,7 @@ import {
   subscribeToPublicPosts,
   getUserPosts,
   deleteFirestorePost,
+  updatePostVisibility,
 } from '../services/postService';
 import {
   followUser,
@@ -132,6 +133,7 @@ interface AppContextType {
   } | null;
 
   startBroadcasting: (params: { title: string; category: string; coverUrl?: string; isPrivate?: boolean; type?: 'video' | 'audio' }) => Promise<void>;
+  switchLiveCamera: () => Promise<void>;
   endBroadcasting: () => void;
   confirmEndStreamAndSave: (saveReplay: boolean) => void;
   joinLiveRoom: (roomId: string) => void;
@@ -205,7 +207,7 @@ interface AppContextType {
   rejectFollowRequest: (requestId: string) => void;
   isFollowRequestsModalOpen: boolean;
   setIsFollowRequestsModalOpen: (open: boolean) => void;
-  changePostPrivacy: (postId: string, privacy: 'public' | 'followers' | 'friends' | 'private') => void;
+  changePostPrivacy: (postId: string, privacy: 'public' | 'followers' | 'friends' | 'private') => Promise<void>;
   deletePost: (postId: string) => void;
 
   // Followers & Following Modal
@@ -406,6 +408,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user) {
         setCurrentUser(user);
         setIsAuthenticated(true);
+        // Verify Firebase identity with Tokfxe backend (non-blocking).
+        void user.getIdToken()
+          .then(async (idToken) => {
+            const response = await fetch('/api/auth/me', {
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+                Accept: 'application/json',
+              },
+            });
+
+            if (!response.ok) {
+              throw new Error(`Backend responded with HTTP ${response.status}`);
+            }
+
+            const result = await response.json() as {
+              authenticated?: boolean;
+              user?: { uid?: string };
+            };
+
+            if (result.authenticated !== true || result.user?.uid !== user.uid) {
+              throw new Error('Backend identity verification failed');
+            }
+
+            console.info('[Tok Fxe] Backend authentication verified.');
+          })
+          .catch((error: unknown) => {
+            console.warn(
+              '[Tok Fxe] Backend authentication check failed:',
+              error instanceof Error ? error.message : 'Unknown error'
+            );
+          });
+
         // Attempt to load Firestore profile
         if (db) {
           try {
@@ -507,9 +541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const unsubscribe = subscribeToPublicPosts((fsPosts) => {
-        if (!fsPosts || fsPosts.length === 0) return;
-
-        const converted: VideoItem[] = fsPosts.map((fp) => ({
+        const converted: VideoItem[] = (fsPosts || []).map((fp) => ({
           id: fp.postId,
           videoUrl: fp.mediaURL || '',
           posterUrl: fp.thumbnailURL || (fp.photos && fp.photos[0]) || '/posters/fextok_cyber_city.jpg',
@@ -542,7 +574,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setVideos((prevVideos) => {
           const fsIds = new Set(converted.map((p) => p.id));
-          const localVideos = prevVideos.filter((v) => !fsIds.has(v.id));
+          const localVideos = prevVideos.filter(
+            (v) =>
+              !fsIds.has(v.id) &&
+              (!v.id.startsWith('post_') || v.privacy !== 'public')
+          );
           return [...converted, ...localVideos];
         });
       });
@@ -560,9 +596,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const unsubscribe = subscribeToPostComments(currentVideo.id, (fsComments) => {
-        if (!fsComments || fsComments.length === 0) return;
-
-        const converted: CommentItem[] = fsComments.map((fc) => ({
+        const converted: CommentItem[] = (fsComments || []).map((fc) => ({
           id: fc.commentId,
           videoId: fc.postId,
           user: {
@@ -581,8 +615,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setComments((prev) => {
           const existingList = prev[currentVideo.id] || [];
-          const fsIds = new Set(converted.map((c) => c.id));
-          const localOnly = existingList.filter((c) => !fsIds.has(c.id));
+          const localOnly = existingList.filter(
+            (c) => !c.id.startsWith('c_')
+          );
           return {
             ...prev,
             [currentVideo.id]: [...converted, ...localOnly],
@@ -797,30 +832,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Video Interactions
   const toggleLike = async (videoId: string) => {
     const targetVideo = videos.find((vid) => vid.id === videoId);
-    const newLiked = !targetVideo?.isLiked;
+    if (!targetVideo) return;
 
-    setVideos((prev) =>
-      prev.map((vid) => {
-        if (vid.id === videoId) {
-          if (newLiked) soundEffects.playLikePop();
-          return {
-            ...vid,
-            isLiked: newLiked,
-            likesCount: newLiked ? vid.likesCount + 1 : Math.max(0, vid.likesCount - 1),
-          };
-        }
-        return vid;
-      })
-    );
+    const previousLiked = targetVideo.isLiked;
 
-    // Sync with Firestore if user is authenticated and DB is ready
-    if (currentUser && db) {
+    if (currentUser && db && videoId.startsWith('post_')) {
       try {
-        await toggleLikePost(videoId, currentUser.uid);
+        const result = await toggleLikePost(videoId, currentUser.uid);
+        setVideos((prev) =>
+          prev.map((vid) =>
+            vid.id === videoId
+              ? {
+                  ...vid,
+                  isLiked: result.isLiked,
+                  likesCount: result.newLikesCount,
+                }
+              : vid
+          )
+        );
+        if (result.isLiked) soundEffects.playLikePop();
       } catch (err) {
-        console.warn('[Tok Fxe] Firestore toggleLikePost error (fallback to local):', err);
+        console.error('[Tok Fxe] Like was not saved:', err);
+        showToast('تعذر حفظ الإعجاب. تحقق من الاتصال وحاول مجدداً.');
       }
+      return;
     }
+
+    const nextLiked = !previousLiked;
+    setVideos((prev) =>
+      prev.map((vid) =>
+        vid.id === videoId
+          ? {
+              ...vid,
+              isLiked: nextLiked,
+              likesCount: Math.max(0, vid.likesCount + (nextLiked ? 1 : -1)),
+            }
+          : vid
+      )
+    );
+    if (nextLiked) soundEffects.playLikePop();
   };
 
   const toggleBookmark = (videoId: string) => {
@@ -1052,41 +1102,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
 
-  const changePostPrivacy = (postId: string, privacy: 'public' | 'followers' | 'friends' | 'private') => {
+  const changePostPrivacy = async (
+    postId: string,
+    privacy: 'public' | 'followers' | 'friends' | 'private'
+  ): Promise<void> => {
+    if (privacy === 'friends') {
+      showToast('خيار الأصدقاء فقط غير مدعوم سحابياً بعد. اختر عاماً أو المتابعين أو خاصاً.');
+      return;
+    }
+
+    if (currentUser && db && postId.startsWith('post_')) {
+      try {
+        await updatePostVisibility(postId, currentUser.uid, privacy);
+      } catch (err) {
+        console.error('[Tok Fxe] Could not update post visibility:', err);
+        showToast('تعذر حفظ إعداد الخصوصية. لم يتم تغيير المنشور.');
+        return;
+      }
+    }
+
     setVideos((prev) =>
       prev.map((v) => (v.id === postId ? { ...v, privacy } : v))
     );
+
     const privacyLabels: Record<string, string> = {
       public: 'عام (للجميع)',
       followers: 'المتابعون فقط',
-      friends: 'الأصدقاء فقط',
       private: 'خاص (أنا فقط)',
     };
-    showToast(`تم تغيير خصوصية المنشور إلى: ${privacyLabels[privacy] || privacy} 🔒`);
+    showToast(`تم تغيير خصوصية المنشور إلى: ${privacyLabels[privacy]} 🔒`);
   };
 
   const deletePost = async (postId: string) => {
+    if (currentUser && db && postId.startsWith('post_')) {
+      try {
+        await deleteFirestorePost(postId, currentUser.uid);
+      } catch (err) {
+        console.error('[Tok Fxe] Firestore delete failed:', err);
+        showToast('تعذر حذف المنشور من الخادم. لم يتم حذفه من الواجهة.');
+        return;
+      }
+    }
+
     setVideos((prev) => prev.filter((v) => v.id !== postId));
     setUserProfile((prev) => ({
       ...prev,
       postsCount: Math.max(0, prev.postsCount - 1),
     }));
     showToast('تم حذف المنشور بنجاح 🗑️');
-
-    if (currentUser && db) {
-      try {
-        await deleteFirestorePost(postId, currentUser.uid);
-      } catch (err) {
-        console.warn('[Tok Fxe] Firestore deletePost warning:', err);
-      }
-    }
   };
 
   const addComment = async (videoId: string, text: string) => {
-    if (!text.trim()) return;
     const cleanText = text.trim();
+    if (!cleanText) return;
+
+    let commentId = `local-${Date.now()}`;
+
+    if (currentUser && db && videoId.startsWith('post_')) {
+      try {
+        const savedComment = await addPostComment(
+          videoId,
+          {
+            uid: currentUser.uid,
+            displayName: userProfile.name,
+            username: userProfile.username,
+            photoURL: userProfile.avatar,
+            isVerified: userProfile.isVerified,
+          },
+          cleanText
+        );
+        commentId = savedComment.commentId;
+      } catch (err) {
+        console.error('[Tok Fxe] Firestore comment creation failed:', err);
+        showToast('تعذر نشر التعليق. تحقق من الاتصال وحاول مجدداً.');
+        return;
+      }
+    }
+
     const newComment: CommentItem = {
-      id: `c-${Date.now()}`,
+      id: commentId,
       videoId,
       user: {
         id: userProfile.id,
@@ -1104,35 +1198,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setComments((prev) => ({
       ...prev,
-      [videoId]: [newComment, ...(prev[videoId] || [])],
+      [videoId]: [
+        newComment,
+        ...(prev[videoId] || []).filter((c) => c.id !== commentId),
+      ],
     }));
 
     setVideos((prev) =>
-      prev.map((vid) => (vid.id === videoId ? { ...vid, commentsCount: vid.commentsCount + 1 } : vid))
+      prev.map((vid) =>
+        vid.id === videoId
+          ? { ...vid, commentsCount: vid.commentsCount + 1 }
+          : vid
+      )
     );
 
     soundEffects.playCommentSent();
     showToast('تم نشر تعليقك بنجاح');
-
-    if (currentUser && db) {
-      try {
-        await addPostComment(
-          videoId,
-          {
-            uid: currentUser.uid,
-            displayName: userProfile.name,
-            username: userProfile.username,
-            photoURL: userProfile.avatar,
-            isVerified: userProfile.isVerified,
-          },
-          cleanText
-        );
-      } catch (err) {
-        console.warn('[Tok Fxe] Firestore addPostComment warning:', err);
-      }
-    }
   };
-
 
   const addCommentReply = (videoId: string, commentId: string, text: string) => {
     if (!text.trim()) return;
@@ -1327,6 +1409,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearInterval(interval);
   }, [activeLiveRoom]);
 
+  // Switch the physical camera while preserving the live microphone track.
+  const switchLiveCamera = async (): Promise<void> => {
+    const currentStream = userCameraStream;
+    const currentTrack = currentStream?.getVideoTracks()[0];
+
+    if (!currentStream || !currentTrack) {
+      showToast('لا توجد كاميرا فيديو نشطة لتبديلها.');
+      return;
+    }
+
+    const currentFacing = currentTrack.getSettings().facingMode;
+    const nextFacing = currentFacing === 'environment' ? 'user' : 'environment';
+    let replacementStream: MediaStream | null = null;
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('MEDIA_DEVICES_UNAVAILABLE');
+      }
+
+      replacementStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { exact: nextFacing },
+          width: { ideal: 720 },
+          height: { ideal: 1280 },
+        },
+        audio: false,
+      });
+
+      const replacementTrack = replacementStream.getVideoTracks()[0];
+      if (!replacementTrack) throw new Error('NO_VIDEO_TRACK');
+
+      const nextStream = new MediaStream([
+        ...currentStream.getAudioTracks(),
+        replacementTrack,
+      ]);
+
+      currentTrack.stop();
+      setUserCameraStream(nextStream);
+      showToast(nextFacing === 'environment'
+        ? 'تم التبديل إلى الكاميرا الخلفية.'
+        : 'تم التبديل إلى الكاميرا الأمامية.');
+    } catch (error) {
+      replacementStream?.getTracks().forEach((track) => track.stop());
+      const name = error instanceof Error ? error.name : '';
+      const message =
+        name === 'NotAllowedError'
+          ? 'لم يسمح المتصفح بتبديل الكاميرا.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'الكاميرا الأخرى غير متاحة على هذا الجهاز.'
+            : name === 'NotReadableError'
+              ? 'تعذر الوصول إلى الكاميرا لأنها مستخدمة حالياً.'
+              : 'تعذر تبديل الكاميرا. تحقق من أذونات الجهاز.';
+      console.error('[Tok Fxe Live] Camera switch failed:', error);
+      showToast(message);
+    }
+  };
+
   // Live Stream Methods
   const startBroadcasting = async (params: {
     title: string;
@@ -1337,14 +1476,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }) => {
     let stream: MediaStream | null = null;
     try {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: params.type !== 'audio' ? { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } } : false,
-          audio: true,
-        });
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('MEDIA_DEVICES_UNAVAILABLE');
       }
-    } catch {
-      showToast('تم تفعيل وضع استوديو البث الذكي 🎙️');
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: params.type !== 'audio'
+          ? {
+              facingMode: { ideal: 'user' },
+              width: { ideal: 720 },
+              height: { ideal: 1280 },
+            }
+          : false,
+        audio: true,
+      });
+
+      if (params.type !== 'audio' && stream.getVideoTracks().length === 0) {
+        throw new Error('VIDEO_TRACK_MISSING');
+      }
+      if (stream.getAudioTracks().length === 0) {
+        throw new Error('AUDIO_TRACK_MISSING');
+      }
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      const name = error instanceof Error ? error.name : '';
+      const message =
+        name === 'NotAllowedError'
+          ? 'تعذر بدء البث: اسمح باستخدام الكاميرا والميكروفون من إعدادات المتصفح.'
+          : name === 'NotFoundError'
+            ? 'تعذر بدء البث: لم يتم العثور على الكاميرا أو الميكروفون.'
+            : name === 'NotReadableError'
+              ? 'تعذر بدء البث: الكاميرا أو الميكروفون مستخدم من تطبيق آخر.'
+              : 'تعذر بدء البث بالكاميرا الحقيقية. تحقق من الأذونات والجهاز ثم أعد المحاولة.';
+      console.error('[Tok Fxe Live] Failed to acquire broadcast media:', error);
+      showToast(message);
+      return;
     }
 
     setUserCameraStream(stream);
@@ -1655,7 +1821,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(`جارِ الاتصال بـ ${partner.name}... 📞`);
 
       // 1. Acquire Camera and/or Microphone
-      const { stream: localStream } = await acquireUserMedia(type, userProfile.name);
+      const { stream: localStream } = await acquireUserMedia(type);
       localStreamRef.current = localStream;
 
       // 2. Initialize RTCPeerConnection with STUN/TURN
@@ -1755,7 +1921,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('جارِ الاتصال بالمكالمة... 🟢');
 
       // 1. Acquire Local Camera/Mic
-      const { stream: localStream } = await acquireUserMedia(incomingCall.callType, userProfile.name);
+      const { stream: localStream } = await acquireUserMedia(incomingCall.callType);
       localStreamRef.current = localStream;
 
       // 2. Initialize RTCPeerConnection
@@ -2099,6 +2265,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userCameraStream,
         lastStreamSummary,
         startBroadcasting,
+        switchLiveCamera,
         endBroadcasting,
         confirmEndStreamAndSave,
         joinLiveRoom,
