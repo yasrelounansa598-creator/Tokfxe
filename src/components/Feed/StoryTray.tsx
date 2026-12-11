@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Plus, X, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { Camera, Plus, X, ChevronLeft, ChevronRight, Loader2, Heart } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
 import { createStory, StoryItem, subscribeToActiveStories } from '../../services/storyService';
@@ -66,7 +66,7 @@ export const StoryTray: React.FC = () => {
 
     setSendingReply(true);
     try {
-      const conversationId = await ensureFirestoreConversation(currentUser.uid, activeStory.userId);
+      await ensureFirestoreConversation(currentUser.uid, activeStory.userId);
       await sendFirestoreDirectMessage(
         currentUser.uid,
         activeStory.userId,
@@ -77,9 +77,30 @@ export const StoryTray: React.FC = () => {
       setReplyText('');
       setActiveStory(null);
       showToast('تم إرسال ردك إلى الرسائل الخاصة.');
-      void conversationId;
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر إرسال الرد على القصة.');
+    } finally {
+      setSendingReply(false);
+    }
+  };
+
+  const handleStoryReaction = async () => {
+    if (!activeStory || !currentUser || sendingReply) return;
+    if (activeStory.userId === currentUser.uid) return;
+
+    setSendingReply(true);
+    try {
+      await ensureFirestoreConversation(currentUser.uid, activeStory.userId);
+      await sendFirestoreDirectMessage(
+        currentUser.uid,
+        activeStory.userId,
+        '❤️ تفاعلت مع قصتك.',
+        'text',
+        '',
+      );
+      showToast('تم إرسال تفاعلك في الرسائل الخاصة.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال التفاعل.');
     } finally {
       setSendingReply(false);
     }
@@ -140,6 +161,15 @@ export const StoryTray: React.FC = () => {
               <div className="absolute bottom-3 inset-x-3 z-20 flex items-center gap-2 rounded-full bg-black/75 border border-white/20 p-2 backdrop-blur">
                 {isAuthenticated ? (
                   <>
+                    <button
+                      onClick={() => void handleStoryReaction()}
+                      disabled={sendingReply}
+                      className="shrink-0 rounded-full p-2 text-rose-400 disabled:opacity-40"
+                      aria-label="إرسال تفاعل قلب"
+                      title="إرسال تفاعل قلب"
+                    >
+                      <Heart className="w-5 h-5 fill-current" />
+                    </button>
                     <input
                       value={replyText}
                       onChange={(event) => setReplyText(event.target.value)}
