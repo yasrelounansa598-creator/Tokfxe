@@ -29,7 +29,7 @@ export const UserProfileModal: React.FC = () => {
     videos,
     requestFollow,
     startCall,
-    setActiveConversationId,
+    openDirectConversation,
     setCurrentTab,
     openReportModal,
     blockUser,
@@ -64,11 +64,9 @@ export const UserProfileModal: React.FC = () => {
   const isLocked = Boolean(user.isPrivate && !user.isFollowed);
 
   // Handle Send Direct Message
-  const handleOpenChat = () => {
-    setActiveConversationId('conv-1'); // Opens chat or sets active conversation
+  const handleOpenChat = async () => {
+    await openDirectConversation(user);
     closeUserProfile();
-    setCurrentTab('inbox');
-    showToast(`تم فتح المحادثة المباشرة مع ${user.name}`);
   };
 
   // Handle Play Video
