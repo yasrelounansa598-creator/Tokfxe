@@ -380,7 +380,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
                 displayName: userProfile.name,
                 username: userProfile.username,
                 avatar: userProfile.avatar,
-                originalPostId: video.id,
+                originalPostId: video.originalPostId || video.id,
                 originalAuthorId: video.creator.id,
                 caption: video.caption,
               });
@@ -446,6 +446,13 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
             </span>
           )}
         </div>
+
+        {video.repostedBy && (
+          <div className="flex items-center gap-1 text-[10px] text-cyan-200/90">
+            <Repeat2 className="w-3 h-3" />
+            <span>أعاد @{video.repostedBy.username} نشر هذا المحتوى</span>
+          </div>
+        )}
 
         {/* Caption */}
         <p className="text-xs text-slate-100 font-arabic leading-relaxed line-clamp-2">
