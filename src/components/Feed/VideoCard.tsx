@@ -35,10 +35,13 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
 
   const recordViewIfQualified = () => {
     const postId = video.originalPostId || video.id;
-    if (!currentUser?.uid || !postId.startsWith('post_') || recordedViewsRef.current.has(postId)) return;
-    recordedViewsRef.current.add(postId);
-    void recordQualifiedPostView(postId, currentUser.uid).catch((error) => {
-      recordedViewsRef.current.delete(postId);
+    const viewerId = currentUser?.uid;
+    if (!viewerId || !postId.startsWith('post_')) return;
+    const viewKey = `${viewerId}:${postId}`;
+    if (recordedViewsRef.current.has(viewKey)) return;
+    recordedViewsRef.current.add(viewKey);
+    void recordQualifiedPostView(postId, viewerId).catch((error) => {
+      recordedViewsRef.current.delete(viewKey);
       console.warn('[Tok Fxe] Qualified view could not be recorded:', error);
     });
   };
@@ -114,7 +117,13 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
 
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
-    if (videoRef.current.currentTime >= 3) recordViewIfQualified();
+    if (
+      !videoError &&
+      video.mediaType === 'video' &&
+      video.videoUrl &&
+      currentSrc === video.videoUrl &&
+      videoRef.current.currentTime >= 3
+    ) recordViewIfQualified();
     const current = videoRef.current.currentTime;
     const duration = videoRef.current.duration || 1;
     setProgress((current / duration) * 100);
