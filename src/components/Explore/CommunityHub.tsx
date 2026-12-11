@@ -63,9 +63,9 @@ export const CommunityHub: React.FC = () => {
     try {
       await createCommunityPost({
         groupId: activeGroup.id, userId: currentUser.uid,
-        displayName: userProfile?.displayName || currentUser.displayName || 'عضو Tokfxe',
+        displayName: userProfile?.name || currentUser.displayName || 'عضو Tokfxe',
         username: userProfile?.username || currentUser.uid.slice(0, 12),
-        avatar: userProfile?.photoURL || currentUser.photoURL || '', text: postText,
+        avatar: userProfile?.avatar || currentUser.photoURL || '', text: postText,
       });
       setPostText(''); showToast('تم نشر منشورك في المجتمع.');
     } catch (error) { showToast(error instanceof Error ? error.message : 'تعذر نشر المنشور.'); }
@@ -78,7 +78,7 @@ export const CommunityHub: React.FC = () => {
     try {
       await addCommunityPostComment({
         groupId: activeGroup.id, postId: activePost, userId: currentUser.uid,
-        displayName: userProfile?.displayName || currentUser.displayName || 'عضو Tokfxe',
+        displayName: userProfile?.name || currentUser.displayName || 'عضو Tokfxe',
         username: userProfile?.username || currentUser.uid.slice(0, 12), text: commentText,
       });
       setCommentText('');
