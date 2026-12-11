@@ -3,6 +3,7 @@ import { Heart, MessageSquare, Bookmark, Share2, Disc, Play, Plus, Music2, Volum
 import { VideoItem } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { createRepost } from '../../services/repostService';
+import { recordQualifiedPostView } from '../../services/viewService';
 
 interface VideoCardProps {
   video: VideoItem;
@@ -30,6 +31,24 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
     showToast,
   } = useApp();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const recordedViewsRef = useRef<Set<string>>(new Set());
+
+  const recordViewIfQualified = () => {
+    const postId = video.originalPostId || video.id;
+    if (!currentUser?.uid || !postId.startsWith('post_') || recordedViewsRef.current.has(postId)) return;
+    recordedViewsRef.current.add(postId);
+    void recordQualifiedPostView(postId, currentUser.uid).catch((error) => {
+      recordedViewsRef.current.delete(postId);
+      console.warn('[Tok Fxe] Qualified view could not be recorded:', error);
+    });
+  };
+
+  // Image/text posts count only after remaining active for three seconds.
+  useEffect(() => {
+    if (!isActive || video.mediaType === 'video') return;
+    const timer = window.setTimeout(recordViewIfQualified, 3000);
+    return () => window.clearTimeout(timer);
+  }, [isActive, video.id, video.mediaType, currentUser?.uid]);
 
   const fallbackVideo = '/videos/fextok_cyber_city.mp4';
   const fallbackPoster = '/posters/fextok_cyber_city.jpg';
@@ -95,6 +114,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
 
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
+    if (videoRef.current.currentTime >= 3) recordViewIfQualified();
     const current = videoRef.current.currentTime;
     const duration = videoRef.current.duration || 1;
     setProgress((current / duration) * 100);
