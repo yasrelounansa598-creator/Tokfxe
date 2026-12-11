@@ -27,12 +27,12 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_LIVE_ROOMS,
   GIFTS_CATALOG,
-  INITIAL_TRANSACTIONS,
   INITIAL_CALL_LOGS,
   INITIAL_REPORTS,
   INITIAL_FOLLOW_REQUESTS,
 } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
+import { loadWallet } from '../services/walletService';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -169,6 +169,10 @@ interface AppContextType {
 
   // Wallet & Store
   walletTransactions: WalletTransaction[];
+  walletBalance: number | null;
+  walletLoading: boolean;
+  walletError: string | null;
+  refreshWallet: () => Promise<void>;
   isWalletModalOpen: boolean;
   setIsWalletModalOpen: (open: boolean) => void;
   buyCoins: (pkg: CoinPackage) => void;
@@ -292,10 +296,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 
   // Wallet & Reports State
-  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>(() => {
-    const saved = localStorage.getItem('fextok_transactions');
-    return saved ? JSON.parse(saved) : INITIAL_TRANSACTIONS;
-  });
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [reports, setReports] = useState<ContentReport[]>(() => {
     const saved = localStorage.getItem('fextok_reports');
     return saved ? JSON.parse(saved) : INITIAL_REPORTS;
@@ -478,9 +482,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return unsubscribe;
   }, [currentUser?.uid, activeConversationId]);
 
+  const refreshWallet = async (): Promise<void> => {
+    if (!currentUser) {
+      setWalletBalance(null);
+      setWalletTransactions([]);
+      setWalletError('سجّل الدخول لعرض محفظتك.');
+      return;
+    }
+
+    setWalletLoading(true);
+    setWalletError(null);
+    try {
+      const snapshot = await loadWallet(currentUser);
+      setWalletBalance(snapshot.coinBalance);
+      setWalletTransactions(snapshot.transactions);
+    } catch (error) {
+      setWalletBalance(null);
+      setWalletTransactions([]);
+      setWalletError(error instanceof Error ? error.message : 'تعذر تحميل المحفظة.');
+    } finally {
+      setWalletLoading(false);
+    }
+  };
+
   useEffect(() => {
-    localStorage.setItem('fextok_transactions', JSON.stringify(walletTransactions));
-  }, [walletTransactions]);
+    void refreshWallet();
+  }, [currentUser?.uid]);
 
   useEffect(() => {
     localStorage.setItem('fextok_reports', JSON.stringify(reports));
@@ -2516,6 +2543,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleCallMute,
         toggleCallCamera,
         walletTransactions,
+        walletBalance,
+        walletLoading,
+        walletError,
+        refreshWallet,
         isWalletModalOpen,
         setIsWalletModalOpen,
         buyCoins,
