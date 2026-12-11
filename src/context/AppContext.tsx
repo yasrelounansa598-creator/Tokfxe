@@ -1843,26 +1843,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveGiftBanner({ gift, senderName: userProfile.name });
       setTimeout(() => setActiveGiftBanner(null), 3200);
 
-      setActiveLiveRoom((prev) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          diamondsCount: prev.diamondsCount + gift.diamonds,
-          pkBattle: prev.pkBattle?.isActive
-            ? {
-                ...prev.pkBattle,
-                hostScore: prev.pkBattle.hostScore + gift.diamonds * 10,
-              }
-            : prev.pkBattle,
-        };
-      });
-
       const newGiftComment: LiveComment = {
         id: `lc-gift-${Date.now()}`,
         userId: currentUser.uid,
         userName: userProfile.name,
         userAvatar: userProfile.avatar,
-        text: `أرسل ${gift.nameAr} ${gift.icon} (${gift.diamonds} ماسة)`,
+        text: `أرسل ${gift.nameAr} ${gift.icon} كهدية محفوظة في مخزون المستلم`,
         isGift: true,
         giftInfo: gift,
         timestamp: 'الآن',
