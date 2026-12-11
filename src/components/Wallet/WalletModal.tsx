@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { COIN_PACKAGES } from '../../data/mockData';
 
 export const WalletModal: React.FC = () => {
-  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletLoading, walletError, refreshWallet, currentUser } = useApp();
+  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletDiamondsEarned, walletLoading, walletError, refreshWallet, currentUser } = useApp();
   const [activeTab, setActiveTab] = useState<'store' | 'history'>('store');
 
   if (!isWalletModalOpen) return null;
@@ -40,6 +40,10 @@ export const WalletModal: React.FC = () => {
             <span className="text-amber-300 font-bold block">محفظة الخادم</span>
             <span>الرصيد من خادم المحفظة فقط</span>
           </div>
+        </div>
+        <div className="mb-4 flex items-center justify-between rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-3 py-2 text-xs">
+          <span className="text-slate-300">الماسات المكتسبة</span>
+          <span className="font-bold text-cyan-300">{walletDiamondsEarned === null ? '—' : walletDiamondsEarned.toLocaleString('ar-DZ')}</span>
         </div>
 
         {walletLoading && (
