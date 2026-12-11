@@ -646,6 +646,12 @@ service cloud.firestore {
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
+    // Collection-group queries for a user's own community memberships.
+    // The query must include where('userId', '==', request.auth.uid).
+    match /{parentPath=**}/members/{memberId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
     // 8. Server-created gift notifications
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
