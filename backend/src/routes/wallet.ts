@@ -30,7 +30,15 @@ export function createWalletRouter(auth: Auth): Router {
   router.get('/', async (_req, res) => {
     try {
       const user = authenticatedUser(res);
-      const result = await getPool().query(
+      const pool = getPool();
+      const account = await pool.query(
+        `INSERT INTO wallet_accounts (user_id)
+         SELECT id FROM users WHERE firebase_uid = $1
+         ON CONFLICT (user_id) DO NOTHING
+         RETURNING user_id`,
+        [user.uid],
+      );
+      const result = await pool.query(
         `SELECT wa.coin_balance, wa.diamonds_earned
          FROM wallet_accounts wa
          JOIN users u ON u.id = wa.user_id
