@@ -434,7 +434,7 @@ service cloud.firestore {
 
         allow read: if isConversationParticipant(parentConversation());
 
-        allow create: if isConversationParticipant(parentConversation())
+        allow create: if isConversationParticipant(getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data)
           && request.resource.data.keys().hasOnly([
             'senderId', 'text', 'mediaType', 'mediaUrl', 'createdAt'
           ])
