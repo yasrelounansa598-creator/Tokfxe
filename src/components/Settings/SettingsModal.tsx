@@ -29,6 +29,8 @@ export const SettingsModal: React.FC = () => {
     updateProfile,
     logoutUser,
     deleteAccount,
+    currentUser,
+    sendPasswordReset,
     setIsWalletModalOpen,
     setIsAdminPanelOpen,
     unblockUser,
@@ -38,7 +40,6 @@ export const SettingsModal: React.FC = () => {
   } = useApp();
 
   const [activeSection, setActiveSection] = useState<'main' | 'privacy' | 'security' | 'notifications' | 'blocked'>('main');
-  const [newPassword, setNewPassword] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   if (!isSettingsModalOpen) return null;
@@ -70,21 +71,17 @@ export const SettingsModal: React.FC = () => {
     showToast(nextVal ? 'تم تفعيل إمكانية تنزيل فيديوهاتك' : 'تم قفل تنزيل الفيديوهات');
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPassword.trim()) return;
-    showToast('تم تغيير كلمة المرور بنجاح 🔑');
-    setNewPassword('');
+  const handleChangePassword = async () => {
+    const email = currentUser?.email?.trim();
+    if (!email) {
+      showToast('لا يوجد بريد إلكتروني مرتبط بالحساب الحالي.');
+      return;
+    }
+    await sendPasswordReset(email);
   };
 
   const handleLogoutAllDevices = () => {
-    updateProfile({
-      securitySettings: {
-        ...security,
-        activeSessions: (security.activeSessions || []).slice(0, 1),
-      },
-    });
-    showToast('تم تسجيل الخروج من كافة الأجهزة الأخرى بنجاح ✅');
+    showToast('تسجيل الخروج من الأجهزة الأخرى غير متاح حالياً؛ يحتاج إلى دعم آمن من الخادم.');
   };
 
   return (
@@ -294,48 +291,34 @@ export const SettingsModal: React.FC = () => {
         {/* Security & Sessions */}
         {activeSection === 'security' && (
           <div className="space-y-4 text-xs">
-            {/* Change Password */}
-            <form onSubmit={handleChangePassword} className="space-y-2 p-3 bg-white/5 rounded-2xl border border-white/10">
-              <label className="font-bold text-white block">تغيير كلمة المرور</label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="أدخل كلمة المرور الجديدة..."
-                className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-              />
+            {/* Password reset */}
+            <div className="space-y-2 p-3 bg-white/5 rounded-2xl border border-white/10">
+              <label className="font-bold text-white block">إعادة تعيين كلمة المرور</label>
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                سنرسل رابط إعادة التعيين إلى بريد حسابك المسجل، ولن نغيّر كلمة المرور من داخل هذا النموذج.
+              </p>
               <button
-                type="submit"
-                disabled={!newPassword.trim()}
-                className="w-full py-2 rounded-xl bg-neon-gradient text-white font-bold text-xs disabled:opacity-50"
+                type="button"
+                onClick={handleChangePassword}
+                className="w-full py-2 rounded-xl bg-neon-gradient text-white font-bold text-xs"
               >
-                تحديث كلمة المرور
+                إرسال رابط إعادة التعيين
               </button>
-            </form>
+            </div>
 
-            {/* Active Sessions */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-white">الأجهزة والجلسات النشطة</span>
-                <button
-                  onClick={handleLogoutAllDevices}
-                  className="text-[10px] text-[#FE2C55] font-bold hover:underline"
-                >
-                  تسجيل الخروج من بقية الأجهزة
-                </button>
-              </div>
-
-              {(security.activeSessions || []).map((sess) => (
-                <div key={sess.id} className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-[#00F2FE]" />
-                    <div>
-                      <span className="text-[11px] font-bold text-white block">{sess.deviceName}</span>
-                      <span className="text-[9px] text-slate-400">{sess.location} · {sess.lastActive}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
+            {/* Session revocation is server-managed and not available in this client yet. */}
+            <div className="space-y-2 p-3 rounded-xl bg-white/5 border border-white/10">
+              <span className="font-bold text-white block">الأجهزة والجلسات النشطة</span>
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                عرض الجلسات وإغلاقها عن بُعد غير مفعّل بعد. لن نعرض جلسات تجريبية أو ندّعي تسجيل خروج أجهزة أخرى.
+              </p>
+              <button
+                type="button"
+                disabled
+                className="w-full py-2 rounded-xl bg-white/5 text-slate-500 text-[10px] font-bold cursor-not-allowed"
+              >
+                إدارة الجلسات غير متاحة حالياً
+              </button>
             </div>
           </div>
         )}
@@ -398,7 +381,7 @@ export const SettingsModal: React.FC = () => {
             <Trash2 className="w-12 h-12 text-[#FE2C55] mx-auto animate-bounce" />
             <h4 className="text-sm font-black text-white font-heading">هل أنت متأكد من حذف الحساب؟</h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              سيتم حذف جميع مقاطع الفيديو والإعجابات والمحادثات نهائياً ولا يمكن استرجاعها.
+              حذف الحساب نهائياً غير متاح حالياً. لن يتم حذف حسابك أو أي من بياناتك من خلال هذا الزر.
             </p>
             <div className="flex gap-2 pt-2">
               <button
@@ -411,7 +394,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={deleteAccount}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-extrabold shadow-lg"
               >
-                تأكيد الحذف نهائياً
+                الحذف غير متاح حالياً
               </button>
             </div>
           </div>
