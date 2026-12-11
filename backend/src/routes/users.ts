@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
+import { getFirestore } from 'firebase-admin/firestore';
 import { getPool } from '../db/pool.js';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 
@@ -20,21 +21,27 @@ export function createUsersRouter(auth: Auth): Router {
   const router = Router();
   router.use(requireAuth(auth));
 
-  router.post('/sync', async (req, res) => {
-    const parsed = syncSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: { code: 'INVALID_PROFILE', message: 'بيانات الملف الشخصي غير صالحة لمزامنة الحساب.' } });
-      return;
-    }
-
+  router.post('/sync', async (_req, res) => {
     const user = authenticatedUser(res);
     if (!user.email) {
       res.status(400).json({ error: { code: 'EMAIL_REQUIRED', message: 'يجب أن يحتوي حساب المصادقة على بريد إلكتروني.' } });
       return;
     }
 
-    const profile = parsed.data;
     try {
+      const profileSnapshot = await getFirestore().collection('users').doc(user.uid).get();
+      if (!profileSnapshot.exists) {
+        res.status(409).json({ error: { code: 'PROFILE_NOT_FOUND', message: 'لم نعثر على ملفك الشخصي الموثق في Firestore.' } });
+        return;
+      }
+
+      const parsed = syncSchema.safeParse(profileSnapshot.data());
+      if (!parsed.success) {
+        res.status(409).json({ error: { code: 'INVALID_STORED_PROFILE', message: 'بيانات ملفك الشخصي في Firestore تحتاج إلى تصحيح قبل مزامنة المحفظة.' } });
+        return;
+      }
+
+      const profile = parsed.data;
       const result = await getPool().query(
         `INSERT INTO users
           (firebase_uid, username, username_lowercase, display_name, email, photo_url, bio, website)
@@ -62,7 +69,7 @@ export function createUsersRouter(auth: Auth): Router {
       }
       res.status(500).json({ error: { code: 'USER_SYNC_FAILED', message: 'تعذرت مزامنة الحساب مع خادم Tokfxe.' } });
     }
-  });
+  });;
 
   return router;
 }
