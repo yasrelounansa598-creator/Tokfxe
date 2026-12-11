@@ -366,10 +366,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved ? JSON.parse(saved) : INITIAL_COMMENTS;
   });
 
-  const [conversations, setConversations] = useState<Conversation[]>(() => {
-    const saved = localStorage.getItem('fextok_conversations');
-    return saved ? JSON.parse(saved) : INITIAL_CONVERSATIONS;
-  });
+  // Private conversations are account-scoped server data; never hydrate them from shared localStorage.
+  const [conversations, setConversations] = useState<Conversation[]>(INITIAL_CONVERSATIONS);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
@@ -382,10 +380,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem('fextok_user_profile', JSON.stringify(userProfile));
   }, [userProfile]);
-
-  useEffect(() => {
-    localStorage.setItem('fextok_conversations', JSON.stringify(conversations));
-  }, [conversations]);
 
   // Clear cached private chats whenever the signed-in account changes or signs out.
   useEffect(() => {
