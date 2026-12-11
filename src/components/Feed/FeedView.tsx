@@ -56,16 +56,25 @@ export const FeedView: React.FC = () => {
 
   // Lightweight, explainable "For You" ranking: engagement and followed-network
   // signals influence order; it is not presented as an AI or watch-time model.
+  const rankingTime = Date.now();
   const feedVideos = feedSubTab === 'foryou'
     ? [...displayedVideos].sort((a, b) => {
-        const score = (video: typeof displayedVideos[number]) =>
-          Math.log1p(
+        const score = (video: typeof displayedVideos[number]) => {
+          const createdAt = Date.parse(video.feedCreatedAt || '');
+          const ageHours = Number.isFinite(createdAt)
+            ? Math.max(0, (rankingTime - createdAt) / 3_600_000)
+            : 168;
+          const engagement = Math.log1p(
             Math.max(0, video.likesCount) * 2 +
             Math.max(0, video.commentsCount) * 3 +
             Math.max(0, video.sharesCount) * 4
-          ) +
-          (video.creator.isFollowed ? 1.25 : 0) +
-          (video.repostedBy?.isFollowed ? 2 : 0);
+          );
+          const networkAffinity =
+            (video.creator.isFollowed ? 1.25 : 0) +
+            (video.repostedBy?.isFollowed ? 2 : 0);
+          const freshness = 2 / (1 + ageHours / 24);
+          return engagement + networkAffinity + freshness;
+        };
         const scoreDifference = score(b) - score(a);
         if (scoreDifference !== 0) return scoreDifference;
         return Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || '');
