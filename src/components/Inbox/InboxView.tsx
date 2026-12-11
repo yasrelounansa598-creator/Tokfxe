@@ -35,6 +35,7 @@ export const InboxView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'messages' | 'calls' | 'activity'>('messages');
   const [activityFilter, setActivityFilter] = useState<'all' | 'like' | 'comment' | 'follow'>('all');
   const [chatInput, setChatInput] = useState('');
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [showChatOptions, setShowChatOptions] = useState(false);
 
   const activeConversation = conversations.find((c) => c.id === activeConversationId);
@@ -42,9 +43,14 @@ export const InboxView: React.FC = () => {
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const messageText = chatInput.trim();
-    if (!messageText || !activeConversationId) return;
-    const sent = await sendDirectMessage(activeConversationId, messageText);
-    if (sent) setChatInput('');
+    if (!messageText || !activeConversationId || isSendingMessage) return;
+    setIsSendingMessage(true);
+    try {
+      const sent = await sendDirectMessage(activeConversationId, messageText);
+      if (sent) setChatInput('');
+    } finally {
+      setIsSendingMessage(false);
+    }
   };
 
   const filteredNotifications = notifications.filter((n) => {
@@ -228,7 +234,8 @@ export const InboxView: React.FC = () => {
             />
             <button
               type="submit"
-              disabled={!chatInput.trim()}
+              disabled={!chatInput.trim() || isSendingMessage}
+              aria-label={isSendingMessage ? 'جارٍ إرسال الرسالة' : 'إرسال الرسالة'}
               className="w-9 h-9 rounded-full bg-neon-gradient text-white flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:brightness-110 active:scale-95 transition-all"
             >
               <Send className="w-4 h-4 rotate-180" />
