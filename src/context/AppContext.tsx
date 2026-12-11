@@ -64,6 +64,7 @@ import {
   deleteFirestorePost,
   updatePostVisibility,
 } from '../services/postService';
+import type { FirestorePost } from '../services/postService';
 import {
   followUser,
   unfollowUser,
@@ -72,7 +73,8 @@ import {
   rejectFollowRequest as rejectFsFollowRequest,
   subscribeToFollowingIds,
 } from '../services/followService';
-import { subscribeToPublicReposts, RepostFeedEntry } from '../services/repostService';
+import { subscribeToPublicReposts } from '../services/repostService';
+import type { RepostFeedEntry } from '../services/repostService';
 import {
   toggleLikePost,
   hasUserLikedPost,
