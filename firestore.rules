@@ -507,7 +507,9 @@ service cloud.firestore {
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.role in ['owner', 'member']
           && request.resource.data.joinedAt is string
-          && exists(/databases/$(database)/documents/groups/$(groupId));
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId))
+          && (request.resource.data.role == 'member'
+            || getAfter(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid);
         allow update: if false;
         allow delete: if isSignedIn() && request.auth.uid == memberId;
       }
