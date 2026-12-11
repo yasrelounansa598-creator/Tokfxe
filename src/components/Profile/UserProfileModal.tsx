@@ -18,10 +18,12 @@ import {
   Play,
   Layers,
   ChevronLeft,
+  Gift,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { VideoItem } from '../../types';
-import { loadPublicCreatorProgress, type CreatorProgressSnapshot } from '../../services/walletService';
+import { loadPublicCreatorProgress, sendWalletGift, type CreatorProgressSnapshot } from '../../services/walletService';
+import { GIFTS_CATALOG } from '../../data/mockData';
 
 export const UserProfileModal: React.FC = () => {
   const {
@@ -37,12 +39,17 @@ export const UserProfileModal: React.FC = () => {
     showToast,
     setActiveVideoIndex,
     currentUser,
+    walletInventory,
+    walletLoading,
+    refreshWallet,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'videos' | 'photos' | 'posts' | 'liked'>('videos');
   const [showOptionsDropdown, setShowOptionsDropdown] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [creatorProgress, setCreatorProgress] = useState<CreatorProgressSnapshot | null>(null);
+  const [showGiftPicker, setShowGiftPicker] = useState(false);
+  const [sendingProfileGift, setSendingProfileGift] = useState(false);
   const profileUid = selectedUserProfile?.id || '';
 
   useEffect(() => {
@@ -76,6 +83,30 @@ export const UserProfileModal: React.FC = () => {
 
   // Check if account is private and locked
   const isLocked = Boolean(user.isPrivate && !user.isFollowed);
+
+  const handleSendProfileGift = async (giftId: string) => {
+    if (!currentUser) {
+      showToast('سجّل الدخول لإهداء المستخدم.');
+      return;
+    }
+    if (sendingProfileGift || walletLoading) return;
+    if ((walletInventory[giftId] || 0) < 1) {
+      showToast('هذه الهدية غير متوفرة في مخزونك.');
+      return;
+    }
+    setSendingProfileGift(true);
+    try {
+      await sendWalletGift(currentUser, giftId, user.id, 1);
+      await refreshWallet();
+      const gift = GIFTS_CATALOG.find((item) => item.id === giftId);
+      showToast(`تم إرسال ${gift?.nameAr || 'الهدية'} إلى @${user.username}.`);
+      setShowGiftPicker(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال الهدية.');
+    } finally {
+      setSendingProfileGift(false);
+    }
+  };
 
   // Handle Send Direct Message
   const handleOpenChat = async () => {
@@ -305,6 +336,21 @@ export const UserProfileModal: React.FC = () => {
               <span>مراسلة</span>
             </button>
 
+            <button
+              onClick={() => {
+                if (!currentUser) {
+                  showToast('سجّل الدخول لإهداء المستخدم.');
+                  return;
+                }
+                setShowGiftPicker((open) => !open);
+              }}
+              disabled={!currentUser || walletLoading || sendingProfileGift}
+              className="py-2.5 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/20 text-xs font-bold text-amber-200 flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50"
+            >
+              <Gift className="w-4 h-4" />
+              <span>إهداء</span>
+            </button>
+
             {/* Voice Call button */}
             <button
               onClick={() => startCall(user, 'voice')}
@@ -323,6 +369,33 @@ export const UserProfileModal: React.FC = () => {
               <VideoIcon className="w-4 h-4" />
             </button>
           </div>
+
+          {showGiftPicker && (
+            <div className="mt-3 mx-auto max-w-sm rounded-2xl border border-amber-400/20 bg-[#0E131F] p-3 text-right">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-200">اختر هدية من مخزونك</span>
+                <button onClick={() => setShowGiftPicker(false)} className="text-[11px] text-slate-400">إغلاق</button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {GIFTS_CATALOG.filter((gift) => (walletInventory[gift.id] || 0) > 0).map((gift) => (
+                  <button
+                    key={gift.id}
+                    onClick={() => void handleSendProfileGift(gift.id)}
+                    disabled={sendingProfileGift || walletLoading}
+                    className="rounded-xl border border-white/10 bg-white/5 p-2 text-center disabled:opacity-40"
+                  >
+                    <span className="block text-2xl">{gift.icon}</span>
+                    <span className="mt-1 block text-[10px] font-bold text-white">{gift.nameAr}</span>
+                    <span className="block text-[10px] text-slate-400">المتاح: {walletInventory[gift.id] || 0}</span>
+                  </button>
+                ))}
+              </div>
+              {GIFTS_CATALOG.every((gift) => (walletInventory[gift.id] || 0) < 1) && (
+                <p className="py-3 text-center text-[11px] text-slate-400">مخزونك فارغ. اشترِ هدايا أولاً من المحفظة.</p>
+              )}
+              {sendingProfileGift && <p className="mt-2 text-center text-[10px] text-amber-200">جارٍ إرسال الهدية…</p>}
+            </div>
+          )}
         </div>
 
         {/* Private Account Lock Warning */}
