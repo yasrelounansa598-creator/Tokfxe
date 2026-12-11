@@ -1839,6 +1839,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 2. Initialize RTCPeerConnection with STUN/TURN
       const pc = new RTCPeerConnection(RTC_CONFIG);
       peerConnectionRef.current = pc;
+      let callRecordReady = false;
+      const pendingLocalCandidates: RTCIceCandidate[] = [];
 
       // 3. Add local tracks
       localStream.getTracks().forEach((track) => {
@@ -1854,6 +1856,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 5. Send ICE candidates to Firestore
       pc.onicecandidate = (event) => {
         if (event.candidate) {
+          if (!callRecordReady) {
+            pendingLocalCandidates.push(event.candidate);
+            return;
+          }
           void sendFirestoreIceCandidate(callId, 'caller', event.candidate).catch((error) => {
             console.error('[Tok Fxe WebRTC] Failed to publish caller ICE candidate:', error);
             showToast('تعذر إرسال بيانات الاتصال للطرف الآخر.');
@@ -1894,6 +1900,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           receiverAvatar: partner.avatar,
           callType: type,
           offer: { type: offer.type as RTCSdpType, sdp: offer.sdp || '' },
+        });
+        callRecordReady = true;
+        pendingLocalCandidates.splice(0).forEach((candidate) => {
+          void sendFirestoreIceCandidate(callId, 'caller', candidate).catch((error) => {
+            console.error('[Tok Fxe WebRTC] Failed to publish queued caller ICE candidate:', error);
+            showToast('تعذر إرسال بيانات الاتصال للطرف الآخر.');
+          });
         });
 
         // 9. Listen for receiver's answer and state transitions
