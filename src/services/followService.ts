@@ -26,6 +26,40 @@ export interface FollowRelationship {
 }
 
 /**
+ * Live list of accounts followed by the signed-in user.
+ * The query is intentionally scoped by followerId so Firestore rules can
+ * authorize it without exposing other users' relationship records.
+ */
+export function subscribeToFollowingIds(
+  currentUserId: string,
+  callback: (followingIds: string[]) => void
+): () => void {
+  if (!db || !currentUserId) {
+    callback([]);
+    return () => {};
+  }
+
+  const followingQuery = query(
+    collection(db, 'follows'),
+    where('followerId', '==', currentUserId)
+  );
+
+  return onSnapshot(
+    followingQuery,
+    (snapshot) => callback(
+      snapshot.docs
+        .filter((item) => item.data().status === 'active')
+        .map((item) => String(item.data().followingId || ''))
+        .filter(Boolean)
+    ),
+    (error) => {
+      console.warn('[Tok Fxe] Following list subscription failed:', error);
+      callback([]);
+    }
+  );
+}
+
+/**
  * Checks the follow status between the current user and target user.
  */
 export async function getFollowStatus(
