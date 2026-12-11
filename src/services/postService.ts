@@ -255,3 +255,33 @@ export async function updatePostVisibility(
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+/**
+ * Live creator analytics for the latest 50 posts owned by one account.
+ * Visibility is still enforced by the posts collection security rules.
+ */
+export function subscribeToUserPostAnalytics(
+  userId: string,
+  callback: (posts: FirestorePost[]) => void,
+): () => void {
+  if (!db || !userId) {
+    callback([]);
+    return () => {};
+  }
+
+  const userPostsQuery = query(
+    collection(db, 'posts'),
+    where('userId', '==', userId),
+    orderBy('createdAt', 'desc'),
+    limit(50),
+  );
+
+  return onSnapshot(
+    userPostsQuery,
+    (snapshot) => callback(snapshot.docs.map((item) => item.data() as FirestorePost)),
+    (error) => {
+      console.warn('[Tok Fxe] Creator analytics subscription failed:', error);
+      callback([]);
+    },
+  );
+}
