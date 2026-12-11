@@ -183,7 +183,7 @@ service cloud.firestore {
         allow read: if canAccessParentPost(postId);
 
         allow create: if isSignedIn()
-          && canAccessParentPost(postId);
+          && canAccessParentPost(postId)
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.postId == postId
           && request.resource.data.commentId == commentId
