@@ -121,6 +121,7 @@ service cloud.firestore {
         && request.resource.data.visibility in ['public', 'followers', 'private']
         && request.resource.data.likesCount == 0
         && request.resource.data.commentsCount == 0
+        && request.resource.data.viewsCount == 0
         && request.resource.data.createdAt is string;
 
       allow update: if (
@@ -157,6 +158,16 @@ service cloud.firestore {
               request.resource.data.commentsCount == resource.data.commentsCount + 1
               || request.resource.data.commentsCount == resource.data.commentsCount - 1
             )
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount'])
+            && request.resource.data.viewsCount is int
+            && request.resource.data.viewsCount == resource.data.get('viewsCount', 0) + 1
+            && request.auth.uid != resource.data.userId
+            && !exists(/databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid)).data.postId == postId
           )
         )
       );
@@ -198,6 +209,24 @@ service cloud.firestore {
           resource.data.userId == request.auth.uid
           || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
         );
+      }
+
+      // One durable view per authenticated viewer and post.
+      match /views/{viewerId} {
+        allow read: if isSignedIn() && (
+          isOwner(viewerId)
+          || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
+        );
+
+        allow create: if isOwner(viewerId)
+          && canAccessParentPost(postId)
+          && request.resource.data.keys().hasOnly(['userId', 'postId', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.postId == postId
+          && request.resource.data.createdAt is string
+          && get(/databases/$(database)/documents/posts/$(postId)).data.userId != request.auth.uid;
+
+        allow update, delete: if false;
       }
     }
 
