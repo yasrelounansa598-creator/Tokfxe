@@ -1839,6 +1839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 2. Initialize RTCPeerConnection with STUN/TURN
       const pc = new RTCPeerConnection(RTC_CONFIG);
       peerConnectionRef.current = pc;
+      const pendingRemoteCandidates: RTCIceCandidateInit[] = [];
       let callRecordReady = false;
       const pendingLocalCandidates: RTCIceCandidate[] = [];
 
@@ -1913,6 +1914,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
           if (!pc.currentRemoteDescription && updatedCall.answer) {
             await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.answer as RTCSessionDescriptionInit));
+            for (const candidate of pendingRemoteCandidates.splice(0)) {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            }
             setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
           }
           if (updatedCall.status === 'rejected') {
@@ -1927,6 +1931,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 10. Listen for remote ICE candidates
         iceCandidatesUnsubRef.current = subscribeToRemoteIceCandidates(callId, 'receiver', async (candidate) => {
           try {
+            if (!pc.remoteDescription) {
+              pendingRemoteCandidates.push(candidate);
+              return;
+            }
             await pc.addIceCandidate(new RTCIceCandidate(candidate));
           } catch (e) {
             console.warn('[Tok Fxe WebRTC] Error adding receiver ICE candidate:', e);
@@ -1959,6 +1967,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 2. Initialize RTCPeerConnection
       const pc = new RTCPeerConnection(RTC_CONFIG);
       peerConnectionRef.current = pc;
+      const pendingRemoteCandidates: RTCIceCandidateInit[] = [];
 
       // 3. Add local tracks
       localStream.getTracks().forEach((track) => {
@@ -1995,6 +2004,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
         if (updatedCall.offer && !pc.currentRemoteDescription) {
           await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.offer as RTCSessionDescriptionInit));
+          for (const candidate of pendingRemoteCandidates.splice(0)) {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          }
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           await answerFirestoreCall(callId, answer);
@@ -2010,6 +2022,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 8. Listen for caller's ICE candidates
       iceCandidatesUnsubRef.current = subscribeToRemoteIceCandidates(callId, 'caller', async (candidate) => {
         try {
+          if (!pc.remoteDescription) {
+            pendingRemoteCandidates.push(candidate);
+            return;
+          }
           await pc.addIceCandidate(new RTCIceCandidate(candidate));
         } catch (e) {
           console.warn('[Tok Fxe WebRTC] Error adding caller ICE candidate:', e);
