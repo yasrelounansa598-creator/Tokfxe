@@ -170,6 +170,7 @@ interface AppContextType {
   // Wallet & Store
   walletTransactions: WalletTransaction[];
   walletBalance: number | null;
+  walletDiamondsEarned: number | null;
   walletLoading: boolean;
   walletError: string | null;
   refreshWallet: () => Promise<void>;
@@ -298,6 +299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Wallet & Reports State
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [walletDiamondsEarned, setWalletDiamondsEarned] = useState<number | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [reports, setReports] = useState<ContentReport[]>(() => {
@@ -485,6 +487,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshWallet = async (): Promise<void> => {
     if (!currentUser) {
       setWalletBalance(null);
+      setWalletDiamondsEarned(null);
       setWalletTransactions([]);
       setWalletError('سجّل الدخول لعرض محفظتك.');
       return;
@@ -495,9 +498,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const snapshot = await loadWallet(currentUser);
       setWalletBalance(snapshot.coinBalance);
+      setWalletDiamondsEarned(snapshot.diamondsEarned);
       setWalletTransactions(snapshot.transactions);
     } catch (error) {
       setWalletBalance(null);
+      setWalletDiamondsEarned(null);
       setWalletTransactions([]);
       setWalletError(error instanceof Error ? error.message : 'تعذر تحميل المحفظة.');
     } finally {
@@ -2544,6 +2549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleCallCamera,
         walletTransactions,
         walletBalance,
+        walletDiamondsEarned,
         walletLoading,
         walletError,
         refreshWallet,
