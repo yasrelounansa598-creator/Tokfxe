@@ -321,6 +321,7 @@ export function createLiveRouter(auth: Auth): Router {
          JOIN live_streams s ON s.id = c.stream_id
          JOIN users u ON u.id = c.user_id
          WHERE s.stream_uid = $1
+           AND s.is_private = FALSE
          ORDER BY c.created_at DESC
          LIMIT 100`,
         [req.params.streamUid],
@@ -348,7 +349,9 @@ export function createLiveRouter(auth: Auth): Router {
          SELECT s.id, u.id, $3
          FROM live_streams s
          JOIN users u ON u.firebase_uid = $2
-         WHERE s.stream_uid = $1 AND s.status = 'live'
+         WHERE s.stream_uid = $1
+           AND s.status = 'live'
+           AND s.is_private = FALSE
          RETURNING id, text, created_at`,
         [req.params.streamUid, user.uid, parsed.data.text],
       );
