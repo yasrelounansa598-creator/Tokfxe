@@ -8,6 +8,7 @@ on:
       - "public/**"
       - "package.json"
       - "bun.lock"
+      - "package-lock.json"
       - "vite.config.ts"
       - "index.html"
       - ".github/workflows/android-apk.yml"
@@ -32,7 +33,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24.12.0"
+          cache: npm
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -55,7 +57,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install project dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
 
       - name: Build Tokfxe web application
         env:
