@@ -116,3 +116,42 @@ export async function loadWallet(user: User): Promise<WalletSnapshot> {
 
   return { coinBalance, diamondsEarned, transactions };
 }
+
+export interface SendGiftResult {
+  coinBalance: number;
+}
+
+export async function sendWalletGift(
+  user: User,
+  giftId: string,
+  receiverUid: string,
+): Promise<SendGiftResult> {
+  await syncWalletUser(user);
+  const token = await user.getIdToken();
+  const response = await fetch(`${apiBaseUrl()}/api/wallet/gifts`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      giftId,
+      receiverUid,
+      idempotencyKey: crypto.randomUUID(),
+    }),
+  });
+
+  const payload = await response.json().catch(() => null) as
+    | { coinBalance?: string | number; error?: { message?: string; code?: string } }
+    | null;
+  if (!response.ok) {
+    throw new Error(payload?.error?.message || 'تعذر إرسال الهدية من خادم المحفظة.');
+  }
+
+  const coinBalance = Number(payload?.coinBalance);
+  if (payload?.coinBalance === undefined || !Number.isSafeInteger(coinBalance) || coinBalance < 0) {
+    throw new Error('استجابة إرسال الهدية من الخادم غير صالحة.');
+  }
+  return { coinBalance };
+}
