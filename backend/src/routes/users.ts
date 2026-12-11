@@ -1,0 +1,68 @@
+import { Router } from 'express';
+import type { Auth } from 'firebase-admin/auth';
+import { z } from 'zod';
+import { getPool } from '../db/pool.js';
+import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+
+const syncSchema = z.object({
+  username: z.string().trim().min(3).max(30).regex(/^[a-zA-Z0-9._]+$/),
+  displayName: z.string().trim().min(1).max(100),
+  photoURL: z.string().trim().max(2048).refine((value) => value === '' || /^https:\/\//i.test(value)).optional().default(''),
+  bio: z.string().trim().max(300).optional().default(''),
+  website: z.string().trim().max(255).optional().default(''),
+});
+
+function authenticatedUser(res: import('express').Response): AuthenticatedUser {
+  return res.locals.authUser as AuthenticatedUser;
+}
+
+export function createUsersRouter(auth: Auth): Router {
+  const router = Router();
+  router.use(requireAuth(auth));
+
+  router.post('/sync', async (req, res) => {
+    const parsed = syncSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'INVALID_PROFILE', message: 'بيانات الملف الشخصي غير صالحة لمزامنة الحساب.' } });
+      return;
+    }
+
+    const user = authenticatedUser(res);
+    if (!user.email) {
+      res.status(400).json({ error: { code: 'EMAIL_REQUIRED', message: 'يجب أن يحتوي حساب المصادقة على بريد إلكتروني.' } });
+      return;
+    }
+
+    const profile = parsed.data;
+    try {
+      const result = await getPool().query(
+        `INSERT INTO users
+          (firebase_uid, username, username_lowercase, display_name, email, photo_url, bio, website)
+         VALUES ($1, $2, LOWER($2), $3, $4, $5, $6, $7)
+         ON CONFLICT (firebase_uid) DO UPDATE SET
+           username = EXCLUDED.username,
+           username_lowercase = EXCLUDED.username_lowercase,
+           display_name = EXCLUDED.display_name,
+           email = EXCLUDED.email,
+           photo_url = EXCLUDED.photo_url,
+           bio = EXCLUDED.bio,
+           website = EXCLUDED.website,
+           updated_at = NOW()
+         RETURNING id`,
+        [user.uid, profile.username, profile.displayName, user.email, profile.photoURL, profile.bio, profile.website],
+      );
+      res.json({ synced: true, userId: String(result.rows[0].id) });
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null && 'code' in error
+        ? String(error.code)
+        : '';
+      if (code === '23505') {
+        res.status(409).json({ error: { code: 'USERNAME_TAKEN', message: 'اسم المستخدم محجوز في قاعدة بيانات Tokfxe. اختر اسماً آخر.' } });
+        return;
+      }
+      res.status(500).json({ error: { code: 'USER_SYNC_FAILED', message: 'تعذرت مزامنة الحساب مع خادم Tokfxe.' } });
+    }
+  });
+
+  return router;
+}
