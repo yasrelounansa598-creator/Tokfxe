@@ -385,6 +385,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('fextok_conversations', JSON.stringify(conversations));
   }, [conversations]);
 
+  // Clear cached private chats whenever the signed-in account changes or signs out.
+  useEffect(() => {
+    if (!isAuthReady) return;
+    setActiveConversationId(null);
+    setConversations(currentUser ? [] : INITIAL_CONVERSATIONS);
+  }, [currentUser?.uid, isAuthReady]);
+
   // Load private conversations from Firestore for the authenticated account.
   useEffect(() => {
     if (!currentUser || !db) return;
