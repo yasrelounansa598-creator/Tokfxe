@@ -70,11 +70,17 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()',[rr.id,giftId,quantity]);
    await client.query('INSERT INTO creator_progress(user_id) VALUES($1),($2) ON CONFLICT(user_id) DO NOTHING',[sr.id,rr.id]);
    const xp=GIFTS[giftId].xp*quantity;
-   await client.query('UPDATE creator_progress SET supporter_xp=supporter_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,sr.id]);
-   await client.query('UPDATE creator_progress SET creator_xp=creator_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,rr.id]);
+   const award=await client.query(
+    'INSERT INTO gift_progress_awards(sender_user_id,receiver_user_id,award_date,supporter_xp,creator_xp) VALUES($1,$2,CURRENT_DATE,$3,$3) ON CONFLICT(sender_user_id,receiver_user_id,award_date) DO NOTHING RETURNING sender_user_id',
+    [sr.id,rr.id,xp],
+   );
+   if(award.rowCount){
+    await client.query('UPDATE creator_progress SET supporter_xp=supporter_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,sr.id]);
+    await client.query('UPDATE creator_progress SET creator_xp=creator_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,rr.id]);
+   }
    await client.query("INSERT INTO gift_inventory_transactions(user_id,counterparty_user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key) VALUES($1,$2,$3,$4,'sent',0,$5),($2,$1,$3,$4,'received',0,NULL)",[sr.id,rr.id,giftId,quantity,idempotencyKey]);
    const left=Number(stock.rows[0].quantity)-quantity,pr=await client.query('SELECT supporter_xp,creator_xp FROM creator_progress WHERE user_id=$1',[sr.id]);
-   await client.query('COMMIT');res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp)});
+   await client.query('COMMIT');res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp),progressAwarded:award.rowCount>0,xpAwarded:award.rowCount?xp:0});
   }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_SEND_FAILED',message:'تعذر نقل الهدية. لم يتم تأكيد العملية.'}});}finally{client.release();}
  });
  return router;
