@@ -599,6 +599,11 @@ service cloud.firestore {
       }
     }
 
+    // Collection-group reads for a user's own group membership documents only.
+    match /{path=**}/members/{memberId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
     // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)
     match /stories/{storyId} {
       allow read: if resource.data.visibility == 'public';
