@@ -63,6 +63,7 @@ import {
   getUserPosts,
   deleteFirestorePost,
   updatePostVisibility,
+  recordPostView,
 } from '../services/postService';
 import type { FirestorePost } from '../services/postService';
 import {
@@ -891,6 +892,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.warn('[Tok Fxe] Comments subscription notice:', e);
     }
   }, [activeVideoIndex, videos.length]);
+
+  // Record one durable view per signed-in viewer and public post.
+  useEffect(() => {
+    const currentVideo = videos[activeVideoIndex];
+    if (!currentUser?.uid || !currentVideo?.id?.startsWith('post_')) return;
+
+    void recordPostView(currentVideo.id, currentUser.uid).then((recorded) => {
+      if (!recorded) return;
+      setVideos((previous) => previous.map((video) => (
+        video.id === currentVideo.id
+          ? { ...video, viewsCount: (video.viewsCount || 0) + 1 }
+          : video
+      )));
+    }).catch((error) => {
+      console.warn('[Tok Fxe] Post view recording failed:', error);
+    });
+  }, [activeVideoIndex, currentUser?.uid, videos[activeVideoIndex]?.id]);
 
   // Sync real like state from Firestore for active video
   useEffect(() => {
