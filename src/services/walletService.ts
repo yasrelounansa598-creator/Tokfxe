@@ -11,7 +11,7 @@ interface WalletHistoryResponse {
   transactions: Array<{
     id: string | number;
     type: WalletTransaction['type'] | 'admin_adjustment' | 'refund';
-    currency: 'coins' | 'diamonds';
+    currency: 'coins' | 'diamonds' | 'gifts';
     amount: string | number;
     description: string;
     created_at: string;
