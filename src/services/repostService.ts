@@ -21,7 +21,7 @@ export async function createRepost(input: {
     userId: input.userId,
     displayName: input.displayName.slice(0, 80),
     username: input.username.slice(0, 30),
-    avatar: input.avatar,
+    avatar: input.avatar.slice(0, 2048),
     originalPostId: input.originalPostId,
     originalAuthorId: input.originalAuthorId,
     caption: input.caption.slice(0, 2200),
