@@ -91,6 +91,8 @@ export interface VideoItem {
   originalPostId?: string;
   /** Account that reshared this original post into the social feed. */
   repostedBy?: Creator;
+  /** ISO timestamp used to rank original posts and their reposts. */
+  feedCreatedAt?: string;
 }
 
 // Direct Messaging & Calling
