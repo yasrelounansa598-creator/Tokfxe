@@ -46,7 +46,7 @@ jobs:
         # No-build CodeQL mode scans Java sources but excludes Kotlin; a Gradle 8.9+ manual
         # build is still needed to include the Android Kotlin sources.
         - language: java-kotlin
-          build-mode: none
+          build-mode: manual
         - language: javascript-typescript
           build-mode: none
         # CodeQL supports the following values keywords for 'language': 'actions', 'c-cpp', 'csharp', 'go', 'java-kotlin', 'javascript-typescript', 'python', 'ruby', 'rust', 'swift'
@@ -60,6 +60,31 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7
+
+    - name: Set up Java 17 for Android analysis
+      if: matrix.language == 'java-kotlin'
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - name: Set up Android SDK for Android analysis
+      if: matrix.language == 'java-kotlin'
+      uses: android-actions/setup-android@v3
+
+    - name: Install Android SDK packages
+      if: matrix.language == 'java-kotlin'
+      shell: bash
+      run: |
+        sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+    - name: Install Gradle 8.9
+      if: matrix.language == 'java-kotlin'
+      shell: bash
+      run: |
+        curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
+        unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
 
     # Add any setup steps before running the `github/codeql-action/init` action.
     # This includes steps like installing compilers or runtimes (`actions/setup-node`
@@ -86,16 +111,11 @@ jobs:
     # to build your code.
     # ℹ️ Command-line programs to run using the OS shell.
     # 📚 See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idstepsrun
-    - name: Run manual build steps
-      if: matrix.build-mode == 'manual'
+    - name: Build native Android application for CodeQL
+      if: matrix.language == 'java-kotlin'
       shell: bash
       run: |
-        echo 'If you are using a "manual" build mode for one or more of the' \
-          'languages you are analyzing, replace this with the commands to build' \
-          'your code, for example:'
-        echo '  make bootstrap'
-        echo '  make release'
-        exit 1
+        gradle -p android --no-daemon --stacktrace assembleDebug
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
