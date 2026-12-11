@@ -5,7 +5,7 @@ import { GIFTS_CATALOG } from '../../data/mockData';
 import { LiveGift } from '../../types';
 
 export const GiftDrawer: React.FC = () => {
-  const { isGiftDrawerOpen, setIsGiftDrawerOpen, sendLiveGift } = useApp();
+  const { isGiftDrawerOpen, setIsGiftDrawerOpen, sendLiveGift, walletBalance, walletDiamondsEarned, walletLoading, currentUser } = useApp();
   const [selectedGift, setSelectedGift] = useState<LiveGift>(GIFTS_CATALOG[0]);
 
   if (!isGiftDrawerOpen) return null;
@@ -20,10 +20,16 @@ export const GiftDrawer: React.FC = () => {
 
         {/* Header with Diamonds Balance */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
-          <div className="flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full border border-white/10">
-            <Gem className="w-4 h-4 text-[#00F2FE]" />
-            <span className="text-xs font-bold text-white font-mono">1,450</span>
-            <span className="text-[10px] text-slate-400">ماسة</span>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full border border-white/10">
+              <Gem className="w-4 h-4 text-[#00F2FE]" />
+              <span className="text-xs font-bold text-white font-mono">{walletDiamondsEarned === null ? '—' : walletDiamondsEarned.toLocaleString('ar-DZ')}</span>
+              <span className="text-[10px] text-slate-400">ماسة مكتسبة</span>
+            </div>
+            <div className="flex items-center gap-1.5 bg-amber-400/10 px-3 py-1 rounded-full border border-amber-400/20">
+              <span className="text-xs font-bold text-amber-200 font-mono">{walletBalance === null ? '—' : walletBalance.toLocaleString('ar-DZ')}</span>
+              <span className="text-[10px] text-amber-200">عملة للإرسال</span>
+            </div>
           </div>
 
           <h3 className="text-sm font-bold text-white font-heading">هدايا البث المباشر</h3>
@@ -72,11 +78,12 @@ export const GiftDrawer: React.FC = () => {
           </div>
 
           <button
-            onClick={() => sendLiveGift(selectedGift.id)}
-            className="px-6 py-2.5 rounded-full bg-neon-gradient text-white text-xs font-extrabold flex items-center gap-1.5 shadow-neon-glow active:scale-95 transition-transform"
+            onClick={() => void sendLiveGift(selectedGift.id)}
+            disabled={!currentUser || walletBalance === null || walletLoading}
+            className="px-6 py-2.5 rounded-full bg-neon-gradient text-white text-xs font-extrabold flex items-center gap-1.5 shadow-neon-glow active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-3.5 h-3.5 rotate-180" />
-            <span>إرسال الهدية الآن 🎁</span>
+            <span>{!currentUser ? 'سجّل الدخول' : walletLoading ? 'تحميل المحفظة...' : 'إرسال الهدية الآن 🎁'}</span>
           </button>
         </div>
       </div>
