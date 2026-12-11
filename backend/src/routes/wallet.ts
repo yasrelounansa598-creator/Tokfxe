@@ -57,6 +57,7 @@ export function createWalletRouter(auth:Auth):Router{
   const p=purchaseSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_PURCHASE',message:'بيانات شراء الهدية غير صحيحة.'}});return;}
   const user=currentUser(res),{giftId,quantity,idempotencyKey}=p.data,gift=GIFTS[giftId],client=await getPool().connect();
   try{await client.query('BEGIN');
+   await client.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
    const ar=await client.query('SELECT wa.user_id,wa.coin_balance FROM wallet_accounts wa JOIN users u ON u.id=wa.user_id WHERE u.firebase_uid=$1 FOR UPDATE',[user.uid]);
    if(!ar.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'WALLET_NOT_READY',message:'محفظتك غير جاهزة بعد.'}});return;}
    const uid=ar.rows[0].user_id,dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[uid,idempotencyKey]);
