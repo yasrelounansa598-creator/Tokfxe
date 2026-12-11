@@ -8,6 +8,7 @@ import { SoundDrawer } from './SoundDrawer';
 import { FeedSubTab } from '../../types';
 import { TokFxeLogo } from '../Common/TokFxeLogo';
 import { BrandIdentityModal } from '../Common/BrandIdentityModal';
+import { StoryTray } from './StoryTray';
 
 export const FeedView: React.FC = () => {
   const {
@@ -161,6 +162,8 @@ export const FeedView: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {feedSubTab !== 'live' && <StoryTray />}
 
       {/* Main Content: If "مباشر" tab is selected, show Active Live Streams Directory */}
       {feedSubTab === 'live' ? (
