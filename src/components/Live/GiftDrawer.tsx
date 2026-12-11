@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { X, Gem, Send, ShoppingBag, Package } from 'lucide-react';
+import { X, Gem, Send, ShoppingBag, Package, RefreshCw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { GIFTS_CATALOG } from '../../data/mockData';
 import { LiveGift } from '../../types';
 
 export const GiftDrawer: React.FC = () => {
-  const { isGiftDrawerOpen, setIsGiftDrawerOpen, sendLiveGift, buyGift, walletBalance, walletInventory, supporterLevel, creatorLevel, walletLoading, currentUser } = useApp();
+  const { isGiftDrawerOpen, setIsGiftDrawerOpen, sendLiveGift, buyGift, walletBalance, walletInventory, supporterLevel, creatorLevel, walletLoading, refreshWallet, currentUser } = useApp();
   const [selectedGift, setSelectedGift] = useState<LiveGift>(GIFTS_CATALOG[0]);
   const [activeTab, setActiveTab] = useState<'inventory' | 'shop'>('inventory');
 
@@ -30,7 +30,12 @@ export const GiftDrawer: React.FC = () => {
             <span className="text-[10px] text-purple-200">مستوى المبدع {creatorLevel ?? '—'}</span>
           </div>
 
-          <h3 className="text-sm font-bold text-white font-heading">مخزون الهدايا</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-white font-heading">مخزون الهدايا</h3>
+            <button onClick={() => void refreshWallet()} disabled={walletLoading} aria-label="تحديث مخزون الهدايا" className="text-slate-400 disabled:opacity-40">
+              <RefreshCw className={`h-3.5 w-3.5 ${walletLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
 
           <button
             onClick={() => setIsGiftDrawerOpen(false)}
