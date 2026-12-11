@@ -7,7 +7,6 @@ import {
   orderBy,
   query,
   where,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase/firestore';
@@ -159,31 +158,41 @@ export async function sendFirestoreDirectMessage(
   const participantIds = [senderId, recipientId].sort();
 
   try {
-    const existingConversation = await getDoc(conversationRef);
-    const batch = writeBatch(db);
-    batch.set(messageRef, {
-      senderId,
-      text: cleanText,
-      mediaType,
-      mediaUrl,
-      createdAt: now,
-    });
-    const metadata = {
-      updatedAt: now,
-      lastMessage: cleanText || (mediaType === 'image' ? '📷 صورة' : mediaType === 'video' ? '🎬 فيديو' : '🎙️ وسائط'),
-      lastMessageAt: now,
-      lastSenderId: senderId,
-    };
-    if (existingConversation.exists()) {
-      batch.update(conversationRef, metadata);
-    } else {
-      batch.set(conversationRef, {
-        participantIds,
+    await runTransaction(db, async (transaction) => {
+      const existingConversation = await transaction.get(conversationRef);
+      const metadata = {
+        updatedAt: now,
+        lastMessage: cleanText || (mediaType === 'image' ? '📷 صورة' : mediaType === 'video' ? '🎬 فيديو' : '🎙️ وسائط'),
+        lastMessageAt: now,
+        lastSenderId: senderId,
+      };
+
+      if (existingConversation.exists()) {
+        const existing = existingConversation.data() as FirestoreConversation;
+        if (
+          !Array.isArray(existing.participantIds)
+          || existing.participantIds.length !== 2
+          || !participantIds.every((id) => existing.participantIds.includes(id))
+        ) {
+          throw new Error('بيانات أطراف المحادثة غير متطابقة.');
+        }
+        transaction.update(conversationRef, metadata);
+      } else {
+        transaction.set(conversationRef, {
+          participantIds,
+          createdAt: now,
+          ...metadata,
+        });
+      }
+
+      transaction.set(messageRef, {
+        senderId,
+        text: cleanText,
+        mediaType,
+        mediaUrl,
         createdAt: now,
-        ...metadata,
       });
-    }
-    await batch.commit();
+    });
     return conversationId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `conversations/${conversationId}`);
