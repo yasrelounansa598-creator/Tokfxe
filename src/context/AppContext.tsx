@@ -70,7 +70,9 @@ import {
   getFollowStatus,
   acceptFollowRequest as acceptFsFollowRequest,
   rejectFollowRequest as rejectFsFollowRequest,
+  subscribeToFollowingIds,
 } from '../services/followService';
+import { subscribeToPublicReposts, RepostFeedEntry } from '../services/repostService';
 import {
   toggleLikePost,
   hasUserLikedPost,
@@ -714,59 +716,137 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser?.uid]);
 
-  // Real-time Firestore Feed Subscription
+  // Real-time feed: combine original public posts, followed accounts, and reposts.
   useEffect(() => {
     if (!db) return;
 
-    try {
-      const unsubscribe = subscribeToPublicPosts((fsPosts) => {
-        const converted: VideoItem[] = (fsPosts || []).map((fp) => ({
-          id: fp.postId,
-          videoUrl: fp.mediaURL || '',
-          posterUrl: fp.thumbnailURL || (fp.photos && fp.photos[0]) || '/posters/fextok_cyber_city.jpg',
-          creator: {
-            id: fp.author.uid,
-            name: fp.author.displayName,
-            username: fp.author.username,
-            avatar: fp.author.photoURL || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-            isVerified: fp.author.isVerified ?? false,
-            isFollowed: false,
-            followersCount: 0,
-          },
-          caption: fp.caption,
-          hashtags: fp.hashtags || ['#TokFxe'],
-          musicTitle: fp.musicTitle || 'الصوت الأصلي - ' + fp.author.displayName,
-          musicAuthor: fp.author.displayName,
-          likesCount: fp.likesCount || 0,
-          commentsCount: fp.commentsCount || 0,
-          sharesCount: fp.sharesCount || 0,
-          bookmarksCount: 0,
-          viewsCount: 1,
-          isLiked: false,
-          isBookmarked: false,
-          category: 'trending',
-          timestamp: 'منذ قليل',
-          privacy: fp.visibility,
-          mediaType: fp.mediaType || 'video',
-          photos: fp.photos || [],
-        }));
+    let publicPosts: FirestorePost[] = [];
+    let repostEntries: RepostFeedEntry[] = [];
+    let followingIds = new Set<string>();
 
-        setVideos((prevVideos) => {
-          const fsIds = new Set(converted.map((p) => p.id));
-          const localVideos = prevVideos.filter(
-            (v) =>
-              !fsIds.has(v.id) &&
-              (!v.id.startsWith('post_') || v.privacy !== 'public')
+    const makeCreator = (
+      uid: string,
+      name: string,
+      username: string,
+      avatar: string,
+      isVerified = false,
+    ): Creator => ({
+      id: uid,
+      name,
+      username,
+      avatar: avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+      isVerified,
+      isFollowed: followingIds.has(uid),
+      followersCount: 0,
+    });
+
+    const toVideo = (
+      post: FirestorePost,
+      repostedBy?: Creator,
+      feedCreatedAt = post.createdAt,
+    ): VideoItem => ({
+      id: post.postId,
+      videoUrl: post.mediaURL || '',
+      posterUrl: post.thumbnailURL || (post.photos && post.photos[0]) || '/posters/fextok_cyber_city.jpg',
+      creator: makeCreator(
+        post.author.uid,
+        post.author.displayName,
+        post.author.username,
+        post.author.photoURL,
+        post.author.isVerified ?? false,
+      ),
+      caption: post.caption,
+      hashtags: post.hashtags || ['#TokFxe'],
+      musicTitle: post.musicTitle || 'الصوت الأصلي - ' + post.author.displayName,
+      musicAuthor: post.author.displayName,
+      likesCount: post.likesCount || 0,
+      commentsCount: post.commentsCount || 0,
+      sharesCount: post.sharesCount || 0,
+      bookmarksCount: 0,
+      // View counts remain zero until a server-verified view event is recorded.
+      viewsCount: Number((post as FirestorePost & { viewsCount?: number }).viewsCount) || 0,
+      isLiked: false,
+      isBookmarked: false,
+      category: 'trending',
+      timestamp: new Date(feedCreatedAt).toLocaleDateString(),
+      feedCreatedAt,
+      privacy: post.visibility,
+      mediaType: post.mediaType || 'video',
+      photos: post.photos || [],
+      ...(repostedBy ? { repostedBy, originalPostId: post.postId } : {}),
+    });
+
+    const publishFeed = () => {
+      const merged = new Map<string, VideoItem>();
+      publicPosts.forEach((post) => merged.set(post.postId, toVideo(post)));
+
+      // Each repost points to the original post. Merge attribution onto an existing
+      // feed item when possible; otherwise bring the original public post into view.
+      repostEntries.forEach((entry) => {
+        const reposter = makeCreator(
+          entry.userId,
+          entry.displayName,
+          entry.username,
+          entry.avatar,
+        );
+        const existing = merged.get(entry.originalPostId);
+        if (!existing) {
+          merged.set(
+            entry.originalPostId,
+            toVideo(entry.originalPost, reposter, entry.createdAt || entry.originalPost.createdAt),
           );
-          return [...converted, ...localVideos];
-        });
+          return;
+        }
+
+        if (
+          !existing.repostedBy ||
+          (reposter.isFollowed && !existing.repostedBy.isFollowed)
+        ) {
+          merged.set(entry.originalPostId, {
+            ...existing,
+            repostedBy: reposter,
+            originalPostId: entry.originalPostId,
+            feedCreatedAt: entry.createdAt || existing.feedCreatedAt,
+          });
+        }
       });
 
-      return () => unsubscribe();
-    } catch (err) {
-      console.warn('[Tok Fxe] Could not subscribe to public posts:', err);
+      const converted = Array.from(merged.values()).sort(
+        (a, b) => Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || ''),
+      );
+      setVideos((previousVideos) => {
+        const localVideos = previousVideos.filter(
+          (video) => !video.id.startsWith('post_') || video.privacy !== 'public',
+        );
+        return [...converted, ...localVideos];
+      });
+    };
+
+    const unsubscribers: Array<() => void> = [
+      subscribeToPublicPosts((posts) => {
+        publicPosts = posts || [];
+        publishFeed();
+      }),
+    ];
+
+    if (currentUser?.uid) {
+      unsubscribers.push(
+        subscribeToFollowingIds(currentUser.uid, (ids) => {
+          followingIds = new Set(ids);
+          publishFeed();
+        }),
+        subscribeToPublicReposts((entries) => {
+          repostEntries = entries || [];
+          publishFeed();
+        }),
+      );
+    } else {
+      followingIds = new Set();
+      repostEntries = [];
     }
-  }, []);
+
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [currentUser?.uid]);
 
   // Real-time Firestore Comments for active video
   useEffect(() => {
