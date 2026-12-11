@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Send, ShoppingBag, Package } from 'lucide-react';
+import { X, Gem, Send, ShoppingBag, Package } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { GIFTS_CATALOG } from '../../data/mockData';
 import { LiveGift } from '../../types';
