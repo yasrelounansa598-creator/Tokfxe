@@ -69,7 +69,7 @@ export function createUsersRouter(auth: Auth): Router {
       }
       res.status(500).json({ error: { code: 'USER_SYNC_FAILED', message: 'تعذرت مزامنة الحساب مع خادم Tokfxe.' } });
     }
-  });;
+  });
 
   return router;
 }
