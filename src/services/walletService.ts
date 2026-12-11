@@ -29,7 +29,7 @@ const apiBaseUrl = (): string => {
   if (!value) {
     throw new Error('خادم المحفظة غير مضبوط بعد. يلزم تحديد VITE_TOKFXE_API_URL عند نشر الواجهة.');
   }
-  return value.replace(/\\/+$/, '');
+  return value.replace(/\/+$/, '');
 };
 
 async function request<T>(user: User, path: string): Promise<T> {
