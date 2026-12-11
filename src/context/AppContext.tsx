@@ -1832,6 +1832,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
+    if (walletLoading) return;
+    setWalletLoading(true);
     try {
       if ((walletInventory[giftId] || 0) < 1) {
         showToast('هذه الهدية غير موجودة في مخزونك. اشترها أولاً من متجر الهدايا.');
@@ -1865,6 +1867,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsGiftDrawerOpen(false);
         setIsWalletModalOpen(true);
       }
+    } finally {
+      setWalletLoading(false);
     }
   };
 
@@ -2319,6 +2323,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const buyGift = async (giftId: string): Promise<void> => {
     if (!currentUser) { showToast('سجّل الدخول لشراء هدية.'); return; }
+    if (walletLoading) return;
+    setWalletLoading(true);
     try {
       const result = await purchaseWalletGift(currentUser, giftId, 1);
       if (result.coinBalance !== undefined) setWalletBalance(result.coinBalance);
@@ -2326,6 +2332,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('أضيفت الهدية إلى مخزونك. يمكنك الاحتفاظ بها أو إهداؤها لاحقاً.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر شراء الهدية.');
+    } finally {
+      setWalletLoading(false);
     }
   };
 
