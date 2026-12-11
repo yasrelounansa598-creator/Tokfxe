@@ -187,7 +187,7 @@ export interface LiveGift {
 export interface WalletTransaction {
   id: string;
   type: 'purchase' | 'sent_gift' | 'received_gift';
-  currency?: 'coins' | 'diamonds';
+  currency?: 'coins' | 'diamonds' | 'gifts';
   amount: number;
   description: string;
   timestamp: string;
