@@ -71,8 +71,8 @@ export const StoryTray: React.FC = () => {
         currentUser.uid,
         activeStory.userId,
         `رد على قصتك: ${message}`,
-        'text',
-        '',
+        activeStory.mediaType,
+        activeStory.mediaUrl,
       );
       setReplyText('');
       setActiveStory(null);
@@ -95,8 +95,8 @@ export const StoryTray: React.FC = () => {
         currentUser.uid,
         activeStory.userId,
         '❤️ تفاعلت مع قصتك.',
-        'text',
-        '',
+        activeStory.mediaType,
+        activeStory.mediaUrl,
       );
       showToast('تم إرسال تفاعلك في الرسائل الخاصة.');
     } catch (error) {
