@@ -90,20 +90,21 @@ export async function ensureFirestoreConversation(
   partnerUserId: string
 ): Promise<string> {
   if (!db) throw new Error('قاعدة بيانات Firestore غير متصلة.');
+  const firestore = db;
   if (!currentUserId || !partnerUserId || currentUserId === partnerUserId) {
     throw new Error('حساب المستلم غير صالح.');
   }
 
   const participantIds = [currentUserId, partnerUserId].sort();
   const conversationId = conversationIdFor(currentUserId, partnerUserId);
-  const conversationRef = doc(db, 'conversations', conversationId);
+  const conversationRef = doc(firestore, 'conversations', conversationId);
 
   try {
-    await runTransaction(db, async (transaction) => {
+    await runTransaction(firestore, async (transaction) => {
       const [conversationSnapshot, currentProfile, partnerProfile] = await Promise.all([
         transaction.get(conversationRef),
-        transaction.get(doc(db, 'users', currentUserId)),
-        transaction.get(doc(db, 'users', partnerUserId)),
+        transaction.get(doc(firestore, 'users', currentUserId)),
+        transaction.get(doc(firestore, 'users', partnerUserId)),
       ]);
       if (!currentProfile.exists() || !partnerProfile.exists()) {
         throw new Error('لا يمكن بدء محادثة قبل اكتمال ملفَي المستخدمين.');
