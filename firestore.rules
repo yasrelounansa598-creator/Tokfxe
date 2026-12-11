@@ -224,7 +224,10 @@ service cloud.firestore {
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.postId == postId
           && request.resource.data.createdAt is string
-          && get(/databases/$(database)/documents/posts/$(postId)).data.userId != request.auth.uid;
+          && get(/databases/$(database)/documents/posts/$(postId)).data.userId != request.auth.uid
+          // The view document and aggregate counter must be committed together.
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.viewsCount
+            == get(/databases/$(database)/documents/posts/$(postId)).data.get('viewsCount', 0) + 1;
 
         allow update, delete: if false;
       }
