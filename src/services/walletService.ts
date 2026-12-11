@@ -64,6 +64,29 @@ async function request<T>(user: User, path: string): Promise<T> {
   return payload as T;
 }
 
+export interface CreatorProgressSnapshot {
+  supporterXp: number;
+  creatorXp: number;
+  supporterLevel: number;
+  creatorLevel: number;
+}
+
+export async function loadPublicCreatorProgress(user: User, uid: string): Promise<CreatorProgressSnapshot> {
+  const cleanUid = uid.trim();
+  if (!cleanUid || cleanUid.length > 128) throw new Error('معرّف المستخدم غير صالح.');
+  const progress = await request<CreatorProgressSnapshot>(user, `/progress/${encodeURIComponent(cleanUid)}`);
+  const values = [progress.supporterXp, progress.creatorXp, progress.supporterLevel, progress.creatorLevel];
+  if (!values.every((value) => Number.isSafeInteger(Number(value)) && Number(value) >= 0)) {
+    throw new Error('بيانات مستويات المستخدم غير صالحة.');
+  }
+  return {
+    supporterXp: Number(progress.supporterXp),
+    creatorXp: Number(progress.creatorXp),
+    supporterLevel: Number(progress.supporterLevel),
+    creatorLevel: Number(progress.creatorLevel),
+  };
+}
+
 async function syncWalletUser(user: User): Promise<void> {
   const token = await user.getIdToken();
   const response = await fetch(`${apiBaseUrl()}/api/users/sync`, {
