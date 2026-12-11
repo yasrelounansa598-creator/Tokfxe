@@ -535,7 +535,10 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description']);
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       match /members/{memberId} {
-        allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+        // A user may check their own membership document even before joining.
+        allow get: if isSignedIn() && request.auth.uid == memberId;
+        // Query/list access is limited to the caller's own membership records.
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
         allow create: if isSignedIn()
           && request.auth.uid == memberId
           && request.resource.data.keys().hasOnly(['userId', 'role', 'joinedAt'])
@@ -546,7 +549,9 @@ service cloud.firestore {
           && (request.resource.data.role == 'member'
             || getAfter(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid);
         allow update: if false;
-        allow delete: if isSignedIn() && request.auth.uid == memberId;
+        allow delete: if isSignedIn()
+          && request.auth.uid == memberId
+          && resource.data.role == 'member';
       }
       match /posts/{postId} {
         function isGroupMember() {
@@ -599,7 +604,7 @@ service cloud.firestore {
 
     // Collection-group reads for a user's own group membership documents only.
     match /{path=**}/members/{memberId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
     // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)
