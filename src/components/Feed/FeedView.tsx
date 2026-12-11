@@ -32,7 +32,11 @@ export const FeedView: React.FC = () => {
   const displayedVideos = videos.filter((v) => {
     // Exclude blocked creators
     const isBlocked = userProfile?.securitySettings?.blockedUsers?.some(
-      (b) => b.id === v.creator.id || b.username === v.creator.username
+      (b) =>
+        b.id === v.creator.id ||
+        b.username === v.creator.username ||
+        b.id === v.repostedBy?.id ||
+        b.username === v.repostedBy?.username
     );
     if (isBlocked) return false;
 
@@ -43,14 +47,34 @@ export const FeedView: React.FC = () => {
       if (v.privacy === 'followers' && !v.creator.isFollowed) return false;
     }
 
-    if (feedSubTab === 'following') return v.creator.isFollowed;
+    if (feedSubTab === 'following') {
+      return v.creator.isFollowed || v.repostedBy?.isFollowed === true;
+    }
     if (feedSubTab === 'friends') return v.isFriend;
     return true; // 'foryou'
   });
 
+  // Lightweight, explainable "For You" ranking: engagement and followed-network
+  // signals influence order; it is not presented as an AI or watch-time model.
+  const feedVideos = feedSubTab === 'foryou'
+    ? [...displayedVideos].sort((a, b) => {
+        const score = (video: typeof displayedVideos[number]) =>
+          Math.log1p(
+            Math.max(0, video.likesCount) * 2 +
+            Math.max(0, video.commentsCount) * 3 +
+            Math.max(0, video.sharesCount) * 4
+          ) +
+          (video.creator.isFollowed ? 1.25 : 0) +
+          (video.repostedBy?.isFollowed ? 2 : 0);
+        const scoreDifference = score(b) - score(a);
+        if (scoreDifference !== 0) return scoreDifference;
+        return Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || '');
+      })
+    : displayedVideos;
+
   const handleNext = () => {
-    if (displayedVideos.length === 0) return;
-    if (activeVideoIndex < displayedVideos.length - 1) {
+    if (feedVideos.length === 0) return;
+    if (activeVideoIndex < feedVideos.length - 1) {
       setActiveVideoIndex(activeVideoIndex + 1);
     } else {
       setActiveVideoIndex(0);
@@ -58,11 +82,11 @@ export const FeedView: React.FC = () => {
   };
 
   const handlePrev = () => {
-    if (displayedVideos.length === 0) return;
+    if (feedVideos.length === 0) return;
     if (activeVideoIndex > 0) {
       setActiveVideoIndex(activeVideoIndex - 1);
     } else {
-      setActiveVideoIndex(displayedVideos.length - 1);
+      setActiveVideoIndex(feedVideos.length - 1);
     }
   };
 
@@ -86,7 +110,7 @@ export const FeedView: React.FC = () => {
     setTouchStart(null);
   };
 
-  const currentVideo = displayedVideos[activeVideoIndex] || displayedVideos[0];
+  const currentVideo = feedVideos[activeVideoIndex] || feedVideos[0];
 
   const tabs: { id: FeedSubTab; label: string }[] = [
     { id: 'foryou', label: 'لك' },
@@ -257,7 +281,7 @@ export const FeedView: React.FC = () => {
       )}
 
       {/* Vertical Navigation Pill Helpers for Desktop */}
-      {feedSubTab !== 'live' && displayedVideos.length > 1 && (
+      {feedSubTab !== 'live' && feedVideos.length > 1 && (
         <div className="hidden md:flex flex-col gap-2 absolute left-4 top-1/2 -translate-y-1/2 z-30">
           <button
             onClick={handlePrev}
