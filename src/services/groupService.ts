@@ -1,5 +1,6 @@
 import {
-  addDoc, collection, doc, getDoc, onSnapshot, orderBy, query, setDoc, where, limit,
+  collection, doc, getDoc, onSnapshot, orderBy, query, setDoc, where, limit,
+  writeBatch, addDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
 
@@ -10,6 +11,25 @@ export interface CommunityGroup {
   ownerId: string;
   createdAt: string;
   visibility: 'public';
+}
+
+export interface CommunityPost {
+  id: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  avatar: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface CommunityPostComment {
+  id: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  text: string;
+  createdAt: string;
 }
 
 export function subscribeToPublicGroups(callback: (groups: CommunityGroup[]) => void): () => void {
@@ -26,12 +46,13 @@ export async function createCommunityGroup(input: { ownerId: string; name: strin
   if (name.length < 3 || name.length > 48) throw new Error('اسم المجموعة يجب أن يكون بين 3 و48 حرفاً.');
   if (description.length > 240) throw new Error('الوصف طويل جداً.');
   const createdAt = new Date().toISOString();
-  const group = await addDoc(collection(db, 'groups'), {
-    ownerId: input.ownerId, name, description, createdAt, visibility: 'public',
-  });
-  await setDoc(doc(db, 'groups', group.id, 'members', input.ownerId), {
+  const groupRef = doc(collection(db, 'groups'));
+  const batch = writeBatch(db);
+  batch.set(groupRef, { ownerId: input.ownerId, name, description, createdAt, visibility: 'public' });
+  batch.set(doc(db, 'groups', groupRef.id, 'members', input.ownerId), {
     userId: input.ownerId, role: 'owner', joinedAt: createdAt,
   });
+  await batch.commit();
 }
 
 export async function joinCommunityGroup(groupId: string, userId: string): Promise<boolean> {
@@ -41,4 +62,45 @@ export async function joinCommunityGroup(groupId: string, userId: string): Promi
   if (existing.exists()) return false;
   await setDoc(memberRef, { userId, role: 'member', joinedAt: new Date().toISOString() });
   return true;
+}
+
+export function subscribeToCommunityPosts(groupId: string, callback: (posts: CommunityPost[]) => void): () => void {
+  if (!db) { callback([]); return () => {}; }
+  const q = query(collection(db, 'groups', groupId, 'posts'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(q, (snapshot) => callback(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as CommunityPost))),
+    (error) => { console.warn('[Tok Fxe] Community posts subscription failed:', error); callback([]); });
+}
+
+export async function createCommunityPost(input: {
+  groupId: string; userId: string; displayName: string; username: string; avatar: string; text: string;
+}): Promise<void> {
+  if (!db) throw new Error('خدمة المجتمعات غير متاحة.');
+  const text = input.text.trim();
+  if (!text || text.length > 2000) throw new Error('اكتب منشوراً لا يتجاوز 2000 حرف.');
+  await addDoc(collection(db, 'groups', input.groupId, 'posts'), {
+    userId: input.userId, displayName: input.displayName.slice(0, 80),
+    username: input.username.slice(0, 30), avatar: input.avatar.slice(0, 2048),
+    text, createdAt: new Date().toISOString(),
+  });
+}
+
+export function subscribeToCommunityPostComments(
+  groupId: string, postId: string, callback: (comments: CommunityPostComment[]) => void,
+): () => void {
+  if (!db) { callback([]); return () => {}; }
+  const q = query(collection(db, 'groups', groupId, 'posts', postId, 'comments'), orderBy('createdAt', 'asc'), limit(100));
+  return onSnapshot(q, (snapshot) => callback(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as CommunityPostComment))),
+    (error) => { console.warn('[Tok Fxe] Community comments subscription failed:', error); callback([]); });
+}
+
+export async function addCommunityPostComment(input: {
+  groupId: string; postId: string; userId: string; displayName: string; username: string; text: string;
+}): Promise<void> {
+  if (!db) throw new Error('خدمة المجتمعات غير متاحة.');
+  const text = input.text.trim();
+  if (!text || text.length > 500) throw new Error('يجب أن يكون التعليق بين حرف واحد و500 حرف.');
+  await addDoc(collection(db, 'groups', input.groupId, 'posts', input.postId, 'comments'), {
+    userId: input.userId, displayName: input.displayName.slice(0, 80),
+    username: input.username.slice(0, 30), text, createdAt: new Date().toISOString(),
+  });
 }
