@@ -790,13 +790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteAccount = () => {
-    localStorage.clear();
-    setIsAuthenticated(false);
-    setIsSettingsModalOpen(false);
-    showToast('تم حذف الحساب نهائياً');
-    setTimeout(() => {
-      window.location.reload();
-    }, 1000);
+    showToast('حذف الحساب نهائياً غير متاح بعد. لم يتم حذف حسابك أو بياناتك.');
   };
 
   // Video Interactions
@@ -1500,6 +1494,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const sendLiveGift = (giftId: string) => {
+    if (currentUser) {
+      showToast('إرسال الهدايا المدفوعة غير مفعّل للحسابات المسجلة حتى يكتمل نظام الرصيد الآمن.');
+      return;
+    }
     const gift = GIFTS_CATALOG.find((g) => g.id === giftId);
     if (!gift || !activeLiveRoom) return;
 
@@ -1740,15 +1738,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             console.warn('[Tok Fxe WebRTC] Error adding receiver ICE candidate:', e);
           }
         });
-      } else {
-        // Fallback for offline demo: loopback local stream after 800ms
-        setTimeout(() => {
-          setActiveCall((prev) => (prev ? { ...prev, remoteStream: localStream, isConnecting: false } : null));
-        }, 800);
       }
     } catch (err) {
       console.error('[Tok Fxe WebRTC] Error starting call:', err);
-      showToast('تعذر بدء المكالمة، تأكد من صلاحيات الكاميرا');
+      showToast('تعذر بدء المكالمة. تحقق من HTTPS وصلاحيات الكاميرا والميكروفون والاتصال.');
       cleanupCallResources();
     }
   };
@@ -1823,7 +1816,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     } catch (err) {
       console.error('[Tok Fxe WebRTC] Error answering call:', err);
-      showToast('تعذر قبول المكالمة');
+      showToast('تعذر قبول المكالمة. تحقق من HTTPS وصلاحيات الكاميرا والميكروفون.');
       cleanupCallResources();
     }
   };
@@ -1913,25 +1906,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [activeCall?.isActive]);
 
   // Wallet Purchases (Google Play Billing simulation)
-  const buyCoins = (pkg: CoinPackage) => {
-    const totalAdded = pkg.coins + (pkg.bonusCoins || 0);
-    setUserProfile((prev) => ({
-      ...prev,
-      coinsBalance: prev.coinsBalance + totalAdded,
-    }));
-
-    const tx: WalletTransaction = {
-      id: `tx-${Date.now()}`,
-      type: 'purchase',
-      amount: totalAdded,
-      description: `شراء ${totalAdded} عملة عبر Google Play (${pkg.priceUSD}$)`,
-      timestamp: 'الآن',
-    };
-    setWalletTransactions((prev) => [tx, ...prev]);
-
-    soundEffects.playCommentSent();
-    showToast(`تم شراء ${totalAdded} عملة بنجاح عبر Google Play! 🪙`);
-    setIsWalletModalOpen(false);
+  const buyCoins = (_pkg: CoinPackage) => {
+    showToast('شراء العملات غير مفعّل بعد. لم يتم تنفيذ أي دفع أو إضافة رصيد.');
   };
 
   // Direct Messaging

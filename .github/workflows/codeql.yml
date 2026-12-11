@@ -43,8 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+        # No-build CodeQL mode scans Java sources but excludes Kotlin; a Gradle 8.9+ manual
+        # build is still needed to include the Android Kotlin sources.
         - language: java-kotlin
-          build-mode: autobuild
+          build-mode: none
         - language: javascript-typescript
           build-mode: none
         # CodeQL supports the following values keywords for 'language': 'actions', 'c-cpp', 'csharp', 'go', 'java-kotlin', 'javascript-typescript', 'python', 'ruby', 'rust', 'swift'

@@ -1,0 +1,13 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$TOKFXE_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy tokfxe-web:80
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+    }
+}
