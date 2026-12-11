@@ -286,7 +286,7 @@ export const ProfileView: React.FC = () => {
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-xl bg-black/20 p-2">
               <div className="text-base font-black font-mono tabular-nums">{analyticsTotals.views.toLocaleString()}</div>
-              <div className="text-[10px] text-slate-400 mt-1">مشاهدات فريدة</div>
+              <div className="text-[10px] text-slate-400 mt-1">مشاهدات عامة فريدة</div>
             </div>
             <div className="rounded-xl bg-black/20 p-2">
               <div className="text-base font-black font-mono tabular-nums">{analyticsTotals.likes.toLocaleString()}</div>
