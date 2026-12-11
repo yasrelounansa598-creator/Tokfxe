@@ -65,8 +65,8 @@ export const UserProfileModal: React.FC = () => {
 
   // Handle Send Direct Message
   const handleOpenChat = async () => {
-    await openDirectConversation(user);
-    closeUserProfile();
+    const opened = await openDirectConversation(user);
+    if (opened) closeUserProfile();
   };
 
   // Handle Play Video
