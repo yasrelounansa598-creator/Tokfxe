@@ -3,6 +3,7 @@ import { Camera, Plus, X, ChevronLeft, ChevronRight, Loader2 } from 'lucide-reac
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
 import { createStory, StoryItem, subscribeToActiveStories } from '../../services/storyService';
+import { ensureFirestoreConversation, sendFirestoreDirectMessage } from '../../services/messageService';
 
 export const StoryTray: React.FC = () => {
   const { currentUser, userProfile, isAuthenticated, showToast } = useApp();
@@ -10,6 +11,8 @@ export const StoryTray: React.FC = () => {
   const [activeStory, setActiveStory] = useState<StoryItem | null>(null);
   const [uploading, setUploading] = useState(false);
   const [caption, setCaption] = useState('');
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeToActiveStories(setStories), []);
@@ -50,6 +53,35 @@ export const StoryTray: React.FC = () => {
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const handleStoryReply = async () => {
+    const message = replyText.trim();
+    if (!activeStory || !currentUser || !message || sendingReply) return;
+    if (activeStory.userId === currentUser.uid) {
+      showToast('لا يمكنك الرد على قصتك الخاصة.');
+      return;
+    }
+
+    setSendingReply(true);
+    try {
+      const conversationId = await ensureFirestoreConversation(currentUser.uid, activeStory.userId);
+      await sendFirestoreDirectMessage(
+        currentUser.uid,
+        activeStory.userId,
+        `رد على قصتك: ${message}`,
+        'text',
+        '',
+      );
+      setReplyText('');
+      setActiveStory(null);
+      showToast('تم إرسال ردك إلى الرسائل الخاصة.');
+      void conversationId;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال الرد على القصة.');
+    } finally {
+      setSendingReply(false);
     }
   };
 
@@ -103,7 +135,36 @@ export const StoryTray: React.FC = () => {
             {activeStory.mediaType === 'video'
               ? <video src={activeStory.mediaUrl} autoPlay playsInline controls className="w-full h-full object-contain" />
               : <img src={activeStory.mediaUrl} alt={activeStory.caption || 'قصة'} className="w-full h-full object-contain" />}
-            {activeStory.caption && <p className="absolute bottom-5 inset-x-4 text-center text-sm font-semibold bg-black/50 rounded-xl p-3">{activeStory.caption}</p>}
+            {activeStory.caption && <p className="absolute bottom-20 inset-x-4 text-center text-sm font-semibold bg-black/50 rounded-xl p-3">{activeStory.caption}</p>}
+            {activeStory.userId !== currentUser?.uid && (
+              <div className="absolute bottom-3 inset-x-3 z-20 flex items-center gap-2 rounded-full bg-black/75 border border-white/20 p-2 backdrop-blur">
+                {isAuthenticated ? (
+                  <>
+                    <input
+                      value={replyText}
+                      onChange={(event) => setReplyText(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === 'Enter') void handleStoryReply(); }}
+                      maxLength={500}
+                      placeholder="أرسل رداً على القصة..."
+                      className="min-w-0 flex-1 bg-transparent px-2 text-xs text-white outline-none placeholder:text-white/60"
+                      aria-label="الرد على القصة"
+                      disabled={sendingReply}
+                    />
+                    <button
+                      onClick={() => void handleStoryReply()}
+                      disabled={sendingReply || !replyText.trim()}
+                      className="shrink-0 rounded-full bg-cyan-400 px-3 py-2 text-xs font-bold text-black disabled:opacity-40"
+                    >
+                      {sendingReply ? 'إرسال...' : 'إرسال'}
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={() => showToast('سجّل الدخول للرد على القصص عبر الرسائل.')} className="w-full text-xs text-cyan-200 py-2">
+                    سجّل الدخول للرد على القصة
+                  </button>
+                )}
+              </div>
+            )}
             <button onClick={() => openNext(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/40"><ChevronLeft /></button>
             <button onClick={() => openNext(1)} className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/40"><ChevronRight /></button>
           </div>
