@@ -32,7 +32,7 @@ import {
   INITIAL_FOLLOW_REQUESTS,
 } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
-import { loadWallet, sendWalletGift } from '../services/walletService';
+import { loadWallet, purchaseWalletGift, sendWalletGift } from '../services/walletService';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -171,6 +171,12 @@ interface AppContextType {
   walletTransactions: WalletTransaction[];
   walletBalance: number | null;
   walletDiamondsEarned: number | null;
+  walletInventory: Record<string, number>;
+  supporterLevel: number | null;
+  creatorLevel: number | null;
+  supporterXp: number | null;
+  creatorXp: number | null;
+  buyGift: (giftId: string) => Promise<void>;
   walletLoading: boolean;
   walletError: string | null;
   refreshWallet: () => Promise<void>;
@@ -300,6 +306,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [walletDiamondsEarned, setWalletDiamondsEarned] = useState<number | null>(null);
+  const [walletInventory, setWalletInventory] = useState<Record<string, number>>({});
+  const [supporterLevel, setSupporterLevel] = useState<number | null>(null);
+  const [creatorLevel, setCreatorLevel] = useState<number | null>(null);
+  const [supporterXp, setSupporterXp] = useState<number | null>(null);
+  const [creatorXp, setCreatorXp] = useState<number | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [reports, setReports] = useState<ContentReport[]>(() => {
@@ -488,6 +499,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUser) {
       setWalletBalance(null);
       setWalletDiamondsEarned(null);
+      setWalletInventory({});
+      setSupporterLevel(null);
+      setCreatorLevel(null);
+      setSupporterXp(null);
+      setCreatorXp(null);
       setWalletTransactions([]);
       setWalletError('سجّل الدخول لعرض محفظتك.');
       return;
@@ -499,10 +515,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const snapshot = await loadWallet(currentUser);
       setWalletBalance(snapshot.coinBalance);
       setWalletDiamondsEarned(snapshot.diamondsEarned);
+      setWalletInventory(snapshot.inventory);
+      setSupporterLevel(snapshot.supporterLevel);
+      setCreatorLevel(snapshot.creatorLevel);
+      setSupporterXp(snapshot.supporterXp);
+      setCreatorXp(snapshot.creatorXp);
       setWalletTransactions(snapshot.transactions);
     } catch (error) {
       setWalletBalance(null);
       setWalletDiamondsEarned(null);
+      setWalletInventory({});
+      setSupporterLevel(null);
+      setCreatorLevel(null);
+      setSupporterXp(null);
+      setCreatorXp(null);
       setWalletTransactions([]);
       setWalletError(error instanceof Error ? error.message : 'تعذر تحميل المحفظة.');
     } finally {
@@ -1807,8 +1833,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const result = await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id);
-      setWalletBalance(result.coinBalance);
+      if ((walletInventory[giftId] || 0) < 1) {
+        showToast('هذه الهدية غير موجودة في مخزونك. اشترها أولاً من متجر الهدايا.');
+        return;
+      }
+      await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id, 1);
       await refreshWallet();
 
       setActiveGiftBanner({ gift, senderName: userProfile.name });
@@ -2297,9 +2326,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearInterval(interval);
   }, [activeCall?.isActive]);
 
-  // Wallet Purchases (Google Play Billing simulation)
+  // Coins purchase is deliberately disabled until real payment verification is deployed.
   const buyCoins = (_pkg: CoinPackage) => {
-    showToast('شراء العملات غير مفعّل بعد. لم يتم تنفيذ أي دفع أو إضافة رصيد.');
+    showToast('شحن العملات غير مفعّل بعد. لن تتم إضافة رصيد دون تأكيد الدفع من الخادم.');
+  };
+
+  const buyGift = async (giftId: string): Promise<void> => {
+    if (!currentUser) { showToast('سجّل الدخول لشراء هدية.'); return; }
+    try {
+      const result = await purchaseWalletGift(currentUser, giftId, 1);
+      if (result.coinBalance !== undefined) setWalletBalance(result.coinBalance);
+      await refreshWallet();
+      showToast('أضيفت الهدية إلى مخزونك. يمكنك الاحتفاظ بها أو إهداؤها لاحقاً.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر شراء الهدية.');
+    }
   };
 
   // Open or create a real two-user Firestore conversation from a profile.
@@ -2543,6 +2584,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         walletTransactions,
         walletBalance,
         walletDiamondsEarned,
+        walletInventory,
+        supporterLevel,
+        creatorLevel,
+        supporterXp,
+        creatorXp,
+        buyGift,
         walletLoading,
         walletError,
         refreshWallet,
