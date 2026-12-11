@@ -400,6 +400,8 @@ service cloud.firestore {
         && data.participantIds[0] is string
         && data.participantIds[1] is string
         && data.participantIds[0] != data.participantIds[1]
+        && exists(/databases/$(database)/documents/users/$(data.participantIds[0]))
+        && exists(/databases/$(database)/documents/users/$(data.participantIds[1]))
         && data.createdAt is string
         && data.updatedAt is string
         && data.lastMessage is string
