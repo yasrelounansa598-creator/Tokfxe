@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Search, Mic, QrCode, Flame, TrendingUp, Sparkles, Play, Users, Check, Plus, Radio } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TRENDING_TAGS } from '../../data/mockData';
+import { CommunityHub } from './CommunityHub';
 
 export const ExploreView: React.FC = () => {
   const {
@@ -109,6 +110,7 @@ export const ExploreView: React.FC = () => {
       </div>
 
       <div className="p-4 space-y-6">
+        <CommunityHub />
         {/* Featured Challenge Hero Banner */}
         <div
           className="relative rounded-2xl overflow-hidden border border-[#00F2FE]/40 shadow-neon-glow group cursor-pointer"
