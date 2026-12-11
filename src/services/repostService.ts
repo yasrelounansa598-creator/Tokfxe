@@ -65,7 +65,7 @@ export function subscribeToPublicReposts(
     limit(50)
   );
 
-  return onSnapshot(
+  const unsubscribe = onSnapshot(
     repostsQuery,
     async (snapshot) => {
       const currentRevision = ++revision;
@@ -112,4 +112,10 @@ export function subscribeToPublicReposts(
       if (active) callback([]);
     }
   );
+
+  return () => {
+    active = false;
+    revision += 1;
+    unsubscribe();
+  };
 }
