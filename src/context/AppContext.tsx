@@ -281,6 +281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const callSessionUnsubRef = useRef<(() => void) | null>(null);
   const iceCandidatesUnsubRef = useRef<(() => void) | null>(null);
   const activeCallIdRef = useRef<string | null>(null);
+  const callSetupInProgressRef = useRef(false);
 
 
   // Wallet & Reports State
@@ -1805,6 +1806,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     activeCallIdRef.current = null;
+    callSetupInProgressRef.current = false;
     setActiveCall(null);
     setIncomingCall(null);
   };
@@ -1819,6 +1821,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('لا يمكن الاتصال بهذا الحساب. تحقق من هوية الطرف الآخر.');
       return;
     }
+    if (callSetupInProgressRef.current || activeCallIdRef.current || activeCall || incomingCall) {
+      showToast('لديك مكالمة جارية أو قيد الإعداد بالفعل.');
+      return;
+    }
 
     const whoCanCall = userProfile?.securitySettings?.whoCanCall ?? 'friends';
     if (whoCanCall === 'no_one') {
@@ -1827,6 +1833,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const callId = `call_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    callSetupInProgressRef.current = true;
     activeCallIdRef.current = callId;
 
     try {
@@ -1921,13 +1928,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // 9. Listen for receiver's answer and state transitions
         callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
-          if (!answerApplied && !pc.currentRemoteDescription && updatedCall.answer) {
-            answerApplied = true;
-            await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.answer as RTCSessionDescriptionInit));
-            for (const candidate of pendingRemoteCandidates.splice(0)) {
-              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          try {
+            if (!answerApplied && !pc.currentRemoteDescription && updatedCall.answer) {
+              await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.answer as RTCSessionDescriptionInit));
+              answerApplied = true;
+              for (const candidate of pendingRemoteCandidates.splice(0)) {
+                await pc.addIceCandidate(new RTCIceCandidate(candidate));
+              }
+              setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
             }
-            setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
+          } catch (error) {
+            console.error('[Tok Fxe WebRTC] Failed to apply caller answer:', error);
+            showToast('تعذر إكمال تفاوض المكالمة. أعد المحاولة.');
+            cleanupCallResources();
+            return;
           }
           if (updatedCall.status === 'rejected') {
             showToast('تم رفض المكالمة من الطرف الآخر');
@@ -1965,6 +1979,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     const callId = incomingCall.callId;
+    if (callSetupInProgressRef.current || (activeCallIdRef.current && activeCallIdRef.current !== callId) || activeCall) {
+      showToast('المكالمة قيد المعالجة أو لديك مكالمة أخرى.');
+      return;
+    }
+    callSetupInProgressRef.current = true;
     activeCallIdRef.current = callId;
 
     try {
@@ -2021,16 +2040,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // 7. Subscribe to call session to receive offer and update with answer
       callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
-        if (updatedCall.offer && !offerApplied && !pc.currentRemoteDescription) {
-          offerApplied = true;
-          await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.offer as RTCSessionDescriptionInit));
-          for (const candidate of pendingRemoteCandidates.splice(0)) {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        try {
+          if (updatedCall.offer && !offerApplied && !pc.currentRemoteDescription) {
+            await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.offer as RTCSessionDescriptionInit));
+            offerApplied = true;
+            for (const candidate of pendingRemoteCandidates.splice(0)) {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            }
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await answerFirestoreCall(callId, answer);
+            setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
           }
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await answerFirestoreCall(callId, answer);
-          setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
+        } catch (error) {
+          console.error('[Tok Fxe WebRTC] Failed to process incoming offer:', error);
+          showToast('تعذر قبول إشارات المكالمة أو إرسال الرد.');
+          cleanupCallResources();
+          return;
         }
 
         if (updatedCall.status === 'ended') {
