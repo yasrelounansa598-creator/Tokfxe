@@ -3,7 +3,8 @@ import { Users, Plus, Loader2, Search, MessageCircle, Send, ArrowRight, UsersRou
 import { useApp } from '../../context/AppContext';
 import {
   CommunityGroup, CommunityPost, CommunityPostComment, createCommunityGroup, joinCommunityGroup,
-  subscribeToPublicGroups, subscribeToCommunityPosts, createCommunityPost,
+  subscribeToPublicGroups, subscribeToUserCommunityMemberships,
+  subscribeToCommunityPosts, createCommunityPost,
   subscribeToCommunityPostComments, addCommunityPostComment,
 } from '../../services/groupService';
 
@@ -25,6 +26,13 @@ export const CommunityHub: React.FC = () => {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => subscribeToPublicGroups(setGroups), []);
+  useEffect(() => {
+    if (!currentUser?.uid) {
+      setJoined([]);
+      return;
+    }
+    return subscribeToUserCommunityMemberships(currentUser.uid, setJoined);
+  }, [currentUser?.uid]);
   useEffect(() => {
     if (!activeGroup) { setPosts([]); return; }
     return subscribeToCommunityPosts(activeGroup.id, setPosts);
