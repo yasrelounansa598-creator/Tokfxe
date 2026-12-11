@@ -10,7 +10,7 @@ const CLOUDINARY_UPLOAD_PRESET = 'tke-fxe';
 
 export async function uploadMediaToStorage(
   file: File | Blob,
-  folder: 'videos' | 'photos' | 'avatars',
+  folder: 'videos' | 'photos' | 'avatars' | 'audio',
   userId: string,
   onProgress?: (progressPercent: number) => void
 ): Promise<{
@@ -20,17 +20,21 @@ export async function uploadMediaToStorage(
 }> {
 
   const isVideo = folder === 'videos';
-  const maxBytes = isVideo ? 100 * 1024 * 1024 : 10 * 1024 * 1024;
-  const allowedMimePrefix = isVideo ? 'video/' : 'image/';
+  const isAudio = folder === 'audio';
+  const maxBytes = isVideo ? 100 * 1024 * 1024 : isAudio ? 20 * 1024 * 1024 : 10 * 1024 * 1024;
+  const allowedMimePrefix = isVideo ? 'video/' : isAudio ? 'audio/' : 'image/';
 
   if (file.type && !file.type.startsWith(allowedMimePrefix)) {
-    throw new Error(isVideo ? 'يُسمح برفع ملفات الفيديو فقط.' : 'يُسمح برفع الصور فقط.');
+    throw new Error(isVideo
+      ? 'يُسمح برفع ملفات الفيديو فقط.'
+      : isAudio ? 'يُسمح برفع الملفات الصوتية فقط.' : 'يُسمح برفع الصور فقط.');
   }
 
   if (file.size <= 0 || file.size > maxBytes) {
     throw new Error(isVideo
       ? 'حجم الفيديو يجب ألا يتجاوز 100 ميغابايت.'
-      : 'حجم الصورة يجب ألا يتجاوز 10 ميغابايت.');
+      : isAudio ? 'حجم الملف الصوتي يجب ألا يتجاوز 20 ميغابايت.'
+        : 'حجم الصورة يجب ألا يتجاوز 10 ميغابايت.');
   }
 
   if (!userId.trim()) {
