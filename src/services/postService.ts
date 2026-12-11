@@ -285,3 +285,35 @@ export function subscribeToUserPostAnalytics(
     },
   );
 }
+
+/**
+ * Records one authenticated view per viewer and public post.
+ * The view document and aggregate counter are committed atomically.
+ */
+export async function recordPostView(postId: string, viewerUserId: string): Promise<boolean> {
+  if (!db || !postId || !viewerUserId || !postId.startsWith('post_')) return false;
+
+  const postRef = doc(db, 'posts', postId);
+  const viewRef = doc(db, 'posts', postId, 'views', viewerUserId);
+
+  return runTransaction(db, async (transaction) => {
+    const [postSnapshot, viewSnapshot] = await Promise.all([
+      transaction.get(postRef),
+      transaction.get(viewRef),
+    ]);
+
+    if (!postSnapshot.exists() || viewSnapshot.exists()) return false;
+    const post = postSnapshot.data();
+    if (post.userId === viewerUserId || post.visibility !== 'public') return false;
+
+    transaction.set(viewRef, {
+      userId: viewerUserId,
+      postId,
+      createdAt: new Date().toISOString(),
+    });
+    transaction.update(postRef, {
+      viewsCount: increment(1),
+    });
+    return true;
+  });
+}
