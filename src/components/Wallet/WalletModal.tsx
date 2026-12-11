@@ -1,26 +1,13 @@
 import React, { useState } from 'react';
-import { X, Gem, Coins, ShoppingBag, History, ShieldCheck, CheckCircle2, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { X, Coins, ShoppingBag, History, Info, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { COIN_PACKAGES } from '../../data/mockData';
-import { CoinPackage } from '../../types';
 
 export const WalletModal: React.FC = () => {
-  const { isWalletModalOpen, setIsWalletModalOpen, userProfile, walletTransactions, buyCoins } = useApp();
+  const { isWalletModalOpen, setIsWalletModalOpen, userProfile, walletTransactions } = useApp();
   const [activeTab, setActiveTab] = useState<'store' | 'history'>('store');
-  const [selectedPkg, setSelectedPkg] = useState<CoinPackage | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
 
   if (!isWalletModalOpen) return null;
-
-  const handlePurchase = (pkg: CoinPackage) => {
-    setSelectedPkg(pkg);
-    setIsProcessing(true);
-    setTimeout(() => {
-      buyCoins(pkg);
-      setIsProcessing(false);
-      setSelectedPkg(null);
-    }, 1200);
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-in fade-in duration-200">
@@ -50,8 +37,8 @@ export const WalletModal: React.FC = () => {
             </div>
           </div>
           <div className="text-left text-[10px] text-slate-400">
-            <span className="text-emerald-400 font-bold block">✓ محفظة آمنة</span>
-            <span>Google Play Billing</span>
+            <span className="text-amber-300 font-bold block">محفظة تجريبية</span>
+            <span>لا يوجد دفع فعلي حالياً</span>
           </div>
         </div>
 
@@ -109,18 +96,17 @@ export const WalletModal: React.FC = () => {
                 </div>
 
                 <button
-                  onClick={() => handlePurchase(pkg)}
-                  disabled={isProcessing}
+                  disabled
                   className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-extrabold text-xs shadow-md active:scale-95 transition-transform flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 >
-                  <span>{pkg.priceUSD}$</span>
+                  <span>قريباً</span>
                 </button>
               </div>
             ))}
 
             <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-[10px] text-slate-400 flex items-center gap-2 mt-3">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>يتم الدفع بأمان وسرية عبر منصة Google Play المعتمدة بنقرة واحدة.</span>
+              <Info className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>شراء العملات غير مفعّل بعد. لن يتم خصم أي مبلغ أو إضافة عملات عند الضغط على الباقات.</span>
             </div>
           </div>
         ) : (
