@@ -1,23 +1,26 @@
 {
+  "id": "/",
   "short_name": "Tok Fxe",
   "name": "Tok Fxe - توك فيكس",
-  "description": "منصة التواصل الاجتماعي والفيديوهات القصيرة Tok Fxe بهوية نيون عصرية وميزات تفاعلية متكاملة",
+  "description": "منصة Tok Fxe للتواصل الاجتماعي والفيديوهات القصيرة والبث المباشر",
   "icons": [
     {
       "src": "/icon.svg",
       "type": "image/svg+xml",
-      "sizes": "512x512 192x192 144x144 96x96 72x72 48x48",
-      "purpose": "any maskable"
+      "sizes": "any",
+      "purpose": "any"
     },
     {
-      "src": "/favicon.svg",
+      "src": "/icon.svg",
       "type": "image/svg+xml",
-      "sizes": "32x32 64x64"
+      "sizes": "any",
+      "purpose": "maskable"
     }
   ],
   "start_url": "/",
-  "background_color": "#05070B",
-  "theme_color": "#05070B",
+  "scope": "/",
+  "background_color": "#080B27",
+  "theme_color": "#080B27",
   "display": "standalone",
   "orientation": "portrait"
 }
