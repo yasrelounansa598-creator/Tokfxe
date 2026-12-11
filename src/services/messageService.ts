@@ -2,6 +2,7 @@ import {
   collection,
   getDoc,
   doc,
+  setDoc,
   onSnapshot,
   orderBy,
   query,
@@ -83,6 +84,54 @@ export function subscribeToConversationMessages(
   }, (error) => {
     onError(error);
   });
+}
+
+export async function ensureFirestoreConversation(
+  currentUserId: string,
+  partnerUserId: string
+): Promise<string> {
+  if (!db) throw new Error('قاعدة بيانات Firestore غير متصلة.');
+  if (!currentUserId || !partnerUserId || currentUserId === partnerUserId) {
+    throw new Error('حساب المستلم غير صالح.');
+  }
+
+  const participantIds = [currentUserId, partnerUserId].sort();
+  const conversationId = conversationIdFor(currentUserId, partnerUserId);
+  const conversationRef = doc(db, 'conversations', conversationId);
+
+  try {
+    const [conversationSnapshot, currentProfile, partnerProfile] = await Promise.all([
+      getDoc(conversationRef),
+      getDoc(doc(db, 'users', currentUserId)),
+      getDoc(doc(db, 'users', partnerUserId)),
+    ]);
+    if (!currentProfile.exists() || !partnerProfile.exists()) {
+      throw new Error('لا يمكن بدء محادثة قبل اكتمال ملفَي المستخدمين.');
+    }
+    if (!conversationSnapshot.exists()) {
+      const now = new Date().toISOString();
+      await setDoc(conversationRef, {
+        participantIds,
+        createdAt: now,
+        updatedAt: now,
+        lastMessage: '',
+        lastMessageAt: now,
+        lastSenderId: currentUserId,
+      });
+    } else {
+      const existing = conversationSnapshot.data() as FirestoreConversation;
+      if (
+        !Array.isArray(existing.participantIds)
+        || existing.participantIds.length !== 2
+        || !participantIds.every((id) => existing.participantIds.includes(id))
+      ) {
+        throw new Error('معرّف المحادثة مرتبط بمشاركين غير متطابقين.');
+      }
+    }
+    return conversationId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `conversations/${conversationId}`);
+  }
 }
 
 export async function sendFirestoreDirectMessage(
