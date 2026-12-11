@@ -2,7 +2,7 @@ import {
   collection,
   getDoc,
   doc,
-  setDoc,
+  runTransaction,
   onSnapshot,
   orderBy,
   query,
@@ -100,17 +100,29 @@ export async function ensureFirestoreConversation(
   const conversationRef = doc(db, 'conversations', conversationId);
 
   try {
-    const [conversationSnapshot, currentProfile, partnerProfile] = await Promise.all([
-      getDoc(conversationRef),
-      getDoc(doc(db, 'users', currentUserId)),
-      getDoc(doc(db, 'users', partnerUserId)),
-    ]);
-    if (!currentProfile.exists() || !partnerProfile.exists()) {
-      throw new Error('لا يمكن بدء محادثة قبل اكتمال ملفَي المستخدمين.');
-    }
-    if (!conversationSnapshot.exists()) {
+    await runTransaction(db, async (transaction) => {
+      const [conversationSnapshot, currentProfile, partnerProfile] = await Promise.all([
+        transaction.get(conversationRef),
+        transaction.get(doc(db, 'users', currentUserId)),
+        transaction.get(doc(db, 'users', partnerUserId)),
+      ]);
+      if (!currentProfile.exists() || !partnerProfile.exists()) {
+        throw new Error('لا يمكن بدء محادثة قبل اكتمال ملفَي المستخدمين.');
+      }
+      if (conversationSnapshot.exists()) {
+        const existing = conversationSnapshot.data() as FirestoreConversation;
+        if (
+          !Array.isArray(existing.participantIds)
+          || existing.participantIds.length !== 2
+          || !participantIds.every((id) => existing.participantIds.includes(id))
+        ) {
+          throw new Error('معرّف المحادثة مرتبط بمشاركين غير متطابقين.');
+        }
+        return;
+      }
+
       const now = new Date().toISOString();
-      await setDoc(conversationRef, {
+      transaction.set(conversationRef, {
         participantIds,
         createdAt: now,
         updatedAt: now,
@@ -118,16 +130,7 @@ export async function ensureFirestoreConversation(
         lastMessageAt: now,
         lastSenderId: currentUserId,
       });
-    } else {
-      const existing = conversationSnapshot.data() as FirestoreConversation;
-      if (
-        !Array.isArray(existing.participantIds)
-        || existing.participantIds.length !== 2
-        || !participantIds.every((id) => existing.participantIds.includes(id))
-      ) {
-        throw new Error('معرّف المحادثة مرتبط بمشاركين غير متطابقين.');
-      }
-    }
+    });
     return conversationId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `conversations/${conversationId}`);
