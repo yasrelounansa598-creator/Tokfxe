@@ -1,5 +1,5 @@
 import {
-  collection, collectionGroup, doc, getDoc, onSnapshot, orderBy, query, setDoc, where, limit,
+  collection, collectionGroup, doc, onSnapshot, orderBy, query, where, limit,
   writeBatch, addDoc, runTransaction,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
