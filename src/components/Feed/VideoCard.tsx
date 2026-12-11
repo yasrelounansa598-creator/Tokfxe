@@ -1,7 +1,8 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Heart, MessageSquare, Bookmark, Share2, Disc, Play, Plus, Music2, Volume2, VolumeX, Check } from 'lucide-react';
+import { Heart, MessageSquare, Bookmark, Share2, Disc, Play, Plus, Music2, Volume2, VolumeX, Check, Repeat2 } from 'lucide-react';
 import { VideoItem } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { createRepost } from '../../services/repostService';
 
 interface VideoCardProps {
   video: VideoItem;
@@ -24,6 +25,9 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
     setActiveDrawer,
     isMuted,
     toggleMute,
+    currentUser,
+    userProfile,
+    showToast,
   } = useApp();
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -363,6 +367,35 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
           <span className="text-[11px] font-bold text-white font-mono tabular-nums -mt-1 drop-shadow-md">
             {(video.sharesCount / 1000).toFixed(1)}k
           </span>
+        </button>
+
+        {/* Repost to your followers */}
+        <button
+          onClick={async (e) => {
+            e.stopPropagation();
+            if (!currentUser) { showToast('سجّل الدخول لإعادة نشر المحتوى.'); return; }
+            try {
+              const created = await createRepost({
+                userId: currentUser.uid,
+                displayName: userProfile.name,
+                username: userProfile.username,
+                avatar: userProfile.avatar,
+                originalPostId: video.id,
+                originalAuthorId: video.creator.id,
+                caption: video.caption,
+              });
+              showToast(created ? 'تمت إعادة النشر بنجاح.' : 'سبق أن أعدت نشر هذا المحتوى.');
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : 'تعذرت إعادة النشر.');
+            }
+          }}
+          className="flex flex-col items-center group min-h-[44px] justify-center focus:outline-none cursor-pointer"
+          aria-label="إعادة النشر"
+        >
+          <div className="w-10 h-10 rounded-full flex items-center justify-center transition-transform active:scale-110">
+            <Repeat2 className="w-6 h-6 text-white stroke-[2] drop-shadow-md" />
+          </div>
+          <span className="text-[10px] font-bold text-white -mt-1 drop-shadow-md">إعادة</span>
         </button>
 
         {/* Rotating Vinyl Disc with Floating Notes */}
