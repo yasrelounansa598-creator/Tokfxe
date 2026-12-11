@@ -237,8 +237,18 @@ service cloud.firestore {
     // -------------------------------------------------
     match /follows/{followId} {
       // Deterministic relationship IDs allow either participant to check a missing edge.
+      allow get: if isSignedIn()
+        && followId.matches('^' + request.auth.uid + '_.*');
+      allow get: if isSignedIn()
+        && followId.matches('.*_' + request.auth.uid + '$');
       allow get: if isSignedIn() && (
-        followId.matches('^' + request.auth.uid + '_.*
+        resource.data.followerId == request.auth.uid
+        || resource.data.followingId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        resource.data.followerId == request.auth.uid
+        || resource.data.followingId == request.auth.uid
+      );
 
       allow create: if isSignedIn()
         && request.resource.data.followerId == request.auth.uid
@@ -441,9 +451,14 @@ service cloud.firestore {
 
     match /conversations/{conversationId} {
       // Conversation IDs are the two sorted UIDs joined by an underscore.
-      // This permits checking an absent deterministic conversation before creation.
-      allow get: if isSignedIn() && (
-        conversationId.matches('^' + request.auth.uid + '_.*
+      // These checks permit either participant to inspect an absent deterministic conversation.
+      allow get: if isSignedIn()
+        && conversationId.matches('^' + request.auth.uid + '_.*');
+      allow get: if isSignedIn()
+        && conversationId.matches('.*_' + request.auth.uid + '$');
+      allow get: if isConversationParticipant(resource.data);
+      allow list: if isConversationParticipant(resource.data);
+
       allow create: if validConversationParticipants(request.resource.data);
       allow update: if isConversationParticipant(resource.data)
         && request.resource.data.participantIds == resource.data.participantIds
@@ -493,7 +508,10 @@ service cloud.firestore {
     match /reposts/{repostId} {
       // The owner can check their deterministic repost ID before its first creation.
       allow get: if isSignedIn()
-        && repostId.matches('^' + request.auth.uid + '_.*
+        && repostId.matches('^' + request.auth.uid + '_.*');
+      allow get: if isSignedIn() && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly([
           'userId', 'displayName', 'username', 'avatar', 'originalPostId',
