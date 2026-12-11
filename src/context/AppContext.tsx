@@ -2209,20 +2209,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     soundEffects.playCommentSent();
 
-    // Simulated read receipt after 1.5s
-    setTimeout(() => {
-      setConversations((prev) =>
-        prev.map((conv) => {
-          if (conv.id === conversationId) {
-            return {
-              ...conv,
-              messages: conv.messages.map((m) => (m.id === newMsg.id ? { ...m, status: 'read' } : m)),
-            };
-          }
-          return conv;
-        })
-      );
-    }, 1500);
   };
 
   // Reporting & Moderation
