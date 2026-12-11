@@ -59,8 +59,10 @@ export function createWalletRouter(auth: Auth): Router {
   });
 
   router.get('/transactions', async (req, res) => {
-    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
-    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const requestedLimit = Math.trunc(Number(req.query.limit) || 20);
+    const requestedOffset = Math.trunc(Number(req.query.offset) || 0);
+    const limit = Math.min(Math.max(requestedLimit, 1), 100);
+    const offset = Math.max(requestedOffset, 0);
     try {
       const user = authenticatedUser(res);
       const result = await getPool().query(
