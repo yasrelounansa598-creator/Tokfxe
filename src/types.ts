@@ -87,6 +87,10 @@ export interface VideoItem {
   textContent?: string;
   privacy?: 'public' | 'followers' | 'friends' | 'private';
   isReported?: boolean;
+  /** Original public post ID when this feed item is shown through a repost. */
+  originalPostId?: string;
+  /** Account that reshared this original post into the social feed. */
+  repostedBy?: Creator;
 }
 
 // Direct Messaging & Calling
