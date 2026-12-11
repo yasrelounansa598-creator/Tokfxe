@@ -1840,6 +1840,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const pc = new RTCPeerConnection(RTC_CONFIG);
       peerConnectionRef.current = pc;
       const pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+      let answerApplied = false;
       let callRecordReady = false;
       const pendingLocalCandidates: RTCIceCandidate[] = [];
 
@@ -1850,8 +1851,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // 4. Handle incoming remote tracks
       pc.ontrack = (event) => {
-        const remoteStream = event.streams[0];
+        const remoteStream = event.streams[0] ?? new MediaStream([event.track]);
         setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
+        } else if (pc.connectionState === 'failed') {
+          showToast('فشل الاتصال بالطرف الآخر. قد تحتاج الشبكة إلى خادم TURN.');
+          cleanupCallResources();
+        }
       };
 
       // 5. Send ICE candidates to Firestore
@@ -1912,7 +1921,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // 9. Listen for receiver's answer and state transitions
         callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
-          if (!pc.currentRemoteDescription && updatedCall.answer) {
+          if (!answerApplied && !pc.currentRemoteDescription && updatedCall.answer) {
+            answerApplied = true;
             await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.answer as RTCSessionDescriptionInit));
             for (const candidate of pendingRemoteCandidates.splice(0)) {
               await pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -1968,6 +1978,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const pc = new RTCPeerConnection(RTC_CONFIG);
       peerConnectionRef.current = pc;
       const pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+      let offerApplied = false;
 
       // 3. Add local tracks
       localStream.getTracks().forEach((track) => {
@@ -1976,8 +1987,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // 4. Handle incoming remote tracks
       pc.ontrack = (event) => {
-        const remoteStream = event.streams[0];
+        const remoteStream = event.streams[0] ?? new MediaStream([event.track]);
         setActiveCall((prev) => (prev ? { ...prev, remoteStream, isConnecting: false } : null));
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setActiveCall((prev) => (prev ? { ...prev, isConnecting: false } : null));
+        } else if (pc.connectionState === 'failed') {
+          showToast('فشل الاتصال بالطرف الآخر. قد تحتاج الشبكة إلى خادم TURN.');
+          cleanupCallResources();
+        }
       };
 
       // 5. Send ICE candidates as receiver
@@ -2002,7 +2021,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // 7. Subscribe to call session to receive offer and update with answer
       callSessionUnsubRef.current = subscribeToCallSession(callId, async (updatedCall) => {
-        if (updatedCall.offer && !pc.currentRemoteDescription) {
+        if (updatedCall.offer && !offerApplied && !pc.currentRemoteDescription) {
+          offerApplied = true;
           await pc.setRemoteDescription(new RTCSessionDescription(updatedCall.offer as RTCSessionDescriptionInit));
           for (const candidate of pendingRemoteCandidates.splice(0)) {
             await pc.addIceCandidate(new RTCIceCandidate(candidate));
