@@ -1811,6 +1811,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Calling System Engine with real WebRTC & Firestore Signaling
   const startCall = async (partner: Creator, type: 'voice' | 'video') => {
+    if (!currentUser?.uid || !db) {
+      showToast('المكالمات الحقيقية تتطلب تسجيل الدخول والاتصال بقاعدة Firestore.');
+      return;
+    }
+    if (!partner?.id || partner.id === currentUser.uid) {
+      showToast('لا يمكن الاتصال بهذا الحساب. تحقق من هوية الطرف الآخر.');
+      return;
+    }
+
     const whoCanCall = userProfile?.securitySettings?.whoCanCall ?? 'friends';
     if (whoCanCall === 'no_one') {
       showToast('المكالمات معطلة في إعدادات الخصوصية لديك ⚙️');
@@ -1845,7 +1854,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 5. Send ICE candidates to Firestore
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          sendFirestoreIceCandidate(callId, 'caller', event.candidate);
+          void sendFirestoreIceCandidate(callId, 'caller', event.candidate).catch((error) => {
+            console.error('[Tok Fxe WebRTC] Failed to publish caller ICE candidate:', error);
+            showToast('تعذر إرسال بيانات الاتصال للطرف الآخر.');
+          });
         }
       };
 
@@ -1869,7 +1881,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       // 8. Write call record with offer to Firestore
-      if (db && currentUser?.uid) {
+      {
         await initiateFirestoreCall({
           callId,
           callerId: currentUser.uid,
@@ -1917,6 +1929,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const answerCall = async () => {
     if (!incomingCall?.callId) return;
+    if (!currentUser?.uid || !db) {
+      showToast('لا يمكن قبول المكالمة دون تسجيل الدخول والاتصال بقاعدة البيانات.');
+      return;
+    }
     const callId = incomingCall.callId;
     activeCallIdRef.current = callId;
 
@@ -1945,7 +1961,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 5. Send ICE candidates as receiver
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          sendFirestoreIceCandidate(callId, 'receiver', event.candidate);
+          void sendFirestoreIceCandidate(callId, 'receiver', event.candidate).catch((error) => {
+            console.error('[Tok Fxe WebRTC] Failed to publish receiver ICE candidate:', error);
+            showToast('تعذر إرسال بيانات الاتصال للطرف الآخر.');
+          });
         }
       };
 
