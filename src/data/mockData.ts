@@ -205,7 +205,7 @@ export const INITIAL_USER: UserProfile = {
   postsCount: 24,
   isVerified: true,
   isLive: false,
-  isAdmin: true,
+  isAdmin: false,
   replays: INITIAL_REPLAYS,
   securitySettings: {
     isPrivateAccount: false,
