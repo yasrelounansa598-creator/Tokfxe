@@ -4,184 +4,78 @@ import { z } from 'zod';
 import { getPool } from '../db/pool.js';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 
-const giftSchema = z.object({
-  giftId: z.enum(['gift-rose', 'gift-neon-heart', 'gift-crown', 'gift-car', 'gift-falcon', 'gift-rocket']),
-  receiverUid: z.string().trim().min(1).max(128),
-  idempotencyKey: z.string().uuid(),
-});
-
-const GIFTS = {
-  'gift-rose': { name: 'وردة حمراء', coins: 1 },
-  'gift-neon-heart': { name: 'قلب نيون مشع', coins: 10 },
-  'gift-crown': { name: 'تاج الملوك الفخم', coins: 99 },
-  'gift-car': { name: 'سيارة سوبركار نيون', coins: 499 },
-  'gift-falcon': { name: 'صقر العرب الذهبي', coins: 999 },
-  'gift-rocket': { name: 'صاروخ فضائي خارق', coins: 1999 },
+const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
+const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
+const sendSchema=z.object({giftId:z.enum(ids),receiverUid:z.string().trim().min(1).max(128),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
+const GIFTS={
+ 'gift-rose':{name:'وردة حمراء',coins:1,xp:1},
+ 'gift-neon-heart':{name:'قلب نيون مشع',coins:10,xp:10},
+ 'gift-crown':{name:'تاج الملوك الفخم',coins:99,xp:99},
+ 'gift-car':{name:'سيارة سوبركار نيون',coins:499,xp:499},
+ 'gift-falcon':{name:'صقر العرب الذهبي',coins:999,xp:999},
+ 'gift-rocket':{name:'صاروخ فضائي خارق',coins:1999,xp:1999},
 } as const;
+function currentUser(res:import('express').Response):AuthenticatedUser{return res.locals.authUser as AuthenticatedUser;}
+function level(xp:number):number{return Math.min(50,Math.floor(Math.sqrt(Math.max(0,xp)/100))+1);}
 
-function authenticatedUser(res: import('express').Response): AuthenticatedUser {
-  return res.locals.authUser as AuthenticatedUser;
-}
-
-export function createWalletRouter(auth: Auth): Router {
-  const router = Router();
-  router.use(requireAuth(auth));
-
-  router.get('/', async (_req, res) => {
-    try {
-      const user = authenticatedUser(res);
-      const pool = getPool();
-      await pool.query(
-        `INSERT INTO wallet_accounts (user_id)
-         SELECT id FROM users WHERE firebase_uid = $1
-         ON CONFLICT (user_id) DO NOTHING`,
-        [user.uid],
-      );
-      const result = await pool.query(
-        `SELECT wa.coin_balance, wa.diamonds_earned
-         FROM wallet_accounts wa
-         JOIN users u ON u.id = wa.user_id
-         WHERE u.firebase_uid = $1`,
-        [user.uid],
-      );
-      if (!result.rowCount) {
-        res.status(409).json({ error: { code: 'WALLET_NOT_READY', message: 'الحساب غير مسجل في قاعدة بيانات Tokfxe بعد.' } });
-        return;
-      }
-      res.json({
-        coinBalance: String(result.rows[0].coin_balance),
-        diamondsEarned: String(result.rows[0].diamonds_earned),
-        currency: 'coins',
-      });
-    } catch {
-      res.status(500).json({ error: { code: 'WALLET_UNAVAILABLE', message: 'تعذر تحميل المحفظة.' } });
-    }
-  });
-
-  router.get('/transactions', async (req, res) => {
-    const requestedLimit = Math.trunc(Number(req.query.limit) || 20);
-    const requestedOffset = Math.trunc(Number(req.query.offset) || 0);
-    const limit = Math.min(Math.max(requestedLimit, 1), 100);
-    const offset = Math.max(requestedOffset, 0);
-    try {
-      const user = authenticatedUser(res);
-      const result = await getPool().query(
-        `SELECT wt.id, wt.transaction_type AS type, wt.currency, wt.amount,
-                wt.description, wt.reference_id, wt.created_at
-         FROM wallet_transactions wt
-         JOIN users u ON u.id = wt.user_id
-         WHERE u.firebase_uid = $1
-         ORDER BY wt.created_at DESC, wt.id DESC
-         LIMIT $2 OFFSET $3`,
-        [user.uid, limit, offset],
-      );
-      res.json({ transactions: result.rows });
-    } catch {
-      res.status(500).json({ error: { code: 'WALLET_HISTORY_UNAVAILABLE', message: 'تعذر تحميل سجل المحفظة.' } });
-    }
-  });
-
-  router.post('/gifts', async (req, res) => {
-    const parsed = giftSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: { code: 'INVALID_GIFT', message: 'بيانات الهدية غير صحيحة.' } });
-      return;
-    }
-
-    const sender = authenticatedUser(res);
-    const { giftId, receiverUid, idempotencyKey } = parsed.data;
-    if (sender.uid === receiverUid) {
-      res.status(400).json({ error: { code: 'SELF_GIFT_NOT_ALLOWED', message: 'لا يمكنك إرسال هدية إلى نفسك.' } });
-      return;
-    }
-
-    const gift = GIFTS[giftId];
-    const client = await getPool().connect();
-    try {
-      await client.query('BEGIN');
-
-      const users = await client.query(
-        `SELECT id, firebase_uid FROM users
-         WHERE firebase_uid = ANY($1::varchar[])
-         ORDER BY id FOR UPDATE`,
-        [[sender.uid, receiverUid]],
-      );
-      const senderRow = users.rows.find((row) => row.firebase_uid === sender.uid);
-      const receiverRow = users.rows.find((row) => row.firebase_uid === receiverUid);
-      if (!senderRow || !receiverRow) {
-        await client.query('ROLLBACK');
-        res.status(409).json({ error: { code: 'USER_NOT_SYNCED', message: 'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.' } });
-        return;
-      }
-
-      const existing = await client.query(
-        'SELECT id FROM wallet_transactions WHERE user_id = $1 AND idempotency_key = $2',
-        [senderRow.id, idempotencyKey],
-      );
-      if (existing.rowCount) {
-        const account = await client.query(
-          'SELECT coin_balance FROM wallet_accounts WHERE user_id = $1',
-          [senderRow.id],
-        );
-        await client.query('COMMIT');
-        res.json({ sent: true, duplicate: true, coinBalance: String(account.rows[0]?.coin_balance ?? 0) });
-        return;
-      }
-
-      await client.query(
-        'INSERT INTO wallet_accounts (user_id) VALUES ($1), ($2) ON CONFLICT (user_id) DO NOTHING',
-        [senderRow.id, receiverRow.id],
-      );
-      const debit = await client.query(
-        `UPDATE wallet_accounts
-         SET coin_balance = coin_balance - $1, updated_at = NOW()
-         WHERE user_id = $2 AND coin_balance >= $1
-         RETURNING coin_balance`,
-        [gift.coins, senderRow.id],
-      );
-      if (!debit.rowCount) {
-        await client.query('ROLLBACK');
-        res.status(409).json({ error: { code: 'INSUFFICIENT_COINS', message: 'رصيد العملات غير كافٍ.' } });
-        return;
-      }
-
-      await client.query(
-        `UPDATE wallet_accounts
-         SET diamonds_earned = diamonds_earned + $1, updated_at = NOW()
-         WHERE user_id = $2`,
-        [gift.coins, receiverRow.id],
-      );
-
-      await client.query(
-        `INSERT INTO wallet_transactions
-          (user_id, counterparty_user_id, transaction_type, currency, amount, description, reference_id, idempotency_key)
-         VALUES ($1, $2, 'sent_gift', 'coins', $3, $4, $5, $6),
-                ($2, $1, 'received_gift', 'diamonds', $3, $4, $5, NULL)`,
-        [
-          senderRow.id,
-          receiverRow.id,
-          -gift.coins,
-          `إرسال هدية ${gift.name}`,
-          giftId,
-          idempotencyKey,
-        ],
-      );
-
-      await client.query('COMMIT');
-      res.status(201).json({
-        sent: true,
-        giftId,
-        coinsSpent: gift.coins,
-        diamondsEarnedByReceiver: gift.coins,
-        coinBalance: String(debit.rows[0].coin_balance),
-      });
-    } catch {
-      await client.query('ROLLBACK').catch(() => undefined);
-      res.status(500).json({ error: { code: 'GIFT_SEND_FAILED', message: 'تعذر تسجيل الهدية. لم يتم تأكيد الخصم.' } });
-    } finally {
-      client.release();
-    }
-  });
-
-  return router;
+export function createWalletRouter(auth:Auth):Router{
+ const router=Router(); router.use(requireAuth(auth));
+ router.get('/',async(_req,res)=>{try{
+  const user=currentUser(res),pool=getPool();
+  await pool.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
+  const r=await pool.query('SELECT wa.coin_balance,wa.diamonds_earned FROM wallet_accounts wa JOIN users u ON u.id=wa.user_id WHERE u.firebase_uid=$1',[user.uid]);
+  if(!r.rowCount){res.status(409).json({error:{code:'WALLET_NOT_READY',message:'الحساب غير مسجل في قاعدة بيانات Tokfxe بعد.'}});return;}
+  res.json({coinBalance:String(r.rows[0].coin_balance),diamondsEarned:String(r.rows[0].diamonds_earned),currency:'coins'});
+ }catch{res.status(500).json({error:{code:'WALLET_UNAVAILABLE',message:'تعذر تحميل المحفظة.'}});}});
+ router.get('/transactions',async(req,res)=>{const limit=Math.min(Math.max(Math.trunc(Number(req.query.limit)||20),1),100),offset=Math.max(Math.trunc(Number(req.query.offset)||0),0);try{
+  const user=currentUser(res),r=await getPool().query('SELECT wt.id,wt.transaction_type AS type,wt.currency,wt.amount,wt.description,wt.reference_id,wt.created_at FROM wallet_transactions wt JOIN users u ON u.id=wt.user_id WHERE u.firebase_uid=$1 ORDER BY wt.created_at DESC,wt.id DESC LIMIT $2 OFFSET $3',[user.uid,limit,offset]);res.json({transactions:r.rows});
+ }catch{res.status(500).json({error:{code:'WALLET_HISTORY_UNAVAILABLE',message:'تعذر تحميل سجل المحفظة.'}});}});
+ router.get('/inventory',async(_req,res)=>{try{
+  const user=currentUser(res),r=await getPool().query('SELECT gi.gift_id AS "giftId",gi.quantity FROM gift_inventory gi JOIN users u ON u.id=gi.user_id WHERE u.firebase_uid=$1 AND gi.quantity>0 ORDER BY gi.gift_id',[user.uid]);res.json({items:r.rows.map(x=>({giftId:x.giftId,quantity:String(x.quantity)}))});
+ }catch{res.status(500).json({error:{code:'GIFT_INVENTORY_UNAVAILABLE',message:'تعذر تحميل مخزون الهدايا.'}});}});
+ router.get('/progress',async(_req,res)=>{try{
+  const user=currentUser(res),r=await getPool().query('SELECT cp.supporter_xp,cp.creator_xp FROM creator_progress cp JOIN users u ON u.id=cp.user_id WHERE u.firebase_uid=$1',[user.uid]);
+  const sx=Number(r.rows[0]?.supporter_xp??0),cx=Number(r.rows[0]?.creator_xp??0),sl=level(sx),cl=level(cx);
+  res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl,supporterNextLevelXp:sl>=50?null:sl*sl*100,creatorNextLevelXp:cl>=50?null:cl*cl*100});
+ }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات الحساب.'}});}});
+ router.post('/inventory/purchase',async(req,res)=>{
+  const p=purchaseSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_PURCHASE',message:'بيانات شراء الهدية غير صحيحة.'}});return;}
+  const user=currentUser(res),{giftId,quantity,idempotencyKey}=p.data,gift=GIFTS[giftId],client=await getPool().connect();
+  try{await client.query('BEGIN');
+   const ar=await client.query('SELECT wa.user_id,wa.coin_balance FROM wallet_accounts wa JOIN users u ON u.id=wa.user_id WHERE u.firebase_uid=$1 FOR UPDATE',[user.uid]);
+   if(!ar.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'WALLET_NOT_READY',message:'محفظتك غير جاهزة بعد.'}});return;}
+   const uid=ar.rows[0].user_id,dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[uid,idempotencyKey]);
+   if(dup.rowCount){const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[uid,giftId]);await client.query('COMMIT');res.json({purchased:true,duplicate:true,quantity:String(inv.rows[0]?.quantity??0),coinBalance:String(ar.rows[0].coin_balance)});return;}
+   const cost=gift.coins*quantity,deb=await client.query('UPDATE wallet_accounts SET coin_balance=coin_balance-$1,updated_at=NOW() WHERE user_id=$2 AND coin_balance>=$1 RETURNING coin_balance',[cost,uid]);
+   if(!deb.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_COINS',message:'رصيد العملات غير كافٍ لشراء هذه الهدايا.'}});return;}
+   const inv=await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW() RETURNING quantity',[uid,giftId,quantity]);
+   await client.query("INSERT INTO wallet_transactions(user_id,transaction_type,currency,amount,description,reference_id,idempotency_key) VALUES($1,'purchase','coins',$2,$3,$4,$5)",[uid,-cost,'شراء '+gift.name+' × '+quantity,giftId,idempotencyKey]);
+   await client.query("INSERT INTO gift_inventory_transactions(user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key) VALUES($1,$2,$3,'purchase',$4,$5)",[uid,giftId,quantity,cost,idempotencyKey]);
+   await client.query('COMMIT');res.status(201).json({purchased:true,giftId,quantity:String(inv.rows[0].quantity),coinsSpent:cost,coinBalance:String(deb.rows[0].coin_balance)});
+  }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_PURCHASE_FAILED',message:'تعذر شراء الهدية. لم يتم تأكيد الخصم.'}});}finally{client.release();}
+ });
+ router.post('/inventory/send',async(req,res)=>{
+  const p=sendSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_SEND',message:'بيانات إرسال الهدية غير صحيحة.'}});return;}
+  const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
+  const client=await getPool().connect();
+  try{await client.query('BEGIN');
+   const ur=await client.query('SELECT id,firebase_uid FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
+   const sr=ur.rows.find(x=>x.firebase_uid===sender.uid),rr=ur.rows.find(x=>x.firebase_uid===receiverUid);
+   if(!sr||!rr){await client.query('ROLLBACK');res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.'}});return;}
+   const dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
+   if(dup.rowCount){const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;}
+   const stock=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2 FOR UPDATE',[sr.id,giftId]);
+   if(!stock.rowCount||Number(stock.rows[0].quantity)<quantity){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_GIFT_STOCK',message:'لا تملك عدداً كافياً من هذه الهدية في مخزونك.'}});return;}
+   await client.query('UPDATE gift_inventory SET quantity=quantity-$1,updated_at=NOW() WHERE user_id=$2 AND gift_id=$3',[quantity,sr.id,giftId]);
+   await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()',[rr.id,giftId,quantity]);
+   await client.query('INSERT INTO creator_progress(user_id) VALUES($1),($2) ON CONFLICT(user_id) DO NOTHING',[sr.id,rr.id]);
+   const xp=GIFTS[giftId].xp*quantity;
+   await client.query('UPDATE creator_progress SET supporter_xp=supporter_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,sr.id]);
+   await client.query('UPDATE creator_progress SET creator_xp=creator_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,rr.id]);
+   await client.query("INSERT INTO gift_inventory_transactions(user_id,counterparty_user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key) VALUES($1,$2,$3,$4,'sent',0,$5),($2,$1,$3,$4,'received',0,NULL)",[sr.id,rr.id,giftId,quantity,idempotencyKey]);
+   const left=Number(stock.rows[0].quantity)-quantity,pr=await client.query('SELECT supporter_xp,creator_xp FROM creator_progress WHERE user_id=$1',[sr.id]);
+   await client.query('COMMIT');res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp)});
+  }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_SEND_FAILED',message:'تعذر نقل الهدية. لم يتم تأكيد العملية.'}});}finally{client.release();}
+ });
+ return router;
 }
