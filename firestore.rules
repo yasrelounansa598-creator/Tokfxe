@@ -382,7 +382,6 @@ service cloud.firestore {
 
     // -------------------------------------------------
     // 7. Private Direct Messaging
-    // -------------------------------------------------
     function isConversationParticipant(conversationData) {
       return isSignedIn()
         && conversationData.participantIds is list
@@ -412,9 +411,7 @@ service cloud.firestore {
 
     match /conversations/{conversationId} {
       allow read: if isConversationParticipant(resource.data);
-
       allow create: if validConversationParticipants(request.resource.data);
-
       allow update: if isConversationParticipant(resource.data)
         && request.resource.data.participantIds == resource.data.participantIds
         && request.resource.data.createdAt == resource.data.createdAt
@@ -426,7 +423,6 @@ service cloud.firestore {
         && request.resource.data.lastMessage.size() <= 2000
         && request.resource.data.lastMessageAt is string
         && request.resource.data.lastSenderId == request.auth.uid;
-
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -435,7 +431,6 @@ service cloud.firestore {
         }
 
         allow read: if isConversationParticipant(parentConversation());
-
         allow create: if isConversationParticipant(getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data)
           && request.resource.data.keys().hasOnly([
             'senderId', 'text', 'mediaType', 'mediaUrl', 'createdAt'
@@ -451,15 +446,7 @@ service cloud.firestore {
               && request.resource.data.mediaUrl.size() == 0)
             || (
               request.resource.data.mediaType in ['image', 'video', 'audio']
-              && request.resource.data.mediaUrl.matches('^https://res[.]cloudinary[.]com/aurmk69h/.*
-
-        allow update, delete: if false;
-      }
-    }
-
-  }
-}
-)
+              && request.resource.data.mediaUrl.matches('^https://res[.]cloudinary[.]com/aurmk69h/.*')
             )
           )
           && request.resource.data.createdAt is string
@@ -467,6 +454,17 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
+
+    // 8. Server-created gift notifications
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+      allow create, delete: if false;
+      allow update: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.recipientId == resource.data.recipientId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+        && request.resource.data.isRead is bool;
     }
 
   }
