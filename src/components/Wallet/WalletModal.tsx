@@ -37,7 +37,7 @@ export const WalletModal: React.FC = () => {
             </div>
           </div>
           <div className="text-left text-[10px] text-slate-400">
-            <span className="text-amber-300 font-bold block">محفظة تجريبية</span>
+            <span className="text-amber-300 font-bold block">محفظة الخادم</span>
             <span>الرصيد من خادم المحفظة فقط</span>
           </div>
         </div>
@@ -122,7 +122,7 @@ export const WalletModal: React.FC = () => {
 
             <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-[10px] text-slate-400 flex items-center gap-2 mt-3">
               <Info className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>شراء العملات غير مفعّل بعد. لن يتم خصم أي مبلغ أو إضافة عملات عند الضغط على الباقات.</span>
+              <span>الشحن غير مفعّل بعد. الوسائل المستهدفة: بريدي موب، البطاقة الذهبية، CIB، وGoogle Play. لن يُضاف أي رصيد قبل تأكيد الدفع من الخادم.</span>
             </div>
           </div>
         ) : (
