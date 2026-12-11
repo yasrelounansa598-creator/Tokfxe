@@ -77,6 +77,7 @@ import {
   addPostComment,
   subscribeToPostComments,
 } from '../services/interactionService';
+import { subscribeToGiftNotifications } from '../services/notificationService';
 import {
   subscribeToUserConversations,
   subscribeToConversationMessages,
@@ -388,6 +389,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+
+  // Gift notifications are server-created and account-scoped; keep them live across devices.
+  useEffect(() => {
+    if (!currentUser?.uid || !db) {
+      setNotifications(INITIAL_NOTIFICATIONS);
+      return;
+    }
+    return subscribeToGiftNotifications(
+      currentUser.uid,
+      (remoteItems) => {
+        setNotifications((previous) => {
+          const localItems = previous.filter((item) => !item.id.startsWith('gift-remote-'));
+          return [...remoteItems, ...localItems].slice(0, 100);
+        });
+      },
+      (error) => console.warn('[Tok Fxe] Gift notification subscription failed:', error),
+    );
+  }, [currentUser?.uid]);
 
   // Persistence
   useEffect(() => {
