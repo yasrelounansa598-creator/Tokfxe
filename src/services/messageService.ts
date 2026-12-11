@@ -45,8 +45,7 @@ export function subscribeToUserConversations(
 
   const q = query(
     collection(db, 'conversations'),
-    where('participantIds', 'array-contains', userId),
-    orderBy('updatedAt', 'desc')
+    where('participantIds', 'array-contains', userId)
   );
 
   return onSnapshot(q, (snapshot) => {
