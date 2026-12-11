@@ -80,7 +80,7 @@ export async function acquireUserMedia(
 export async function initiateFirestoreCall(
   callData: Omit<FirestoreCallDoc, 'status' | 'createdAt'>
 ): Promise<string> {
-  if (!db) return callData.callId;
+  if (!db) throw new Error('FIRESTORE_UNAVAILABLE');
 
   try {
     const callDocRef = doc(db, 'calls', callData.callId);
@@ -105,7 +105,7 @@ export async function answerFirestoreCall(
   callId: string,
   answer: RTCSessionDescriptionInit
 ): Promise<void> {
-  if (!db) return;
+  if (!db) throw new Error('FIRESTORE_UNAVAILABLE');
   try {
     const callDocRef = doc(db, 'calls', callId);
     await updateDoc(callDocRef, {
@@ -116,7 +116,8 @@ export async function answerFirestoreCall(
       },
     });
   } catch (err) {
-    console.warn('[Tok Fxe Call] Firestore call answer notice:', err);
+    console.error('[Tok Fxe Call] Firestore call answer failed:', err);
+    throw err;
   }
 }
 
@@ -124,7 +125,7 @@ export async function answerFirestoreCall(
  * Terminates or rejects an active call session.
  */
 export async function endFirestoreCall(callId: string, status: 'rejected' | 'ended' = 'ended'): Promise<void> {
-  if (!db) return;
+  if (!db) throw new Error('FIRESTORE_UNAVAILABLE');
   try {
     const callDocRef = doc(db, 'calls', callId);
     await updateDoc(callDocRef, {
@@ -132,7 +133,8 @@ export async function endFirestoreCall(callId: string, status: 'rejected' | 'end
       endedAt: new Date().toISOString(),
     });
   } catch (err) {
-    console.warn('[Tok Fxe Call] Failed to end call in Firestore:', err);
+    console.error('[Tok Fxe Call] Failed to end call in Firestore:', err);
+    throw err;
   }
 }
 
@@ -144,13 +146,14 @@ export async function sendFirestoreIceCandidate(
   role: 'caller' | 'receiver',
   candidate: RTCIceCandidate
 ): Promise<void> {
-  if (!db) return;
+  if (!db) throw new Error('FIRESTORE_UNAVAILABLE');
   try {
     const colName = role === 'caller' ? 'callerCandidates' : 'receiverCandidates';
     const subCol = collection(db, 'calls', callId, colName);
     await addDoc(subCol, candidate.toJSON());
   } catch (err) {
-    console.warn('[Tok Fxe Call] Failed to send ICE candidate:', err);
+    console.error('[Tok Fxe Call] Failed to send ICE candidate:', err);
+    throw err;
   }
 }
 
@@ -191,7 +194,7 @@ export function subscribeToCallSession(
   callId: string,
   onUpdate: (call: FirestoreCallDoc) => void
 ): () => void {
-  if (!db) return () => {};
+  if (!db) throw new Error('FIRESTORE_UNAVAILABLE');
   const callDocRef = doc(db, 'calls', callId);
 
   return onSnapshot(
@@ -215,7 +218,7 @@ export function subscribeToRemoteIceCandidates(
   peerRole: 'caller' | 'receiver',
   onCandidate: (candidate: RTCIceCandidateInit) => void
 ): () => void {
-  if (!db) return () => {};
+  if (!db) throw new Error('FIRESTORE_UNAVAILABLE');
   const colName = peerRole === 'caller' ? 'callerCandidates' : 'receiverCandidates';
   const subCol = collection(db, 'calls', callId, colName);
 
