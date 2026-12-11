@@ -28,7 +28,22 @@ export function createWalletRouter(auth:Auth):Router{
   res.json({coinBalance:String(r.rows[0].coin_balance),diamondsEarned:String(r.rows[0].diamonds_earned),currency:'coins'});
  }catch{res.status(500).json({error:{code:'WALLET_UNAVAILABLE',message:'تعذر تحميل المحفظة.'}});}});
  router.get('/transactions',async(req,res)=>{const limit=Math.min(Math.max(Math.trunc(Number(req.query.limit)||20),1),100),offset=Math.max(Math.trunc(Number(req.query.offset)||0),0);try{
-  const user=currentUser(res),r=await getPool().query('SELECT wt.id,wt.transaction_type AS type,wt.currency,wt.amount,wt.description,wt.reference_id,wt.created_at FROM wallet_transactions wt JOIN users u ON u.id=wt.user_id WHERE u.firebase_uid=$1 ORDER BY wt.created_at DESC,wt.id DESC LIMIT $2 OFFSET $3',[user.uid,limit,offset]);res.json({transactions:r.rows});
+  const user=currentUser(res),r=await getPool().query(
+   `SELECT * FROM (
+     SELECT wt.id,wt.transaction_type AS type,wt.currency,wt.amount,wt.description,wt.reference_id,wt.created_at
+     FROM wallet_transactions wt JOIN users u ON u.id=wt.user_id WHERE u.firebase_uid=$1
+     UNION ALL
+     SELECT git.id,
+       CASE WHEN git.transaction_type='sent' THEN 'sent_gift' ELSE 'received_gift' END AS type,
+       'gifts' AS currency,
+       CASE WHEN git.transaction_type='sent' THEN -git.quantity ELSE git.quantity END AS amount,
+       CASE WHEN git.transaction_type='sent' THEN 'إهداء هدية ' ELSE 'استلام هدية ' END || git.gift_id || ' × ' || git.quantity AS description,
+       git.gift_id AS reference_id,git.created_at
+     FROM gift_inventory_transactions git JOIN users u ON u.id=git.user_id
+     WHERE u.firebase_uid=$1 AND git.transaction_type IN ('sent','received')
+   ) history ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3`,
+   [user.uid,limit,offset]
+  );res.json({transactions:r.rows});
  }catch{res.status(500).json({error:{code:'WALLET_HISTORY_UNAVAILABLE',message:'تعذر تحميل سجل المحفظة.'}});}});
  router.get('/inventory',async(_req,res)=>{try{
   const user=currentUser(res),r=await getPool().query('SELECT gi.gift_id AS "giftId",gi.quantity FROM gift_inventory gi JOIN users u ON u.id=gi.user_id WHERE u.firebase_uid=$1 AND gi.quantity>0 ORDER BY gi.gift_id',[user.uid]);res.json({items:r.rows.map(x=>({giftId:x.giftId,quantity:String(x.quantity)}))});
