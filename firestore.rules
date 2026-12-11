@@ -511,6 +511,53 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && request.auth.uid == memberId;
       }
+      match /posts/{postId} {
+        function isGroupMember() {
+          return isSignedIn()
+            && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+        }
+        allow read: if get(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public';
+        allow create: if isGroupMember()
+          && request.resource.data.keys().hasOnly(['userId', 'displayName', 'username', 'avatar', 'text', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() <= 80
+          && request.resource.data.username is string
+          && request.resource.data.username.size() <= 30
+          && request.resource.data.avatar is string
+          && request.resource.data.avatar.size() <= 2048
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt is string;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && (resource.data.userId == request.auth.uid
+            || get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid);
+        match /comments/{commentId} {
+          function isGroupMember() {
+            return isSignedIn()
+              && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+          }
+          allow read: if get(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public';
+          allow create: if isGroupMember()
+            && exists(/databases/$(database)/documents/groups/$(groupId)/posts/$(postId))
+            && request.resource.data.keys().hasOnly(['userId', 'displayName', 'username', 'text', 'createdAt'])
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.displayName is string
+            && request.resource.data.displayName.size() <= 80
+            && request.resource.data.username is string
+            && request.resource.data.username.size() <= 30
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 500
+            && request.resource.data.createdAt is string;
+          allow update: if false;
+          allow delete: if isSignedIn()
+            && (resource.data.userId == request.auth.uid
+              || get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid);
+        }
+      }
     }
 
     // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)
