@@ -32,7 +32,7 @@ import {
   INITIAL_FOLLOW_REQUESTS,
 } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
-import { loadWallet } from '../services/walletService';
+import { loadWallet, sendWalletGift } from '../services/walletService';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -146,7 +146,7 @@ interface AppContextType {
   joinLiveRoom: (roomId: string) => void;
   leaveLiveRoom: () => void;
   sendLiveComment: (text: string) => void;
-  sendLiveGift: (giftId: string) => void;
+  sendLiveGift: (giftId: string) => Promise<void>;
   sendLiveHeart: () => void;
   inviteCoHost: (creator: Creator) => void;
   endCoHost: () => void;
@@ -1793,71 +1793,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     soundEffects.playCommentSent();
   };
 
-  const sendLiveGift = (giftId: string) => {
-    if (currentUser) {
-      showToast('إرسال الهدايا المدفوعة غير مفعّل للحسابات المسجلة حتى يكتمل نظام الرصيد الآمن.');
-      return;
-    }
-    const gift = GIFTS_CATALOG.find((g) => g.id === giftId);
+  const sendLiveGift = async (giftId: string): Promise<void> => {
+    const gift = GIFTS_CATALOG.find((item) => item.id === giftId);
     if (!gift || !activeLiveRoom) return;
 
-    if (userProfile.coinsBalance < gift.diamonds) {
-      showToast('رصيد العملات غير كافٍ! افتح المتجر للشحن 🪙');
-      setIsGiftDrawerOpen(false);
-      setIsWalletModalOpen(true);
+    if (!currentUser) {
+      showToast('سجّل الدخول لإرسال الهدايا من رصيد آمن.');
+      return;
+    }
+    if (activeLiveRoom.host.id === currentUser.uid) {
+      showToast('لا يمكنك إرسال هدية إلى نفسك.');
       return;
     }
 
-    // Deduct coins & record transaction
-    setUserProfile((prev) => ({
-      ...prev,
-      coinsBalance: prev.coinsBalance - gift.diamonds,
-    }));
+    try {
+      const result = await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id);
+      setWalletBalance(result.coinBalance);
+      await refreshWallet();
 
-    const tx: WalletTransaction = {
-      id: `tx-${Date.now()}`,
-      type: 'sent_gift',
-      amount: -gift.diamonds,
-      description: `إرسال هدية ${gift.nameAr} إلى ${activeLiveRoom.host.name}`,
-      timestamp: 'الآن',
-      giftIcon: gift.icon,
-    };
-    setWalletTransactions((prev) => [tx, ...prev]);
+      setActiveGiftBanner({ gift, senderName: userProfile.name });
+      setTimeout(() => setActiveGiftBanner(null), 3200);
 
-    setActiveGiftBanner({ gift, senderName: userProfile.name });
-    setTimeout(() => {
-      setActiveGiftBanner(null);
-    }, 3200);
+      setActiveLiveRoom((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          diamondsCount: prev.diamondsCount + gift.diamonds,
+          pkBattle: prev.pkBattle?.isActive
+            ? {
+                ...prev.pkBattle,
+                hostScore: prev.pkBattle.hostScore + gift.diamonds * 10,
+              }
+            : prev.pkBattle,
+        };
+      });
 
-    setActiveLiveRoom((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        diamondsCount: prev.diamondsCount + gift.diamonds,
-        pkBattle: prev.pkBattle?.isActive
-          ? {
-              ...prev.pkBattle,
-              hostScore: prev.pkBattle.hostScore + gift.diamonds * 10,
-            }
-          : prev.pkBattle,
+      const newGiftComment: LiveComment = {
+        id: `lc-gift-${Date.now()}`,
+        userId: currentUser.uid,
+        userName: userProfile.name,
+        userAvatar: userProfile.avatar,
+        text: `أرسل ${gift.nameAr} ${gift.icon} (${gift.diamonds} ماسة)`,
+        isGift: true,
+        giftInfo: gift,
+        timestamp: 'الآن',
       };
-    });
 
-    const newGiftComment: LiveComment = {
-      id: `lc-gift-${Date.now()}`,
-      userId: userProfile.id,
-      userName: userProfile.name,
-      userAvatar: userProfile.avatar,
-      text: `أرسل ${gift.nameAr} ${gift.icon} (${gift.diamonds} ماسة)`,
-      isGift: true,
-      giftInfo: gift,
-      timestamp: 'الآن',
-    };
-
-    setActiveLiveComments((prev) => [...prev, newGiftComment]);
-    soundEffects.playLikePop();
-    setIsGiftDrawerOpen(false);
-    showToast(`تم إرسال ${gift.nameAr} بنجاح! 🎁`);
+      setActiveLiveComments((prev) => [...prev, newGiftComment]);
+      soundEffects.playLikePop();
+      setIsGiftDrawerOpen(false);
+      showToast(`تم تسجيل إرسال ${gift.nameAr} من خادم المحفظة.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'تعذر إرسال الهدية.';
+      showToast(message);
+      if (message.includes('رصيد العملات غير كافٍ')) {
+        setIsGiftDrawerOpen(false);
+        setIsWalletModalOpen(true);
+      }
+    }
   };
 
   const sendLiveHeart = () => {
