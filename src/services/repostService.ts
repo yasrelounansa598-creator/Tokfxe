@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, setDoc, onSnapshot, orderBy, query, where, limit } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, orderBy, query, where, limit, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
 
 export async function createRepost(input: {
@@ -15,20 +15,36 @@ export async function createRepost(input: {
   if (input.userId === input.originalAuthorId) throw new Error('لا يمكنك إعادة نشر محتواك بهذه الطريقة.');
   const id = input.userId + '_' + input.originalPostId;
   const ref = doc(db, 'reposts', id);
-  const existing = await getDoc(ref);
-  if (existing.exists()) return false;
-  await setDoc(ref, {
-    userId: input.userId,
-    displayName: input.displayName.slice(0, 80),
-    username: input.username.slice(0, 30),
-    avatar: input.avatar.slice(0, 2048),
-    originalPostId: input.originalPostId,
-    originalAuthorId: input.originalAuthorId,
-    caption: input.caption.slice(0, 2200),
-    createdAt: new Date().toISOString(),
-    visibility: 'public',
+  const originalRef = doc(db, 'posts', input.originalPostId);
+  const createdAt = new Date().toISOString();
+
+  return runTransaction(db, async (transaction) => {
+    const [existing, original] = await Promise.all([
+      transaction.get(ref),
+      transaction.get(originalRef),
+    ]);
+    if (existing.exists()) return false;
+    if (
+      !original.exists() ||
+      original.data().visibility !== 'public' ||
+      original.data().userId !== input.originalAuthorId
+    ) {
+      throw new Error('المنشور الأصلي غير متاح لإعادة النشر.');
+    }
+
+    transaction.set(ref, {
+      userId: input.userId,
+      displayName: input.displayName.slice(0, 80),
+      username: input.username.slice(0, 30),
+      avatar: input.avatar.slice(0, 2048),
+      originalPostId: input.originalPostId,
+      originalAuthorId: input.originalAuthorId,
+      caption: input.caption.slice(0, 2200),
+      createdAt,
+      visibility: 'public',
+    });
+    return true;
   });
-  return true;
 }
 
 export interface RepostFeedEntry {
