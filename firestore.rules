@@ -496,11 +496,16 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.originalAuthorId != request.auth.uid
         && request.resource.data.originalPostId is string
+        && repostId == request.resource.data.userId + '_' + request.resource.data.originalPostId
         && exists(/databases/$(database)/documents/posts/$(request.resource.data.originalPostId))
         && get(/databases/$(database)/documents/posts/$(request.resource.data.originalPostId)).data.visibility == 'public'
+        && get(/databases/$(database)/documents/posts/$(request.resource.data.originalPostId)).data.userId == request.resource.data.originalAuthorId
         && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
         && request.resource.data.username is string
+        && request.resource.data.username.size() <= 30
         && request.resource.data.avatar is string
+        && request.resource.data.avatar.size() <= 2048
         && request.resource.data.caption is string
         && request.resource.data.caption.size() <= 2200
         && request.resource.data.createdAt is string
