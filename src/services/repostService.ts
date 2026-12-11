@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, onSnapshot, orderBy, query, where, limit } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
 
 export async function createRepost(input: {
@@ -29,4 +29,87 @@ export async function createRepost(input: {
     visibility: 'public',
   });
   return true;
+}
+
+export interface RepostFeedEntry {
+  repostId: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  avatar: string;
+  originalPostId: string;
+  originalAuthorId: string;
+  createdAt: string;
+  originalPost: import('./postService').FirestorePost;
+}
+
+/**
+ * Resolves public repost records to their original public posts.
+ * Reposts never copy ownership or media; the feed continues to reference
+ * the original post document and drops stale/deleted/private originals.
+ */
+export function subscribeToPublicReposts(
+  callback: (entries: RepostFeedEntry[]) => void
+): () => void {
+  if (!db) {
+    callback([]);
+    return () => {};
+  }
+
+  let active = true;
+  let revision = 0;
+  const repostsQuery = query(
+    collection(db, 'reposts'),
+    where('visibility', '==', 'public'),
+    orderBy('createdAt', 'desc'),
+    limit(50)
+  );
+
+  return onSnapshot(
+    repostsQuery,
+    async (snapshot) => {
+      const currentRevision = ++revision;
+      try {
+        const resolved = await Promise.all(snapshot.docs.map(async (repostDoc) => {
+          const repost = repostDoc.data();
+          if (
+            typeof repost.originalPostId !== 'string' ||
+            typeof repost.originalAuthorId !== 'string' ||
+            typeof repost.userId !== 'string'
+          ) return null;
+
+          const originalSnapshot = await getDoc(doc(db!, 'posts', repost.originalPostId));
+          if (!originalSnapshot.exists()) return null;
+          const originalPost = originalSnapshot.data() as import('./postService').FirestorePost;
+          if (
+            originalPost.visibility !== 'public' ||
+            originalPost.userId !== repost.originalAuthorId
+          ) return null;
+
+          return {
+            repostId: repostDoc.id,
+            userId: repost.userId,
+            displayName: String(repost.displayName || 'مستخدم Tokfxe').slice(0, 80),
+            username: String(repost.username || '').slice(0, 30),
+            avatar: String(repost.avatar || ''),
+            originalPostId: repost.originalPostId,
+            originalAuthorId: repost.originalAuthorId,
+            createdAt: String(repost.createdAt || ''),
+            originalPost,
+          } satisfies RepostFeedEntry;
+        }));
+
+        if (active && currentRevision === revision) {
+          callback(resolved.filter((entry): entry is RepostFeedEntry => entry !== null));
+        }
+      } catch (error) {
+        console.warn('[Tok Fxe] Reposts subscription resolution failed:', error);
+        if (active && currentRevision === revision) callback([]);
+      }
+    },
+    (error) => {
+      console.warn('[Tok Fxe] Public reposts subscription failed:', error);
+      if (active) callback([]);
+    }
+  );
 }
