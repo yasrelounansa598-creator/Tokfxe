@@ -213,10 +213,8 @@ service cloud.firestore {
 
       // One durable view per authenticated viewer and post.
       match /views/{viewerId} {
-        allow read: if isSignedIn() && (
-          isOwner(viewerId)
-          || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
-        );
+        allow read: if isOwner(viewerId)
+          && resource.data.userId == request.auth.uid;
 
         allow create: if isOwner(viewerId)
           && canAccessParentPost(postId)
