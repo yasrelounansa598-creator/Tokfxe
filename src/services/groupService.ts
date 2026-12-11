@@ -1,6 +1,6 @@
 import {
   collection, collectionGroup, doc, getDoc, onSnapshot, orderBy, query, setDoc, where, limit,
-  writeBatch, addDoc,
+  writeBatch, addDoc, runTransaction,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
 
@@ -92,10 +92,16 @@ export function subscribeToUserCommunityMemberships(
 export async function joinCommunityGroup(groupId: string, userId: string): Promise<boolean> {
   if (!db) throw new Error('خدمة المجتمعات غير متاحة.');
   const memberRef = doc(db, 'groups', groupId, 'members', userId);
-  const existing = await getDoc(memberRef);
-  if (existing.exists()) return false;
-  await setDoc(memberRef, { userId, role: 'member', joinedAt: new Date().toISOString() });
-  return true;
+  return runTransaction(db, async (transaction) => {
+    const existing = await transaction.get(memberRef);
+    if (existing.exists()) return false;
+    transaction.set(memberRef, {
+      userId,
+      role: 'member',
+      joinedAt: new Date().toISOString(),
+    });
+    return true;
+  });
 }
 
 export function subscribeToCommunityPosts(groupId: string, callback: (posts: CommunityPost[]) => void): () => void {
