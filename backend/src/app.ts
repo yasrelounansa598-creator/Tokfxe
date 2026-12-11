@@ -10,6 +10,7 @@ import { requireAuth } from './middleware/requireAuth.js';
 import { createHealthRouter, type HealthDependencies } from './routes/health.js';
 import { createLiveRouter } from './routes/live.js';
 import { createWalletRouter } from './routes/wallet.js';
+import { createUsersRouter } from './routes/users.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
@@ -69,6 +70,7 @@ export function createApp(
     res.json({ authenticated: true, user: res.locals.authUser });
   });
   app.use('/api/live', createLiveRouter(firebaseAuth));
+  app.use('/api/users', createUsersRouter(firebaseAuth));
   app.use('/api/wallet', createWalletRouter(firebaseAuth));
   app.use(notFoundHandler);
   app.use(errorHandler);
