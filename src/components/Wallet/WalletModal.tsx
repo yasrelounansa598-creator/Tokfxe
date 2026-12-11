@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { COIN_PACKAGES } from '../../data/mockData';
 
 export const WalletModal: React.FC = () => {
-  const { isWalletModalOpen, setIsWalletModalOpen, userProfile, walletTransactions } = useApp();
+  const { isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance, walletLoading, walletError, refreshWallet, currentUser } = useApp();
   const [activeTab, setActiveTab] = useState<'store' | 'history'>('store');
 
   if (!isWalletModalOpen) return null;
@@ -32,15 +32,31 @@ export const WalletModal: React.FC = () => {
             <span className="text-[11px] text-amber-300 font-bold block mb-0.5">رصيدك الحالي</span>
             <div className="flex items-center gap-2">
               <Coins className="w-6 h-6 text-amber-400" />
-              <span className="text-2xl font-black text-white font-mono">{userProfile.coinsBalance}</span>
+              <span className="text-2xl font-black text-white font-mono">{walletBalance === null ? '—' : walletBalance.toLocaleString('ar-DZ')}</span>
               <span className="text-xs text-slate-300 font-bold">عملة</span>
             </div>
           </div>
           <div className="text-left text-[10px] text-slate-400">
             <span className="text-amber-300 font-bold block">محفظة تجريبية</span>
-            <span>لا يوجد دفع فعلي حالياً</span>
+            <span>الرصيد من خادم المحفظة فقط</span>
           </div>
         </div>
+
+        {walletLoading && (
+          <div className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-slate-300" role="status">
+            جارٍ تحميل رصيدك وسجل معاملاتك من الخادم...
+          </div>
+        )}
+        {!walletLoading && walletError && (
+          <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-6 text-amber-100" role="alert">
+            <p>{walletError}</p>
+            {currentUser && (
+              <button onClick={() => void refreshWallet()} className="mt-2 rounded-lg bg-amber-400/20 px-3 py-1.5 font-bold text-amber-200">
+                إعادة المحاولة
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Tab switch: متجر العملات / سجل المعاملات */}
         <div className="flex items-center gap-2 p-1 bg-white/5 rounded-xl border border-white/10 mb-3 shrink-0">
@@ -112,6 +128,11 @@ export const WalletModal: React.FC = () => {
         ) : (
           /* Tab 2: Transaction History */
           <div className="flex-1 overflow-y-auto space-y-2 pr-0.5 no-scrollbar">
+            {!walletLoading && !walletError && walletTransactions.length === 0 && (
+              <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-center text-xs text-slate-400">
+                لا توجد معاملات مسجلة في محفظتك حتى الآن.
+              </div>
+            )}
             {walletTransactions.map((tx) => (
               <div
                 key={tx.id}
@@ -136,7 +157,7 @@ export const WalletModal: React.FC = () => {
                     tx.amount > 0 ? 'text-emerald-400' : 'text-[#FE2C55]'
                   }`}
                 >
-                  {tx.amount > 0 ? `+${tx.amount}` : tx.amount}
+                  {tx.amount > 0 ? `+${tx.amount}` : tx.amount} {tx.currency === 'diamonds' ? 'ماسة' : 'عملة'}
                 </span>
               </div>
             ))}
