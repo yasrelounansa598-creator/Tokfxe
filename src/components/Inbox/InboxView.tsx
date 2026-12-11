@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   MessageSquare,
   Bell,
@@ -14,9 +14,12 @@ import {
   PhoneOutgoing,
   PhoneMissed,
   ShieldAlert,
+  Image as ImageIcon,
+  Film,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Creator } from '../../types';
+import { uploadMediaToStorage } from '../../services/storageService';
 
 export const InboxView: React.FC = () => {
   const {
@@ -30,12 +33,15 @@ export const InboxView: React.FC = () => {
     callLogs,
     openReportModal,
     openUserProfile,
+    currentUser,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'messages' | 'calls' | 'activity'>('messages');
   const [activityFilter, setActivityFilter] = useState<'all' | 'like' | 'comment' | 'follow'>('all');
   const [chatInput, setChatInput] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
   const [showChatOptions, setShowChatOptions] = useState(false);
 
   const activeConversation = conversations.find((c) => c.id === activeConversationId);
@@ -50,6 +56,51 @@ export const InboxView: React.FC = () => {
       if (sent) setChatInput('');
     } finally {
       setIsSendingMessage(false);
+    }
+  };
+
+  const handleMediaSelection = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (!currentUser?.uid || !activeConversationId) {
+      showToast('سجّل الدخول وافتح محادثة قبل إرسال الوسائط.');
+      return;
+    }
+    if (isSendingMessage) return;
+
+    const conversationId = activeConversationId;
+    const isVideo = file.type.startsWith('video/');
+    if (!isVideo && !file.type.startsWith('image/')) {
+      showToast('يمكن إرسال الصور والفيديو فقط حالياً.');
+      return;
+    }
+
+    setIsSendingMessage(true);
+    setUploadProgress(0);
+    try {
+      const uploaded = await uploadMediaToStorage(
+        file,
+        isVideo ? 'videos' : 'photos',
+        currentUser.uid,
+        setUploadProgress
+      );
+      const sent = await sendDirectMessage(
+        conversationId,
+        '',
+        isVideo ? 'video' : 'image',
+        uploaded.downloadUrl
+      );
+      if (!sent) {
+        showToast('تم رفع الملف لكن لم تُرسل الرسالة. أعد المحاولة لاحقاً.');
+      }
+    } catch (error) {
+      console.error('[Tok Fxe] Direct message media upload failed:', error);
+      showToast(error instanceof Error ? error.message : 'تعذر رفع الوسائط.');
+    } finally {
+      setIsSendingMessage(false);
+      setUploadProgress(null);
     }
   };
 
@@ -205,7 +256,15 @@ export const InboxView: React.FC = () => {
                       : 'bg-white/10 text-slate-100 rounded-bl-xs border border-white/10'
                   }`}
                 >
-                  {msg.text}
+                  {msg.mediaType === 'image' && msg.mediaUrl && (
+                    <a href={msg.mediaUrl} target="_blank" rel="noreferrer" className="block mb-2">
+                      <img src={msg.mediaUrl} alt="صورة مرسلة" loading="lazy" className="max-w-full max-h-64 rounded-lg object-contain" />
+                    </a>
+                  )}
+                  {msg.mediaType === 'video' && msg.mediaUrl && (
+                    <video src={msg.mediaUrl} controls preload="metadata" className="max-w-full max-h-64 rounded-lg mb-2" />
+                  )}
+                  {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
                 </div>
                 <span className="text-[9px] text-slate-500 mt-1 px-1 flex items-center gap-1 font-mono">
                   {msg.timestamp}
@@ -226,6 +285,24 @@ export const InboxView: React.FC = () => {
             className="p-3 bg-[#0E131F] border-t border-white/10 flex items-center gap-2 shrink-0"
           >
             <input
+              ref={mediaInputRef}
+              type="file"
+              accept="image/*,video/*"
+              onChange={handleMediaSelection}
+              className="hidden"
+              aria-label="اختيار صورة أو فيديو"
+            />
+            <button
+              type="button"
+              onClick={() => mediaInputRef.current?.click()}
+              disabled={isSendingMessage}
+              aria-label="إرفاق صورة أو فيديو"
+              title="إرفاق صورة أو فيديو"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-[#00F2FE] hover:bg-white/5 disabled:opacity-40"
+            >
+              <ImageIcon className="w-5 h-5" />
+            </button>
+            <input
               type="text"
               value={chatInput}
               disabled={isSendingMessage}
@@ -239,7 +316,7 @@ export const InboxView: React.FC = () => {
               aria-label={isSendingMessage ? 'جارٍ إرسال الرسالة' : 'إرسال الرسالة'}
               className="w-9 h-9 rounded-full bg-neon-gradient text-white flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:brightness-110 active:scale-95 transition-all"
             >
-              <Send className="w-4 h-4 rotate-180" />
+              {uploadProgress !== null ? <span className="text-[9px]">{uploadProgress}%</span> : <Send className="w-4 h-4 rotate-180" />}
             </button>
           </form>
         </div>
