@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDoc, onSnapshot, orderBy, query, setDoc, where, limit,
+  collection, collectionGroup, doc, getDoc, onSnapshot, orderBy, query, setDoc, where, limit,
   writeBatch, addDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
@@ -53,6 +53,40 @@ export async function createCommunityGroup(input: { ownerId: string; name: strin
     userId: input.ownerId, role: 'owner', joinedAt: createdAt,
   });
   await batch.commit();
+}
+
+/**
+ * Keeps membership state synchronized across devices for the signed-in user.
+ * The collection-group query is restricted by userId and matching Firestore rules.
+ */
+export function subscribeToUserCommunityMemberships(
+  userId: string,
+  callback: (groupIds: string[]) => void,
+): () => void {
+  if (!db || !userId) {
+    callback([]);
+    return () => {};
+  }
+
+  const membershipsQuery = query(
+    collectionGroup(db, 'members'),
+    where('userId', '==', userId),
+    limit(300),
+  );
+
+  return onSnapshot(
+    membershipsQuery,
+    (snapshot) => {
+      const ids = snapshot.docs
+        .map((item) => item.ref.parent.parent?.id || '')
+        .filter(Boolean);
+      callback(Array.from(new Set(ids)));
+    },
+    (error) => {
+      console.warn('[Tok Fxe] Community memberships subscription failed:', error);
+      callback([]);
+    },
+  );
 }
 
 export async function joinCommunityGroup(groupId: string, userId: string): Promise<boolean> {
