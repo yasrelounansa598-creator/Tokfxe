@@ -445,6 +445,23 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 2000
           && request.resource.data.mediaType in ['text', 'image', 'video', 'audio']
           && request.resource.data.mediaUrl is string
+          && request.resource.data.mediaUrl.size() <= 2048
+          && (
+            (request.resource.data.mediaType == 'text'
+              && request.resource.data.mediaUrl.size() == 0)
+            || (
+              request.resource.data.mediaType in ['image', 'video', 'audio']
+              && request.resource.data.mediaUrl.matches('^https://res[.]cloudinary[.]com/aurmk69h/.*
+
+        allow update, delete: if false;
+      }
+    }
+
+  }
+}
+)
+            )
+          )
           && request.resource.data.createdAt is string
           && (request.resource.data.text.size() > 0 || request.resource.data.mediaUrl.size() > 0);
 
