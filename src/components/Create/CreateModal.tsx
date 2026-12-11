@@ -18,9 +18,10 @@ import {
   Layers,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { uploadMediaToStorage } from '../../services/storageService';
 
 export const CreateModal: React.FC = () => {
-  const { setCurrentTab, addNewVideo, showToast } = useApp();
+  const { setCurrentTab, addNewVideo, showToast, currentUser } = useApp();
 
   const [createMode, setCreateMode] = useState<'video' | 'photo' | 'thought'>('video');
   const [isRecording, setIsRecording] = useState(false);
@@ -35,6 +36,8 @@ export const CreateModal: React.FC = () => {
   const [isReadyToPost, setIsReadyToPost] = useState(false);
   const [uploadedMediaUrl, setUploadedMediaUrl] = useState<string | null>(null);
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
+  const [selectedMediaFiles, setSelectedMediaFiles] = useState<File[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraFacingMode, setCameraFacingMode] =
     useState<'user' | 'environment'>('environment');
@@ -127,7 +130,9 @@ export const CreateModal: React.FC = () => {
         return;
       }
 
-      const photoUrl = URL.createObjectURL(blob);
+      const photoFile = new File([blob], `tokfxe-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
+      const photoUrl = URL.createObjectURL(photoFile);
+      setSelectedMediaFiles([photoFile]);
       setUploadedPhotos([photoUrl]);
       setUploadedMediaUrl(photoUrl);
       setIsReadyToPost(true);
@@ -177,6 +182,7 @@ export const CreateModal: React.FC = () => {
     const file = e.target.files?.[0];
     if (file) {
       const url = URL.createObjectURL(file);
+      setSelectedMediaFiles([file]);
       setUploadedMediaUrl(url);
       setIsReadyToPost(true);
       showToast(`تم رفع ملف: ${file.name}`);
@@ -187,10 +193,9 @@ export const CreateModal: React.FC = () => {
     stopPhotoCamera();
     const files = e.target.files;
     if (files && files.length > 0) {
-      const urls: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        urls.push(URL.createObjectURL(files[i]));
-      }
+      const selectedFiles = Array.from(files);
+      const urls = selectedFiles.map((file) => URL.createObjectURL(file));
+      setSelectedMediaFiles(selectedFiles);
       setUploadedPhotos(urls);
       setUploadedMediaUrl(urls[0]);
       setIsReadyToPost(true);
@@ -198,7 +203,7 @@ export const CreateModal: React.FC = () => {
     }
   };
 
-  const handlePost = () => {
+  const handlePost = async () => {
     if (createMode === 'thought') {
       if (!thoughtText.trim()) {
         showToast('يرجى كتابة نص المنشور');
@@ -222,28 +227,57 @@ export const CreateModal: React.FC = () => {
         return;
       }
 
-      addNewVideo({
+      if (currentUser && selectedMediaFiles.length !== uploadedPhotos.length) {
+        showToast('تعذر تجهيز ملفات الصور للنشر. أعد اختيار الصور.');
+        return;
+      }
+
+      setIsUploading(true);
+      try {
+        const photoUrls = currentUser
+          ? (await Promise.all(selectedMediaFiles.map((file) => uploadMediaToStorage(file, 'photos', currentUser.uid))))
+              .map((result) => result.downloadUrl)
+          : uploadedPhotos;
+
+        addNewVideo({
         caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
         mediaType: 'image',
-        posterUrl: uploadedPhotos[0],
-        photos: uploadedPhotos,
+        posterUrl: photoUrls[0],
+        photos: photoUrls,
         musicTitle: 'أجواء تصوير احترافي - Tok Fxe',
         hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
         privacy,
-      });
+        });
+      } catch (error) {
+        console.error('[Tok Fxe] Photo upload failed:', error);
+        showToast('فشل رفع الصور. تحقق من الاتصال وإعدادات التخزين ثم أعد المحاولة.');
+      } finally {
+        setIsUploading(false);
+      }
       return;
     }
 
     // Video Post
-    addNewVideo({
+    setIsUploading(true);
+    try {
+      const videoUrl = currentUser && selectedMediaFiles[0]
+        ? (await uploadMediaToStorage(selectedMediaFiles[0], 'videos', currentUser.uid)).downloadUrl
+        : uploadedMediaUrl || '/videos/fextok_cyber_city.mp4';
+      addNewVideo({
       caption: caption || 'تحدي جديد مع Tok Fxe 🚀✨ #TokFxe',
-      videoUrl: uploadedMediaUrl || '/videos/fextok_cyber_city.mp4',
+      videoUrl,
       posterUrl: '/posters/fextok_cyber_city.jpg',
       musicTitle: 'الصوت الأصلي - أحدث صوت ترند',
       mediaType: 'video',
       hashtags: ['#TokFxe', '#ترند', '#إبداع'],
       privacy,
-    });
+      });
+    } catch (error) {
+      console.error('[Tok Fxe] Video upload failed:', error);
+      showToast('فشل رفع الفيديو. تحقق من الاتصال وإعدادات التخزين ثم أعد المحاولة.');
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   useEffect(() => {
@@ -468,6 +502,8 @@ export const CreateModal: React.FC = () => {
           <button
             onClick={() => {
               setCreateMode('video');
+              setSelectedMediaFiles([]);
+              setUploadedPhotos([]);
               setUploadedMediaUrl(null);
             }}
             className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -486,6 +522,7 @@ export const CreateModal: React.FC = () => {
               setCreateMode('photo');
               setUploadedMediaUrl(null);
               setUploadedPhotos([]);
+              setSelectedMediaFiles([]);
               setIsReadyToPost(false);
             }}
             className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -501,6 +538,8 @@ export const CreateModal: React.FC = () => {
           <button
             onClick={() => {
               setCreateMode('thought');
+              setSelectedMediaFiles([]);
+              setUploadedPhotos([]);
               setUploadedMediaUrl(null);
             }}
             className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -704,10 +743,11 @@ export const CreateModal: React.FC = () => {
                 إلغاء وإعادة
               </button>
               <button
-                onClick={handlePost}
+                onClick={() => void handlePost()}
+                disabled={isUploading}
                 className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#00F2FE] via-[#7928CA] to-[#FE2C55] text-white text-xs font-bold shadow-neon-glow active:scale-98 cursor-pointer"
               >
-                نشر الآن 🚀
+                {isUploading ? 'جارٍ رفع الوسائط...' : 'نشر الآن 🚀'}
               </button>
             </div>
           </div>
