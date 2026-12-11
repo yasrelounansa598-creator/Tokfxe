@@ -15,7 +15,6 @@ import {
   PhoneMissed,
   ShieldAlert,
   Image as ImageIcon,
-  Film,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Creator } from '../../types';
