@@ -202,7 +202,12 @@ export const InboxView: React.FC = () => {
                 </div>
                 <span className="text-[9px] text-slate-500 mt-1 px-1 flex items-center gap-1 font-mono">
                   {msg.timestamp}
-                  {msg.isMine && <CheckCheck className="w-3 h-3 text-[#00F2FE]" />}
+                  {msg.isMine && msg.status === 'delivered' && (
+                    <CheckCheck className="w-3 h-3 text-slate-400" aria-label="تم التسليم" />
+                  )}
+                  {msg.isMine && msg.status === 'read' && (
+                    <CheckCheck className="w-3 h-3 text-[#00F2FE]" aria-label="تمت القراءة" />
+                  )}
                 </span>
               </div>
             ))}
