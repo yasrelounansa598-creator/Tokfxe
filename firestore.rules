@@ -456,6 +456,30 @@ service cloud.firestore {
       }
     }
 
+    // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)
+    match /stories/{storyId} {
+      allow read: if resource.data.visibility == 'public';
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'userId', 'displayName', 'username', 'avatar', 'mediaUrl',
+          'mediaType', 'caption', 'createdAt', 'expiresAt', 'visibility'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.displayName is string
+        && request.resource.data.username is string
+        && request.resource.data.avatar is string
+        && request.resource.data.mediaUrl is string
+        && request.resource.data.mediaUrl.matches('^https://res[.]cloudinary[.]com/aurmk69h/.*')
+        && request.resource.data.mediaType in ['image', 'video']
+        && request.resource.data.caption is string
+        && request.resource.data.caption.size() <= 180
+        && request.resource.data.createdAt is string
+        && request.resource.data.expiresAt is string
+        && request.resource.data.visibility == 'public';
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
     // 8. Server-created gift notifications
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
