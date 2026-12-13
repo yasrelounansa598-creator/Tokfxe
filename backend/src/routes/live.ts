@@ -80,6 +80,7 @@ export function createLiveRouter(auth: Auth): Router {
       const result = await getPool().query(`
         SELECT s.stream_uid, s.title, s.category, s.viewers_count,
                s.likes_count, s.started_at,
+               u.firebase_uid AS host_uid,
                u.username, u.display_name, u.photo_url
         FROM live_streams s
         JOIN users u ON u.id = s.host_id
