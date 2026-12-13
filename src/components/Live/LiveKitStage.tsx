@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Room, RoomEvent, RemoteTrack } from 'livekit-client';
+import { Room, RoomEvent, type RemoteTrack } from 'livekit-client';
 
 interface LiveKitStageProps {
   room: Room;
