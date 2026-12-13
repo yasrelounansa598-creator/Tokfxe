@@ -31,7 +31,7 @@ import {
   INITIAL_FOLLOW_REQUESTS,
 } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
-import { Room, Track } from 'livekit-client';
+import { Room, RoomEvent, Track } from 'livekit-client';
 import {
   closeLiveStream,
   createLiveComment,
@@ -477,6 +477,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.clearInterval(timer);
     };
   }, [currentUser, isAuthReady]);
+
+  // Derive viewer counts from LiveKit participants rather than fabricated counters.
+  useEffect(() => {
+    if (!liveKitRoom || !activeLiveRoom?.streamUid) return;
+
+    const refreshViewerCount = () => {
+      const viewersCount = liveKitRoom.remoteParticipants.size + 1;
+      setActiveLiveRoom((previous) => previous?.streamUid === activeLiveRoom.streamUid
+        ? { ...previous, viewersCount }
+        : previous);
+      setLiveRooms((previous) => previous.map((item) =>
+        item.streamUid === activeLiveRoom.streamUid ? { ...item, viewersCount } : item,
+      ));
+    };
+
+    liveKitRoom.on(RoomEvent.ParticipantConnected, refreshViewerCount);
+    liveKitRoom.on(RoomEvent.ParticipantDisconnected, refreshViewerCount);
+    refreshViewerCount();
+
+    return () => {
+      liveKitRoom.off(RoomEvent.ParticipantConnected, refreshViewerCount);
+      liveKitRoom.off(RoomEvent.ParticipantDisconnected, refreshViewerCount);
+    };
+  }, [liveKitRoom, activeLiveRoom?.streamUid]);
 
   // Keep the active room's comments synchronized with the backend.
   useEffect(() => {
