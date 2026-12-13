@@ -31,10 +31,8 @@ export interface WalletSnapshot {
 
 const apiBaseUrl = (): string => {
   const value = import.meta.env.VITE_TOKFXE_API_URL?.trim();
-  if (!value) {
-    throw new Error('خادم المحفظة غير مضبوط بعد. يلزم تحديد VITE_TOKFXE_API_URL عند نشر الواجهة.');
-  }
-  return value.replace(/\/+$/, '');
+  // Use the current site origin; Nginx proxies /api/ to the backend.
+  return value ? value.replace(/\/+$/, '') : '';
 };
 
 async function request<T>(user: User, path: string): Promise<T> {
