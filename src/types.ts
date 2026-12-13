@@ -290,6 +290,8 @@ export interface PKBattleState {
 
 export interface LiveStreamRoom {
   id: string;
+  /** Stable identifier assigned by the Tokfxe live-stream API. */
+  streamUid?: string;
   host: Creator;
   title: string;
   coverUrl: string;
