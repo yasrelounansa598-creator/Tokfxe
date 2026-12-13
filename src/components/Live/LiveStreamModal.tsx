@@ -7,7 +7,6 @@ export const LiveStreamModal: React.FC = () => {
 
   const [title, setTitle] = useState('سهرة وسوالف مع المتابعين وتحديات نيون 🌟');
   const [category, setCategory] = useState('سوالف ومواهب');
-  const [isPrivate, setIsPrivate] = useState(false);
   const [allowComments, setAllowComments] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -28,7 +27,6 @@ export const LiveStreamModal: React.FC = () => {
       title,
       category,
       coverUrl: userProfile.avatar,
-      isPrivate,
     });
     setIsLoading(false);
   };
@@ -109,15 +107,9 @@ export const LiveStreamModal: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-[#00F2FE]" />
                 <span>خصوصية البث</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPrivate(!isPrivate)}
-                className={`px-3 py-1 rounded-full text-[10px] font-bold ${
-                  isPrivate ? 'bg-[#FE2C55]/20 text-[#FE2C55] border border-[#FE2C55]/40' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                }`}
-              >
-                {isPrivate ? 'الأصدقاء فقط 🔒' : 'عام للجميع 🌍'}
-              </button>
+<span className="px-3 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+                عام للجميع 🌍
+              </span>
             </div>
 
             <div className="flex items-center justify-between text-xs text-slate-300">
