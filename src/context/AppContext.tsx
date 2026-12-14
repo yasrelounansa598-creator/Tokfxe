@@ -381,7 +381,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [videos, setVideos] = useState<VideoItem[]>(() => {
     const saved = localStorage.getItem('fextok_videos');
-    return saved ? JSON.parse(saved) : INITIAL_VIDEOS;
+    if (!saved) return INITIAL_VIDEOS;
+
+    try {
+      const parsed = JSON.parse(saved) as VideoItem[];
+      if (!Array.isArray(parsed)) return INITIAL_VIDEOS;
+
+      // Remove the bundled rainbow color-bar demo from existing browser caches.
+      // Keep every user-created and unrelated video untouched.
+      return parsed.filter((video) => !(
+        video?.id === 'vid-3' &&
+        video?.creator?.username === 'fextok_tech' &&
+        video?.videoUrl === '/videos/fextok_tech_gaming.mp4'
+      ));
+    } catch {
+      return INITIAL_VIDEOS;
+    }
   });
 
   const [comments, setComments] = useState<Record<string, CommentItem[]>>(() => {
