@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X, Gem, Send, ShoppingBag, Package, RefreshCw, Sparkles,
   Crown, Gift, ShieldCheck, PackageCheck,
@@ -28,6 +28,16 @@ export const GiftDrawer: React.FC = () => {
   );
   const selectedCount = walletInventory[selectedGift.id] || 0;
   const visibleGifts = activeTab === 'inventory' ? inventoryGifts : GIFTS_CATALOG;
+
+  useEffect(() => {
+    if (
+      activeTab === 'inventory' &&
+      inventoryGifts.length > 0 &&
+      !inventoryGifts.some((gift) => gift.id === selectedGift.id)
+    ) {
+      setSelectedGift(inventoryGifts[0]);
+    }
+  }, [activeTab, inventoryGifts, selectedGift.id]);
 
   if (!isGiftDrawerOpen) return null;
 
