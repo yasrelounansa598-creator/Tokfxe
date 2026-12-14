@@ -11,13 +11,14 @@ import {
   limit,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase/firestore';
+import { auth } from '../firebase/config';
 
 export interface FirestoreUserProfile {
   uid: string;
   displayName: string;
   username: string;
   usernameLowercase: string;
-  email: string;
+  email?: string;
   photoURL: string;
   bio: string;
   createdAt: string;
@@ -77,6 +78,7 @@ export async function createUserProfileWithUniqueUsername(
 
   const userRef = doc(db, 'users', uid);
   const usernameRef = doc(db, 'usernames', usernameLower);
+  const privateUserRef = doc(db, 'privateUsers', uid);
 
   try {
     const profile = await runTransaction(db, async (transaction) => {
@@ -115,7 +117,7 @@ export async function createUserProfileWithUniqueUsername(
         isVerified: false,
       };
 
-      // 3. Atomically write reservation and user profile
+      // 3. Keep public profile data separate from private account data.
       if (!usernameSnap.exists()) {
         transaction.set(usernameRef, {
           uid,
@@ -124,7 +126,13 @@ export async function createUserProfileWithUniqueUsername(
         });
       }
 
-      transaction.set(userRef, newProfile);
+      const { email: privateEmail, ...publicProfile } = newProfile;
+      transaction.set(userRef, publicProfile);
+      transaction.set(privateUserRef, {
+        email: privateEmail,
+        createdAt: now,
+        updatedAt: now,
+      });
       return newProfile;
     });
 
@@ -156,7 +164,11 @@ export async function getUserProfile(uid: string): Promise<FirestoreUserProfile 
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (snap.exists()) {
-      return snap.data() as FirestoreUserProfile;
+      const profile = snap.data() as FirestoreUserProfile;
+      return {
+        ...profile,
+        email: auth?.currentUser?.uid === uid ? auth.currentUser.email || '' : undefined,
+      };
     }
     return null;
   } catch (error) {
