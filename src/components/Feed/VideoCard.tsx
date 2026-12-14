@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Heart, MessageSquare, Bookmark, Share2, Play, Plus, Music2, Volume2, VolumeX, Check, Repeat2 } from 'lucide-react';
+import { Heart, MessageSquare, Bookmark, Share2, Disc, Play, Plus, Music2, Volume2, VolumeX, Check, Repeat2 } from 'lucide-react';
 import { VideoItem } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { createRepost } from '../../services/repostService';
@@ -429,6 +429,34 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
 
 
       </div>
+
+        {/* Rotating Vinyl Disc with Floating Notes */}
+        <div className="relative pt-1">
+          <div className="absolute -top-2 -right-2 text-[#00F2FE] animate-float-note-1 pointer-events-none text-xs">
+            ♫
+          </div>
+          <div className="absolute -top-4 -left-1 text-[#FE2C55] animate-float-note-2 pointer-events-none text-xs">
+            ♩
+          </div>
+
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveDrawer('sound');
+            }}
+            className="w-11 h-11 rounded-full p-1 bg-slate-900 border border-white/20 shadow-xl flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+            title="الصوت الأصلي"
+          >
+            <div className={`w-full h-full rounded-full flex items-center justify-center relative ${isPlaying ? 'animate-spin-slow' : ''}`}>
+              <Disc className="w-7 h-7 text-[#00F2FE]" />
+              <img
+                src={video.creator.avatar}
+                alt=""
+                className="w-3.5 h-3.5 rounded-full object-cover absolute"
+              />
+            </div>
+          </button>
+        </div>
 
       {/* Bottom Creator Info & Captions Overlay (Leaves clearance on right for rail) */}
       <div className="absolute bottom-16 right-18 left-4 z-20 text-right space-y-1.5 pointer-events-auto">
