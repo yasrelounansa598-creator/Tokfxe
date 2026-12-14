@@ -50,20 +50,34 @@ export function createManualPaymentsRouter(auth: Auth): Router {
       });
     },
   });
+  // This IP-based guard runs before Firebase token verification to protect the auth operation.
+  // Backend is private behind the local Nginx proxy; the generous cap avoids affecting normal shared-proxy traffic.
+  const preAuthRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 3000,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: (_req, response) => {
+      response.status(429).json({
+        error: { code: 'RATE_LIMITED', message: 'طلبات كثيرة من هذا الاتصال. حاول مجدداً بعد قليل.' },
+      });
+    },
+  });
+
   const apiRateLimit = makeExpressRateLimit(120);
   const readRateLimit = makeExpressRateLimit(60);
   const orderCreateRateLimit = makeExpressRateLimit(5);
   const orderSubmitRateLimit = makeExpressRateLimit(5);
   const adminRateLimit = makeExpressRateLimit(30);
 
-  // Keep the bounded per-user limiter as a second guard alongside express-rate-limit.
+  // Keep bounded per-user limits as an additional guard for every authenticated request.
   const boundedApiRateLimit = userRateLimit({ scope: 'manual-payments-api', maxRequests: 120, windowMs: 60_000 });
   const boundedReadRateLimit = userRateLimit({ scope: 'manual-payments-read', maxRequests: 60, windowMs: 60_000 });
   const boundedOrderCreateRateLimit = userRateLimit({ scope: 'manual-payment-create', maxRequests: 5, windowMs: 60_000 });
   const boundedOrderSubmitRateLimit = userRateLimit({ scope: 'manual-payment-submit', maxRequests: 5, windowMs: 60_000 });
   const boundedAdminRateLimit = userRateLimit({ scope: 'manual-payment-admin', maxRequests: 30, windowMs: 60_000 });
 
-  router.use(requireAuth(auth), apiRateLimit, boundedApiRateLimit);
+  router.use(preAuthRateLimit, requireAuth(auth), apiRateLimit, boundedApiRateLimit);
 
   router.get('/config', readRateLimit, boundedReadRateLimit, async (_req, res) => {
     try {
