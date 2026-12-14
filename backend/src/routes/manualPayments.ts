@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const submitSchema = z.object({
   senderName: z.string().trim().min(2).max(120),
@@ -36,9 +37,14 @@ function forbidden(res: Response): void {
 
 export function createManualPaymentsRouter(auth: Auth): Router {
   const router = Router();
-  router.use(requireAuth(auth));
+  const apiRateLimit = userRateLimit({ scope: 'manual-payments-api', maxRequests: 120, windowMs: 60_000 });
+  const readRateLimit = userRateLimit({ scope: 'manual-payments-read', maxRequests: 60, windowMs: 60_000 });
+  const orderCreateRateLimit = userRateLimit({ scope: 'manual-payment-create', maxRequests: 5, windowMs: 60_000 });
+  const orderSubmitRateLimit = userRateLimit({ scope: 'manual-payment-submit', maxRequests: 5, windowMs: 60_000 });
+  const adminRateLimit = userRateLimit({ scope: 'manual-payment-admin', maxRequests: 30, windowMs: 60_000 });
+  router.use(requireAuth(auth), apiRateLimit);
 
-  router.get('/config', async (_req, res) => {
+  router.get('/config', readRateLimit, async (_req, res) => {
     try {
       const result = await getPool().query(
         'SELECT payment_method_label,account_holder,account_identifier,instructions,enabled,usd_to_dzd_rate FROM manual_payment_settings WHERE id=1'
@@ -60,7 +66,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     }
   });
 
-  router.get('/packages', async (_req, res) => {
+  router.get('/packages', readRateLimit, async (_req, res) => {
     try {
       const result = await getPool().query(
         'SELECT package_id AS id,title,coins,bonus_coins AS "bonusCoins",price_usd AS "priceUSD" FROM manual_payment_packages WHERE active=TRUE ORDER BY sort_order'
@@ -71,7 +77,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     }
   });
 
-  router.post('/orders', async (req, res) => {
+  router.post('/orders', orderCreateRateLimit, async (req, res) => {
     const parsed = z.object({ packageId: z.string().trim().min(1).max(40) }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_PACKAGE', message: 'اختر باقة صالحة.' } }); return; }
     const actor = user(res);
@@ -111,7 +117,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     } finally { client.release(); }
   });
 
-  router.post('/orders/:id/submit', async (req, res) => {
+  router.post('/orders/:id/submit', orderSubmitRateLimit, async (req, res) => {
     const parsed = submitSchema.safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_TRANSFER', message: 'أدخل بيانات التحويل بشكل صحيح.' } }); return; }
     const actor = user(res);
@@ -143,7 +149,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     } finally { client.release(); }
   });
 
-  router.get('/orders/mine', async (_req, res) => {
+  router.get('/orders/mine', readRateLimit, async (_req, res) => {
     try {
       const result = await getPool().query(
         `SELECT o.id,o.package_id AS "packageId",o.coins,o.bonus_coins AS "bonusCoins",
@@ -159,7 +165,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     }
   });
 
-  router.put('/admin/settings', async (req, res) => {
+  router.put('/admin/settings', adminRateLimit, async (req, res) => {
     if (!(await isAdmin(auth, user(res).uid))) { forbidden(res); return; }
     const parsed = settingsSchema.safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_SETTINGS', message: 'إعدادات الدفع غير صالحة.' } }); return; }
@@ -180,7 +186,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     }
   });
 
-  router.get('/admin/orders', async (req, res) => {
+  router.get('/admin/orders', adminRateLimit, async (req, res) => {
     if (!(await isAdmin(auth, user(res).uid))) { forbidden(res); return; }
     try {
       const requestedStatus = typeof req.query.status === 'string' ? req.query.status : 'submitted';
@@ -200,7 +206,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     }
   });
 
-  router.post('/admin/orders/:id/approve', async (req, res) => {
+  router.post('/admin/orders/:id/approve', adminRateLimit, async (req, res) => {
     const actor = user(res);
     if (!(await isAdmin(auth, actor.uid))) { forbidden(res); return; }
     const parsed = decisionSchema.safeParse(req.body ?? {});
@@ -238,7 +244,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     } finally { client.release(); }
   });
 
-  router.post('/admin/orders/:id/reject', async (req, res) => {
+  router.post('/admin/orders/:id/reject', adminRateLimit, async (req, res) => {
     const actor = user(res);
     if (!(await isAdmin(auth, actor.uid))) { forbidden(res); return; }
     const parsed = decisionSchema.safeParse(req.body ?? {});
