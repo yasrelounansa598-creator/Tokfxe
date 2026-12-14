@@ -55,6 +55,9 @@ CREATE INDEX IF NOT EXISTS idx_manual_payment_orders_user_created
   ON manual_payment_orders(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_manual_payment_orders_status_created
   ON manual_payment_orders(status, created_at ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_manual_payment_orders_transfer_reference_unique
+  ON manual_payment_orders(LOWER(BTRIM(transfer_reference)))
+  WHERE transfer_reference IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS manual_payment_audit (
   id BIGSERIAL PRIMARY KEY,
