@@ -8,7 +8,7 @@ import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.j
 const submitSchema = z.object({
   senderName: z.string().trim().min(2).max(120),
   transferReference: z.string().trim().min(3).max(120),
-  transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => { const date = new Date(value + 'T00:00:00Z'); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }),
   proofUrl: z.string().url().max(2048).refine((value) => value.startsWith('https://')).optional().or(z.literal('')),
 });
 const settingsSchema = z.object({
