@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS manual_payment_orders (
   price_usd NUMERIC(10,2) NOT NULL CHECK (price_usd > 0),
   usd_to_dzd_rate NUMERIC(12,4) NOT NULL CHECK (usd_to_dzd_rate > 0),
   amount_dzd BIGINT NOT NULL CHECK (amount_dzd > 0),
+  payment_method_label VARCHAR(80) NOT NULL,
+  account_holder VARCHAR(120) NOT NULL,
+  account_identifier VARCHAR(80) NOT NULL,
+  payment_instructions TEXT NOT NULL DEFAULT '',
   status VARCHAR(24) NOT NULL DEFAULT 'pending_payment'
     CHECK (status IN ('pending_payment','submitted','approved','rejected','expired')),
   sender_name VARCHAR(120),
