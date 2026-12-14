@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ const submitSchema = z.object({
   senderName: z.string().trim().min(2).max(120),
   transferReference: z.string().trim().min(3).max(120),
   transferDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-  proofUrl: z.string().url().max(2048).optional().or(z.literal('')),
+  proofUrl: z.string().url().max(2048).refine((value) => value.startsWith('https://')).optional().or(z.literal('')),
 });
 const settingsSchema = z.object({
   usdToDzdRate: z.number().finite().positive().max(100000),
@@ -18,6 +18,10 @@ const settingsSchema = z.object({
   accountIdentifier: z.string().trim().max(80),
   instructions: z.string().trim().max(2000),
   enabled: z.boolean(),
+}).superRefine((value, ctx) => {
+  if (value.enabled && (!value.accountHolder.trim() || !value.accountIdentifier.trim())) {
+    ctx.addIssue({ code: 'custom', path: ['accountIdentifier'], message: 'Payment destination is required before enabling payments.' });
+  }
 });
 const decisionSchema = z.object({ note: z.string().trim().max(1000).optional().default('') });
 
@@ -111,20 +115,28 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     const parsed = submitSchema.safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_TRANSFER', message: 'أدخل بيانات التحويل بشكل صحيح.' } }); return; }
     const actor = user(res);
+    const client = await getPool().connect();
     try {
-      const result = await getPool().query(
+      await client.query('BEGIN');
+      const result = await client.query(
         `UPDATE manual_payment_orders o SET status='submitted',sender_name=$1,transfer_reference=$2,
          transfer_date=$3,proof_url=NULLIF($4,''),updated_at=NOW()
          FROM users u WHERE o.id=$5 AND o.user_id=u.id AND u.firebase_uid=$6 AND o.status='pending_payment'
          RETURNING o.id,o.status,o.amount_dzd AS "amountDZD"`,
         [parsed.data.senderName, parsed.data.transferReference, parsed.data.transferDate, parsed.data.proofUrl ?? '', req.params.id, actor.uid]
       );
-      if (!result.rowCount) { res.status(409).json({ error: { code: 'ORDER_NOT_SUBMITTABLE', message: 'الطلب غير موجود أو سبق إرساله/مراجعته.' } }); return; }
-      await getPool().query("INSERT INTO manual_payment_audit(order_id,actor_uid,action) VALUES($1,$2,'submitted')", [req.params.id, actor.uid]);
+      if (!result.rowCount) {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: { code: 'ORDER_NOT_SUBMITTABLE', message: 'الطلب غير موجود أو سبق إرساله/مراجعته.' } });
+        return;
+      }
+      await client.query("INSERT INTO manual_payment_audit(order_id,actor_uid,action) VALUES($1,$2,'submitted')", [req.params.id, actor.uid]);
+      await client.query('COMMIT');
       res.json({ order: result.rows[0] });
     } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
       res.status(500).json({ error: { code: 'TRANSFER_SUBMIT_FAILED', message: 'تعذر إرسال بيانات التحويل.' } });
-    }
+    } finally { client.release(); }
   });
 
   router.get('/orders/mine', async (_req, res) => {
@@ -167,7 +179,8 @@ export function createManualPaymentsRouter(auth: Auth): Router {
   router.get('/admin/orders', async (req, res) => {
     if (!(await isAdmin(auth, user(res).uid))) { forbidden(res); return; }
     try {
-      const status = typeof req.query.status === 'string' ? req.query.status : 'submitted';
+      const requestedStatus = typeof req.query.status === 'string' ? req.query.status : 'submitted';
+      const status = ['submitted','pending_payment','approved','rejected','expired','all'].includes(requestedStatus) ? requestedStatus : 'submitted';
       const result = await getPool().query(
         `SELECT o.id,u.firebase_uid AS "userUid",u.username,o.package_id AS "packageId",
          o.coins,o.bonus_coins AS "bonusCoins",o.price_usd AS "priceUSD",
