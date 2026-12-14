@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, Copy, RefreshCw, ShieldCheck, Upload, WalletCards } from 'lucide-react';
+import { Coins, RefreshCw, ShieldCheck, WalletCards } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 type PaymentConfig = {
