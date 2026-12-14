@@ -90,7 +90,7 @@ export const ManualPaymentAdminPanel: React.FC = () => {
 
   const review = async (order: Order, decision: 'approve' | 'reject') => {
     const prompt = decision === 'approve'
-      ? 'تأكدت بنفسك من وصول المبلغ إلى حساب CCP/BaridiMob؟'
+      ? 'تحققت من كشف حساب CCP/BaridiMob الرسمي ورأيت المبلغ والمرجع مطابقين؟'
       : 'هل تريد رفض طلب الدفع؟';
     if (!window.confirm(prompt)) return;
     setLoading(true); setError(''); setNotice('');
@@ -109,7 +109,7 @@ export const ManualPaymentAdminPanel: React.FC = () => {
     <section dir="rtl" className="space-y-4 text-right">
       <div className="rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.06] p-4">
         <div className="flex items-center gap-2 text-cyan-100"><ShieldCheck className="h-5 w-5" /><h4 className="font-black">إعدادات الدفع اليدوي</h4></div>
-        <p className="mt-2 text-xs leading-6 text-slate-400">سعر الباقات بالدولار، والتحويل المطلوب بالدينار. لا تفعّل الخدمة قبل التأكد من صلاحية بيانات حساب الاستلام.</p>
+        <p className="mt-2 text-xs leading-6 text-slate-400">هذا نظام تحويل بريدي مباشر إلى CCP عبر BaridiMob، وليس بوابة دفع بنكية. أدخل بيانات الاستلام البريدية وتعليمات التحويل. لا تفعّل الخدمة قبل التأكد من صلاحية الحساب للاستخدام في نشاطك.</p>
       </div>
       {error && <p role="alert" className="rounded-xl bg-rose-400/10 p-3 text-xs text-rose-200">{error}</p>}
       {notice && <p role="status" className="rounded-xl bg-emerald-400/10 p-3 text-xs text-emerald-200">{notice}</p>}
@@ -124,7 +124,7 @@ export const ManualPaymentAdminPanel: React.FC = () => {
         <label className="block text-xs text-slate-300">اسم صاحب الحساب
           <input value={settings.accountHolder} onChange={(e) => setSettings({ ...settings, accountHolder: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 p-3 text-sm text-white" />
         </label>
-        <label className="block text-xs text-slate-300">رقم CCP / بيانات الاستلام
+        <label className="block text-xs text-slate-300">بيانات حساب بريد الجزائر للاستلام (CCP / RIP والمفتاح إن لزم)
           <input value={settings.accountIdentifier} onChange={(e) => setSettings({ ...settings, accountIdentifier: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 p-3 text-sm text-white" />
         </label>
         <label className="block text-xs text-slate-300">تعليمات التحويل للمستخدم
