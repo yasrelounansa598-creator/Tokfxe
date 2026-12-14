@@ -10,6 +10,7 @@ type CoinPackage = { id: string; title: string; coins: number; bonusCoins: numbe
 type PaymentOrder = {
   id: string; status: string; coins: number; bonusCoins: number; priceUSD: string | number;
   amountDZD: string | number; usdToDzdRate: string | number; createdAt?: string;
+  paymentMethodLabel?: string; accountHolder?: string; accountIdentifier?: string; instructions?: string;
 };
 
 const apiBase = (): string => {
@@ -126,7 +127,7 @@ export const ManualPaymentPanel: React.FC = () => {
             <div className="rounded-xl bg-black/20 p-3"><span className="text-slate-400">المبلغ المطلوب</span><p className="mt-1 font-black text-cyan-100">{money(Number(activeOrder.amountDZD))} DZD</p></div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-6 text-slate-200">
-            <p>الوسيلة: {config?.paymentMethodLabel}</p><p>صاحب الحساب: {config?.accountHolder || 'غير محدد'}</p><p>رقم الحساب: <b dir="ltr">{config?.accountIdentifier || 'غير محدد'}</b></p><p className="mt-2 whitespace-pre-wrap text-slate-400">{config?.instructions}</p>
+            <p>الوسيلة: {activeOrder.paymentMethodLabel || config?.paymentMethodLabel}</p><p>صاحب الحساب: {activeOrder.accountHolder || config?.accountHolder || 'غير محدد'}</p><p>رقم الحساب: <b dir="ltr">{activeOrder.accountIdentifier || config?.accountIdentifier || 'غير محدد'}</b></p><p className="mt-2 whitespace-pre-wrap text-slate-400">{activeOrder.instructions || config?.instructions}</p>
           </div>
           {activeOrder.status === 'pending_payment' && (
             <div className="space-y-2">
