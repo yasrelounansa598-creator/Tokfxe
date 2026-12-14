@@ -90,8 +90,8 @@ export const ManualPaymentPanel: React.FC = () => {
   return (
     <section className="mt-5 space-y-4" dir="rtl">
       <div className="rounded-3xl border border-cyan-300/15 bg-gradient-to-br from-cyan-300/10 to-violet-500/10 p-5">
-        <div className="flex items-center gap-2 text-cyan-100"><WalletCards className="h-5 w-5" /><h3 className="font-black">شحن العملات • USD / DZD</h3></div>
-        <p className="mt-2 text-xs leading-6 text-slate-300">تعرض الباقات بالدولار، ويُحسب المبلغ الواجب تحويله بالدينار الجزائري وفق سعر الصرف المعتمد من الإدارة عند إنشاء الطلب.</p>
+        <div className="flex items-center gap-2 text-cyan-100"><WalletCards className="h-5 w-5" /><h3 className="font-black">شحن العملات • CCP / BaridiMob</h3></div>
+        <p className="mt-2 text-xs leading-6 text-slate-300">الدفع بتحويل بريدي مباشر إلى حساب CCP عبر BaridiMob. لا تحتاج إلى بطاقة بنكية أو بوابة دفع وسيطة. تُعرض الباقات بالدولار ويُحسب المبلغ المطلوب بالدينار وفق سعر الإدارة عند إنشاء الطلب.</p>
         {config?.enabled && <p className="mt-2 text-xs text-cyan-100">سعر الصرف الحالي: 1 USD = {money(Number(config.usdToDzdRate))} DZD</p>}
       </div>
 
@@ -127,7 +127,7 @@ export const ManualPaymentPanel: React.FC = () => {
             <div className="rounded-xl bg-black/20 p-3"><span className="text-slate-400">المبلغ المطلوب</span><p className="mt-1 font-black text-cyan-100">{money(Number(activeOrder.amountDZD))} DZD</p></div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-6 text-slate-200">
-            <p>الوسيلة: {activeOrder.paymentMethodLabel || config?.paymentMethodLabel}</p><p>صاحب الحساب: {activeOrder.accountHolder || config?.accountHolder || 'غير محدد'}</p><p>رقم الحساب: <b dir="ltr">{activeOrder.accountIdentifier || config?.accountIdentifier || 'غير محدد'}</b></p><p className="mt-2 whitespace-pre-wrap text-slate-400">{activeOrder.instructions || config?.instructions}</p>
+            <p>الوسيلة: {activeOrder.paymentMethodLabel || config?.paymentMethodLabel}</p><p>صاحب الحساب: {activeOrder.accountHolder || config?.accountHolder || 'غير محدد'}</p><p>بيانات حساب CCP / RIP: <b dir="ltr">{activeOrder.accountIdentifier || config?.accountIdentifier || 'غير محدد'}</b></p><p className="mt-2 whitespace-pre-wrap text-slate-400">{activeOrder.instructions || config?.instructions}</p>
           </div>
           {activeOrder.status === 'pending_payment' && (
             <div className="space-y-2">
