@@ -10,7 +10,8 @@
     "start": "node dist/server.js",
     "migrate": "node dist/db/migrate.js",
     "migrate:dev": "tsx src/db/migrate.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "migrate:private-user-data": "tsx src/scripts/migrate-private-user-data.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
