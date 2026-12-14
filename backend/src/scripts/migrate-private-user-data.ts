@@ -22,17 +22,19 @@ export async function migratePrivateUserData(): Promise<number> {
 
   for (const userDocument of users.docs) {
     const data = userDocument.data();
-    if (typeof data.email !== 'string' || data.email.trim().length === 0) {
+    if (!Object.prototype.hasOwnProperty.call(data, 'email')) {
       continue;
     }
 
     const now = new Date().toISOString();
-    const privateUserRef = firestore.collection('privateUsers').doc(userDocument.id);
-    batch.set(privateUserRef, {
-      email: data.email.trim(),
-      createdAt: typeof data.createdAt === 'string' ? data.createdAt : now,
-      updatedAt: now,
-    }, { merge: true });
+    if (typeof data.email === 'string' && data.email.trim().length > 0) {
+      const privateUserRef = firestore.collection('privateUsers').doc(userDocument.id);
+      batch.set(privateUserRef, {
+        email: data.email.trim(),
+        createdAt: typeof data.createdAt === 'string' ? data.createdAt : now,
+        updatedAt: now,
+      }, { merge: true });
+    }
     batch.update(userDocument.ref, { email: FieldValue.delete() });
 
     pendingUsers += 1;
@@ -45,6 +47,17 @@ export async function migratePrivateUserData(): Promise<number> {
   }
 
   await commitBatch();
+
+  const verificationSnapshot = await firestore.collection('users').get();
+  const remainingPublicEmails = verificationSnapshot.docs.filter((document) =>
+    Object.prototype.hasOwnProperty.call(document.data(), 'email')
+  );
+  if (remainingPublicEmails.length > 0) {
+    throw new Error(
+      `Verification failed: ${remainingPublicEmails.length} public user documents still contain an email field.`
+    );
+  }
+
   return migratedUsers;
 }
 
