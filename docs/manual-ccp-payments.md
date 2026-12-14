@@ -60,3 +60,8 @@ No payment destination or personal CCP identifier is stored in source control. N
 ## API abuse protection
 
 The manual-payment router applies an authenticated per-user fixed-window limit: 120 requests/minute across the router, 60/minute for read routes, 5/minute for order creation and transfer submission, and 30/minute for administrator routes. The in-process store is bounded and resets automatically after each window. Because limits are process-local, deployments with multiple API replicas must use a shared rate-limit store or equivalent trusted reverse-proxy limits.
+
+
+## Continuous integration coverage
+
+The Web Build workflow installs and compiles the backend, then runs the complete ordered migration set against a clean PostgreSQL 16 service. It runs the migration command a second time to verify that the migration runner safely skips already-applied files. This validates schema creation in CI only; it does not migrate a production database.
