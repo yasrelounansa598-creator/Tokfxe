@@ -13,9 +13,9 @@ name: "CodeQL Advanced"
 
 on:
   push:
-    branches: [ "main", "design/store-wallet-2027-main" ]
-  pull_request:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main", "design/store-wallet-2027-main" ]
   schedule:
     - cron: '38 11 * * 4'
 
