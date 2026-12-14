@@ -8,7 +8,7 @@ import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.j
 const submitSchema = z.object({
   senderName: z.string().trim().min(2).max(120),
   transferReference: z.string().trim().min(3).max(120),
-  transferDate: z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/),
+  transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   proofUrl: z.string().url().max(2048).refine((value) => value.startsWith('https://')).optional().or(z.literal('')),
 });
 const settingsSchema = z.object({
