@@ -133,8 +133,12 @@ export function createManualPaymentsRouter(auth: Auth): Router {
       await client.query("INSERT INTO manual_payment_audit(order_id,actor_uid,action) VALUES($1,$2,'submitted')", [req.params.id, actor.uid]);
       await client.query('COMMIT');
       res.json({ order: result.rows[0] });
-    } catch {
+    } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
+      if ((error as { code?: string }).code === '23505') {
+        res.status(409).json({ error: { code: 'TRANSFER_REFERENCE_USED', message: 'رقم التحويل مستخدم في طلب آخر. تحقق من الرقم وأعد المحاولة.' } });
+        return;
+      }
       res.status(500).json({ error: { code: 'TRANSFER_SUBMIT_FAILED', message: 'تعذر إرسال بيانات التحويل.' } });
     } finally { client.release(); }
   });
