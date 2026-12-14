@@ -379,23 +379,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return INITIAL_USER;
   });
 
+  const isBundledTestVideo = (video: Partial<VideoItem>): boolean => (
+    video.id === 'vid-3' ||
+    video.videoUrl?.includes('fextok_tech_gaming.mp4') === true ||
+    video.creator?.username === 'fextok_tech' ||
+    video.creator?.username === 'tokfxe_tech'
+  );
+
   const [videos, setVideos] = useState<VideoItem[]>(() => {
     const saved = localStorage.getItem('fextok_videos');
-    if (!saved) return INITIAL_VIDEOS;
+    if (!saved) return INITIAL_VIDEOS.filter((video) => !isBundledTestVideo(video));
 
     try {
       const parsed = JSON.parse(saved) as VideoItem[];
-      if (!Array.isArray(parsed)) return INITIAL_VIDEOS;
+      if (!Array.isArray(parsed)) {
+        return INITIAL_VIDEOS.filter((video) => !isBundledTestVideo(video));
+      }
 
-      // Remove the bundled rainbow color-bar demo from existing browser caches.
-      // Keep every user-created and unrelated video untouched.
-      return parsed.filter((video) => !(
-        video?.id === 'vid-3' &&
-        video?.creator?.username === 'fextok_tech' &&
-        video?.videoUrl === '/videos/fextok_tech_gaming.mp4'
-      ));
+      // Purge the bundled demo regardless of its cached ID or creator metadata.
+      // Preserve every unrelated user-created post.
+      return parsed.filter((video) => !isBundledTestVideo(video));
     } catch {
-      return INITIAL_VIDEOS;
+      return INITIAL_VIDEOS.filter((video) => !isBundledTestVideo(video));
     }
   });
 
@@ -813,7 +818,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const publishFeed = () => {
       const merged = new Map<string, VideoItem>();
-      publicPosts.forEach((post) => merged.set(post.postId, toVideo(post)));
+      publicPosts
+        .filter((post) => {
+          const username = String(post.author?.username || '').toLowerCase();
+          const mediaURL = String(post.mediaURL || '').toLowerCase();
+          return username !== 'fextok_tech'
+            && username !== 'tokfxe_tech'
+            && !username.startsWith('fextok_test_')
+            && !username.startsWith('fextok_call_')
+            && !mediaURL.includes('fextok_tech_gaming.mp4');
+        })
+        .forEach((post) => merged.set(post.postId, toVideo(post)));
 
       // Each repost points to the original post. Merge attribution onto an existing
       // feed item when possible; otherwise bring the original public post into view.
