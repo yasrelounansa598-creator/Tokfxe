@@ -47,7 +47,7 @@ All endpoints require a valid Firebase ID token.
 
 ## Deployment checklist
 
-1. Back up PostgreSQL before applying migration `005_manual_ccp_payments.sql`.
+1. Back up PostgreSQL before applying migration `006_manual_ccp_payments.sql`.
 2. Build and deploy the backend and frontend from the reviewed release commit.
 3. Apply migrations from the backend directory using the existing migration runner.
 4. Grant the Firebase admin custom claim from a secure trusted environment.
@@ -56,3 +56,7 @@ All endpoints require a valid Firebase ID token.
 7. Test a low-value transfer end-to-end before enabling public purchases.
 
 No payment destination or personal CCP identifier is stored in source control. No production migration, deployment, or real-money test is performed by this change.
+
+## API abuse protection
+
+The manual-payment router applies an authenticated per-user fixed-window limit: 120 requests/minute across the router, 60/minute for read routes, 5/minute for order creation and transfer submission, and 30/minute for administrator routes. The in-process store is bounded and resets automatically after each window. Because limits are process-local, deployments with multiple API replicas must use a shared rate-limit store or equivalent trusted reverse-proxy limits.
