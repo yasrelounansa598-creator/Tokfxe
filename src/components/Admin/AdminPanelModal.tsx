@@ -14,7 +14,7 @@ export const AdminPanelModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl bg-[#0E1424] border border-[#FE2C55]/40 rounded-3xl p-5 shadow-2xl text-right animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
+      <div className="relative w-full max-w-2xl h-[85dvh] max-h-[85vh] min-h-0 overflow-hidden bg-[#0E1424] border border-[#FE2C55]/40 rounded-3xl p-5 shadow-2xl text-right animate-in zoom-in-95 duration-200 flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4 shrink-0">
           <button
@@ -34,6 +34,7 @@ export const AdminPanelModal: React.FC = () => {
           <button type="button" onClick={() => setActiveSection('payments')} className={'flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-bold ' + (activeSection === 'payments' ? 'bg-cyan-200 text-slate-950' : 'bg-white/5 text-slate-300')}><CreditCard className="h-4 w-4" /> مدفوعات CCP</button>
         </div>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
         {activeSection === 'reports' ? (
           <>
         {/* Platform Overview Strip */}
@@ -78,7 +79,7 @@ export const AdminPanelModal: React.FC = () => {
         </div>
 
         {/* Reports List */}
-        <div className="flex-1 overflow-y-auto space-y-3 no-scrollbar pr-0.5">
+        <div className="space-y-3 no-scrollbar pr-0.5">
           {filteredReports.length === 0 ? (
             <div className="py-16 text-center text-slate-500 text-xs">
               لا توجد بلاغات في هذا القسم 👍
@@ -143,6 +144,7 @@ export const AdminPanelModal: React.FC = () => {
         </div>
           </>
         ) : <ManualPaymentAdminPanel />}
+        </div>
       </div>
     </div>
   );
