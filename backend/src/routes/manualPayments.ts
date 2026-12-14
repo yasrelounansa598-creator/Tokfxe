@@ -1,0 +1,247 @@
+import { Router, type Request, type Response } from 'express';
+import type { Auth } from 'firebase-admin/auth';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { getPool } from '../db/pool.js';
+import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+
+const submitSchema = z.object({
+  senderName: z.string().trim().min(2).max(120),
+  transferReference: z.string().trim().min(3).max(120),
+  transferDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  proofUrl: z.string().url().max(2048).optional().or(z.literal('')),
+});
+const settingsSchema = z.object({
+  usdToDzdRate: z.number().finite().positive().max(100000),
+  paymentMethodLabel: z.string().trim().min(3).max(80),
+  accountHolder: z.string().trim().max(120),
+  accountIdentifier: z.string().trim().max(80),
+  instructions: z.string().trim().max(2000),
+  enabled: z.boolean(),
+});
+const decisionSchema = z.object({ note: z.string().trim().max(1000).optional().default('') });
+
+function user(res: Response): AuthenticatedUser { return res.locals.authUser as AuthenticatedUser; }
+async function isAdmin(auth: Auth, uid: string): Promise<boolean> {
+  const record = await auth.getUser(uid);
+  return record.customClaims?.admin === true;
+}
+function forbidden(res: Response): void {
+  res.status(403).json({ error: { code: 'ADMIN_REQUIRED', message: 'هذه العملية مخصصة للإدارة.' } });
+}
+
+export function createManualPaymentsRouter(auth: Auth): Router {
+  const router = Router();
+  router.use(requireAuth(auth));
+
+  router.get('/config', async (_req, res) => {
+    try {
+      const result = await getPool().query(
+        'SELECT payment_method_label,account_holder,account_identifier,instructions,enabled,usd_to_dzd_rate FROM manual_payment_settings WHERE id=1'
+      );
+      const setting = result.rows[0];
+      if (!setting) { res.json({ enabled: false, currency: 'USD', settlementCurrency: 'DZD' }); return; }
+      res.json({
+        enabled: setting.enabled,
+        currency: 'USD',
+        settlementCurrency: 'DZD',
+        usdToDzdRate: Number(setting.usd_to_dzd_rate),
+        paymentMethodLabel: setting.payment_method_label,
+        accountHolder: setting.account_holder,
+        accountIdentifier: setting.account_identifier,
+        instructions: setting.instructions,
+      });
+    } catch {
+      res.status(500).json({ error: { code: 'PAYMENT_CONFIG_UNAVAILABLE', message: 'تعذر تحميل إعدادات الدفع.' } });
+    }
+  });
+
+  router.get('/packages', async (_req, res) => {
+    try {
+      const result = await getPool().query(
+        'SELECT package_id AS id,title,coins,bonus_coins AS "bonusCoins",price_usd AS "priceUSD" FROM manual_payment_packages WHERE active=TRUE ORDER BY sort_order'
+      );
+      res.json({ packages: result.rows.map((p) => ({ ...p, coins: Number(p.coins), bonusCoins: Number(p.bonusCoins), priceUSD: Number(p.priceUSD) })) });
+    } catch {
+      res.status(500).json({ error: { code: 'PACKAGES_UNAVAILABLE', message: 'تعذر تحميل باقات العملات.' } });
+    }
+  });
+
+  router.post('/orders', async (req, res) => {
+    const parsed = z.object({ packageId: z.string().trim().min(1).max(40) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_PACKAGE', message: 'اختر باقة صالحة.' } }); return; }
+    const actor = user(res);
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      const account = await client.query(
+        'SELECT id FROM users WHERE firebase_uid=$1 FOR UPDATE', [actor.uid]
+      );
+      if (!account.rowCount) {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: { code: 'USER_NOT_SYNCED', message: 'زامن حسابك مع الخادم أولاً.' } });
+        return;
+      }
+      const settings = await client.query('SELECT * FROM manual_payment_settings WHERE id=1 AND enabled=TRUE FOR SHARE');
+      const pack = await client.query('SELECT * FROM manual_payment_packages WHERE package_id=$1 AND active=TRUE', [parsed.data.packageId]);
+      if (!settings.rowCount || !pack.rowCount) {
+        await client.query('ROLLBACK');
+        res.status(503).json({ error: { code: 'PAYMENTS_DISABLED', message: 'الدفع اليدوي غير متاح حالياً.' } });
+        return;
+      }
+      const s = settings.rows[0], p = pack.rows[0];
+      const amountDzd = Math.round(Number(p.price_usd) * Number(s.usd_to_dzd_rate));
+      const id = randomUUID();
+      const order = await client.query(
+        `INSERT INTO manual_payment_orders(id,user_id,package_id,coins,bonus_coins,price_usd,usd_to_dzd_rate,amount_dzd)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+         RETURNING id,status,coins,bonus_coins AS "bonusCoins",price_usd AS "priceUSD",amount_dzd AS "amountDZD",usd_to_dzd_rate AS "usdToDzdRate",created_at`,
+        [id, account.rows[0].id, p.package_id, p.coins, p.bonus_coins, p.price_usd, s.usd_to_dzd_rate, amountDzd]
+      );
+      await client.query("INSERT INTO manual_payment_audit(order_id,actor_uid,action) VALUES($1,$2,'created')", [id, actor.uid]);
+      await client.query('COMMIT');
+      res.status(201).json({ order: order.rows[0] });
+    } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
+      res.status(500).json({ error: { code: 'ORDER_CREATE_FAILED', message: 'تعذر إنشاء طلب الدفع.' } });
+    } finally { client.release(); }
+  });
+
+  router.post('/orders/:id/submit', async (req, res) => {
+    const parsed = submitSchema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_TRANSFER', message: 'أدخل بيانات التحويل بشكل صحيح.' } }); return; }
+    const actor = user(res);
+    try {
+      const result = await getPool().query(
+        `UPDATE manual_payment_orders o SET status='submitted',sender_name=$1,transfer_reference=$2,
+         transfer_date=$3,proof_url=NULLIF($4,''),updated_at=NOW()
+         FROM users u WHERE o.id=$5 AND o.user_id=u.id AND u.firebase_uid=$6 AND o.status='pending_payment'
+         RETURNING o.id,o.status,o.amount_dzd AS "amountDZD"`,
+        [parsed.data.senderName, parsed.data.transferReference, parsed.data.transferDate, parsed.data.proofUrl ?? '', req.params.id, actor.uid]
+      );
+      if (!result.rowCount) { res.status(409).json({ error: { code: 'ORDER_NOT_SUBMITTABLE', message: 'الطلب غير موجود أو سبق إرساله/مراجعته.' } }); return; }
+      await getPool().query("INSERT INTO manual_payment_audit(order_id,actor_uid,action) VALUES($1,$2,'submitted')", [req.params.id, actor.uid]);
+      res.json({ order: result.rows[0] });
+    } catch {
+      res.status(500).json({ error: { code: 'TRANSFER_SUBMIT_FAILED', message: 'تعذر إرسال بيانات التحويل.' } });
+    }
+  });
+
+  router.get('/orders/mine', async (_req, res) => {
+    try {
+      const result = await getPool().query(
+        `SELECT o.id,o.package_id AS "packageId",o.coins,o.bonus_coins AS "bonusCoins",
+         o.price_usd AS "priceUSD",o.amount_dzd AS "amountDZD",o.status,o.sender_name AS "senderName",
+         o.transfer_reference AS "transferReference",o.transfer_date AS "transferDate",o.admin_note AS "adminNote",
+         o.created_at AS "createdAt",o.updated_at AS "updatedAt"
+         FROM manual_payment_orders o JOIN users u ON u.id=o.user_id
+         WHERE u.firebase_uid=$1 ORDER BY o.created_at DESC LIMIT 50`, [user(res).uid]
+      );
+      res.json({ orders: result.rows });
+    } catch {
+      res.status(500).json({ error: { code: 'ORDERS_UNAVAILABLE', message: 'تعذر تحميل طلبات الدفع.' } });
+    }
+  });
+
+  router.put('/admin/settings', async (req, res) => {
+    if (!(await isAdmin(auth, user(res).uid))) { forbidden(res); return; }
+    const parsed = settingsSchema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_SETTINGS', message: 'إعدادات الدفع غير صالحة.' } }); return; }
+    const s = parsed.data;
+    try {
+      await getPool().query(
+        `INSERT INTO manual_payment_settings(id,usd_to_dzd_rate,payment_method_label,account_holder,account_identifier,instructions,enabled,updated_by,updated_at)
+         VALUES(1,$1,$2,$3,$4,$5,$6,$7,NOW())
+         ON CONFLICT(id) DO UPDATE SET usd_to_dzd_rate=EXCLUDED.usd_to_dzd_rate,
+         payment_method_label=EXCLUDED.payment_method_label,account_holder=EXCLUDED.account_holder,
+         account_identifier=EXCLUDED.account_identifier,instructions=EXCLUDED.instructions,
+         enabled=EXCLUDED.enabled,updated_by=EXCLUDED.updated_by,updated_at=NOW()`,
+        [s.usdToDzdRate,s.paymentMethodLabel,s.accountHolder,s.accountIdentifier,s.instructions,s.enabled,user(res).uid]
+      );
+      res.json({ saved: true });
+    } catch {
+      res.status(500).json({ error: { code: 'SETTINGS_SAVE_FAILED', message: 'تعذر حفظ إعدادات الدفع.' } });
+    }
+  });
+
+  router.get('/admin/orders', async (req, res) => {
+    if (!(await isAdmin(auth, user(res).uid))) { forbidden(res); return; }
+    try {
+      const status = typeof req.query.status === 'string' ? req.query.status : 'submitted';
+      const result = await getPool().query(
+        `SELECT o.id,u.firebase_uid AS "userUid",u.username,o.package_id AS "packageId",
+         o.coins,o.bonus_coins AS "bonusCoins",o.price_usd AS "priceUSD",
+         o.amount_dzd AS "amountDZD",o.usd_to_dzd_rate AS "usdToDzdRate",o.status,
+         o.sender_name AS "senderName",o.transfer_reference AS "transferReference",
+         o.transfer_date AS "transferDate",o.proof_url AS "proofUrl",o.created_at AS "createdAt"
+         FROM manual_payment_orders o JOIN users u ON u.id=o.user_id
+         WHERE ($1='all' OR o.status=$1) ORDER BY o.created_at ASC LIMIT 200`, [status]
+      );
+      res.json({ orders: result.rows });
+    } catch {
+      res.status(500).json({ error: { code: 'ADMIN_ORDERS_UNAVAILABLE', message: 'تعذر تحميل طلبات المراجعة.' } });
+    }
+  });
+
+  router.post('/admin/orders/:id/approve', async (req, res) => {
+    const actor = user(res);
+    if (!(await isAdmin(auth, actor.uid))) { forbidden(res); return; }
+    const parsed = decisionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_REVIEW', message: 'ملاحظة المراجعة غير صالحة.' } }); return; }
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      const locked = await client.query(
+        `SELECT o.*,u.firebase_uid FROM manual_payment_orders o JOIN users u ON u.id=o.user_id
+         WHERE o.id=$1 FOR UPDATE OF o`, [req.params.id]
+      );
+      const order = locked.rows[0];
+      if (!order || order.status !== 'submitted') {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: { code: 'ORDER_NOT_APPROVABLE', message: 'الطلب ليس في حالة انتظار المراجعة.' } }); return;
+      }
+      await client.query('INSERT INTO wallet_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [order.user_id]);
+      const totalCoins = Number(order.coins) + Number(order.bonus_coins);
+      await client.query('UPDATE wallet_accounts SET coin_balance=coin_balance+$1,updated_at=NOW() WHERE user_id=$2', [totalCoins,order.user_id]);
+      await client.query(
+        `INSERT INTO wallet_transactions(user_id,transaction_type,currency,amount,description,reference_id,idempotency_key)
+         VALUES($1,'purchase','coins',$2,$3,$4,$5)`,
+        [order.user_id,totalCoins,'شحن عملات عبر CCP/BaridiMob',order.id,order.id]
+      );
+      await client.query(
+        `UPDATE manual_payment_orders SET status='approved',admin_note=$1,reviewed_by=$2,reviewed_at=NOW(),updated_at=NOW() WHERE id=$3`,
+        [parsed.data.note,actor.uid,order.id]
+      );
+      await client.query("INSERT INTO manual_payment_audit(order_id,actor_uid,action,note) VALUES($1,$2,'approved',$3)",[order.id,actor.uid,parsed.data.note]);
+      await client.query('COMMIT');
+      res.json({ approved: true, orderId: order.id, creditedCoins: totalCoins });
+    } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
+      res.status(500).json({ error: { code: 'APPROVAL_FAILED', message: 'تعذر اعتماد الطلب. لم يتم تأكيد إضافة العملات.' } });
+    } finally { client.release(); }
+  });
+
+  router.post('/admin/orders/:id/reject', async (req, res) => {
+    const actor = user(res);
+    if (!(await isAdmin(auth, actor.uid))) { forbidden(res); return; }
+    const parsed = decisionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) { res.status(400).json({ error: { code: 'INVALID_REVIEW', message: 'ملاحظة الرفض غير صالحة.' } }); return; }
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query(
+        `UPDATE manual_payment_orders SET status='rejected',admin_note=$1,reviewed_by=$2,reviewed_at=NOW(),updated_at=NOW()
+         WHERE id=$3 AND status='submitted' RETURNING id`, [parsed.data.note,actor.uid,req.params.id]
+      );
+      if (!updated.rowCount) { await client.query('ROLLBACK'); res.status(409).json({ error: { code: 'ORDER_NOT_REJECTABLE', message: 'الطلب ليس في حالة انتظار المراجعة.' } }); return; }
+      await client.query("INSERT INTO manual_payment_audit(order_id,actor_uid,action,note) VALUES($1,$2,'rejected',$3)",[req.params.id,actor.uid,parsed.data.note]);
+      await client.query('COMMIT');
+      res.json({ rejected: true, orderId: req.params.id });
+    } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
+      res.status(500).json({ error: { code: 'REJECTION_FAILED', message: 'تعذر رفض الطلب.' } });
+    } finally { client.release(); }
+  });
+
+  return router;
+}
