@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   X, Coins, ShoppingBag, History, ArrowDownLeft, ArrowUpRight,
   RefreshCw, Gem, Package, Sparkles, Crown, ShieldCheck, WalletCards,
-  Star, Zap, Gift, PackageCheck,
+  Star, Zap, Gift, PackageCheck, CreditCard,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { GIFTS_CATALOG } from '../../data/mockData';
+import { ManualPaymentPanel } from './ManualPaymentPanel';
 
-type WalletTab = 'store' | 'inventory' | 'history';
+type WalletTab = 'store' | 'inventory' | 'history' | 'topup';
 type GiftFilter = 'all' | 'starter' | 'premium' | 'legendary';
 
 const formatNumber = (value: number): string => value.toLocaleString('ar-DZ');
@@ -45,6 +46,7 @@ export const WalletModal: React.FC = () => {
     { id: 'store', label: 'المتجر', icon: <ShoppingBag className="h-4 w-4" /> },
     { id: 'inventory', label: 'مخزوني', icon: <Package className="h-4 w-4" /> },
     { id: 'history', label: 'العمليات', icon: <History className="h-4 w-4" /> },
+    { id: 'topup', label: 'شحن العملات', icon: <CreditCard className="h-4 w-4" /> },
   ];
 
   return (
@@ -228,6 +230,8 @@ export const WalletModal: React.FC = () => {
               )}
             </section>
           )}
+
+          {activeTab === 'topup' && <ManualPaymentPanel />}
 
           {activeTab === 'history' && (
             <section className="mt-5">
