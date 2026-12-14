@@ -110,7 +110,7 @@ export const ManualPaymentPanel: React.FC = () => {
                 className={'rounded-2xl border p-4 text-right transition ' + (selectedPackage === pack.id ? 'border-cyan-200/60 bg-cyan-200/10' : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]')}>
                 <p className="font-black text-white">{pack.title}</p>
                 <p className="mt-1 text-sm text-cyan-100">{money(pack.coins + pack.bonusCoins)} عملة</p>
-                <p className="mt-2 text-xs text-slate-300">{money(pack.priceUSD)} USD</p>
+                <p className="mt-2 text-xs text-slate-300">{money(pack.priceUSD)} USD</p><p className="mt-1 text-[11px] text-cyan-100/80">حوالي {money(pack.priceUSD * Number(config?.usdToDzdRate || 0))} DZD</p>
               </button>
             ))}
           </div>
