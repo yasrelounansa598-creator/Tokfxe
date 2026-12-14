@@ -1,0 +1,63 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { initializeFirebaseAdmin } from '../config/firebase.js';
+
+const projectId = process.env.FIREBASE_PROJECT_ID || 'tok-fxe';
+initializeFirebaseAdmin(projectId);
+
+export async function migratePrivateUserData(): Promise<number> {
+  const firestore = getFirestore();
+  const users = await firestore.collection('users').get();
+  let batch = firestore.batch();
+  let pendingUsers = 0;
+  let migratedUsers = 0;
+
+  const commitBatch = async (): Promise<void> => {
+    if (pendingUsers === 0) return;
+    await batch.commit();
+    batch = firestore.batch();
+    pendingUsers = 0;
+  };
+
+  for (const userDocument of users.docs) {
+    const data = userDocument.data();
+    if (typeof data.email !== 'string' || data.email.trim().length === 0) {
+      continue;
+    }
+
+    const now = new Date().toISOString();
+    const privateUserRef = firestore.collection('privateUsers').doc(userDocument.id);
+    batch.set(privateUserRef, {
+      email: data.email.trim(),
+      createdAt: typeof data.createdAt === 'string' ? data.createdAt : now,
+      updatedAt: now,
+    }, { merge: true });
+    batch.update(userDocument.ref, { email: FieldValue.delete() });
+
+    pendingUsers += 1;
+    migratedUsers += 1;
+
+    // Two writes per account; stay safely below Firestore's 500-write batch limit.
+    if (pendingUsers >= 200) {
+      await commitBatch();
+    }
+  }
+
+  await commitBatch();
+  return migratedUsers;
+}
+
+const isCliRun = process.argv[1]
+  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isCliRun) {
+  migratePrivateUserData()
+    .then((count) => {
+      console.info(`Private user-data migration completed. Accounts migrated: ${count}.`);
+    })
+    .catch((error: unknown) => {
+      console.error('Private user-data migration failed.', error);
+      process.exitCode = 1;
+    });
+}
