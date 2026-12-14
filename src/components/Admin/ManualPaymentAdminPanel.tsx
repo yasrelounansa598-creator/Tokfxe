@@ -30,7 +30,7 @@ type Order = {
 
 const apiBase = (): string => {
   const value = import.meta.env.VITE_TOKFXE_API_URL?.trim();
-  return value ? value.replace(/\\/+$/, '') : '';
+  return value ? value.replace(/\/+$/, '') : '';
 };
 const money = (value: number): string => value.toLocaleString('ar-DZ', { maximumFractionDigits: 2 });
 
