@@ -585,6 +585,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthReady(true);
       setIsAuthenticated(false);
       setCurrentUser(null);
+      setUserProfile((prev) => ({ ...prev, isAdmin: false }));
       return;
     }
 
@@ -592,6 +593,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user) {
         setCurrentUser(user);
         setIsAuthenticated(true);
+
+        // Derive the admin UI affordance only from the signed Firebase custom claim.
+        // The backend independently enforces admin authorization on every admin endpoint.
+        try {
+          const tokenResult = await user.getIdTokenResult();
+          setUserProfile((prev) => ({
+            ...prev,
+            id: user.uid,
+            isAdmin: tokenResult.claims.admin === true,
+          }));
+        } catch (error) {
+          setUserProfile((prev) => ({ ...prev, id: user.uid, isAdmin: false }));
+          console.warn('[Tok Fxe] Failed to read Firebase role claims:', error);
+        }
+
         // Verify Firebase identity with Tokfxe backend (non-blocking).
         void user.getIdToken()
           .then(async (idToken) => {
@@ -675,6 +691,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setCurrentUser(null);
         setIsAuthenticated(false);
+        setUserProfile((prev) => ({ ...prev, isAdmin: false }));
       }
       setIsAuthReady(true);
     });
