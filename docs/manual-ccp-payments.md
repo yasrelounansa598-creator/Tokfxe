@@ -65,3 +65,10 @@ The manual-payment router applies an authenticated per-user fixed-window limit: 
 ## Continuous integration coverage
 
 The Web Build workflow installs and compiles the backend, then runs the complete ordered migration set against a clean PostgreSQL 16 service. It runs the migration command a second time to verify that the migration runner safely skips already-applied files. This validates schema creation in CI only; it does not migrate a production database.
+
+
+## Frontend-to-backend connection
+
+The wallet UI uses `VITE_TOKFXE_API_URL` as an optional API origin. When it is unset, the browser calls the same origin at `/api/manual-payments`. This is the intended self-hosted setup: the repository's `nginx.conf` proxies `/api/` to `tokfxe-api:8091` on the private Docker network.
+
+A Vercel preview is only a frontend deployment. It cannot reach an API bound to `127.0.0.1:8091` on a private server. To test the preview against a remote backend, configure `VITE_TOKFXE_API_URL` at Vercel build time to the public HTTPS API origin, allow that exact preview origin in backend CORS, and expose the API securely. Do not expose PostgreSQL or Firebase service-account files. If the frontend is served through the local Tokfxe Nginx proxy, leave `VITE_TOKFXE_API_URL` empty.
