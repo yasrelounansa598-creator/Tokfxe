@@ -97,10 +97,10 @@ export function createManualPaymentsRouter(auth: Auth): Router {
       const amountDzd = Math.round(Number(p.price_usd) * Number(s.usd_to_dzd_rate));
       const id = randomUUID();
       const order = await client.query(
-        `INSERT INTO manual_payment_orders(id,user_id,package_id,coins,bonus_coins,price_usd,usd_to_dzd_rate,amount_dzd)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-         RETURNING id,status,coins,bonus_coins AS "bonusCoins",price_usd AS "priceUSD",amount_dzd AS "amountDZD",usd_to_dzd_rate AS "usdToDzdRate",created_at`,
-        [id, account.rows[0].id, p.package_id, p.coins, p.bonus_coins, p.price_usd, s.usd_to_dzd_rate, amountDzd]
+        `INSERT INTO manual_payment_orders(id,user_id,package_id,coins,bonus_coins,price_usd,usd_to_dzd_rate,amount_dzd,payment_method_label,account_holder,account_identifier,payment_instructions)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING id,status,coins,bonus_coins AS "bonusCoins",price_usd AS "priceUSD",amount_dzd AS "amountDZD",usd_to_dzd_rate AS "usdToDzdRate",payment_method_label AS "paymentMethodLabel",account_holder AS "accountHolder",account_identifier AS "accountIdentifier",payment_instructions AS instructions,created_at`,
+        [id, account.rows[0].id, p.package_id, p.coins, p.bonus_coins, p.price_usd, s.usd_to_dzd_rate, amountDzd, s.payment_method_label, s.account_holder, s.account_identifier, s.instructions]
       );
       await client.query("INSERT INTO manual_payment_audit(order_id,actor_uid,action) VALUES($1,$2,'created')", [id, actor.uid]);
       await client.query('COMMIT');
@@ -143,7 +143,7 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     try {
       const result = await getPool().query(
         `SELECT o.id,o.package_id AS "packageId",o.coins,o.bonus_coins AS "bonusCoins",
-         o.price_usd AS "priceUSD",o.amount_dzd AS "amountDZD",o.status,o.sender_name AS "senderName",
+         o.price_usd AS "priceUSD",o.amount_dzd AS "amountDZD",o.payment_method_label AS "paymentMethodLabel",o.account_holder AS "accountHolder",o.account_identifier AS "accountIdentifier",o.payment_instructions AS instructions,o.status,o.sender_name AS "senderName",
          o.transfer_reference AS "transferReference",o.transfer_date AS "transferDate",o.admin_note AS "adminNote",
          o.created_at AS "createdAt",o.updated_at AS "updatedAt"
          FROM manual_payment_orders o JOIN users u ON u.id=o.user_id
