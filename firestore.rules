@@ -249,61 +249,21 @@ service cloud.firestore {
     // 4. Follows
     // -------------------------------------------------
     match /follows/{followId} {
-      // Deterministic relationship IDs let either participant check a missing edge.
-      allow get: if isSignedIn() && followId.matches('^' + request.auth.uid + '_.*');
-      allow get: if isSignedIn() && followId.matches('.*_' + request.auth.uid + '$');
+      // Relationships are readable by participants; all mutations go through
+      // the authenticated backend so counters and relationship state stay atomic.
       allow get: if isSignedIn() && (
-        resource.data.followerId == request.auth.uid
+        followId.matches('^' + request.auth.uid + '_.*')
+        || followId.matches('.*_' + request.auth.uid + '$')
+        || resource.data.followerId == request.auth.uid
         || resource.data.followingId == request.auth.uid
       );
       allow list: if isSignedIn() && (
         resource.data.followerId == request.auth.uid
         || resource.data.followingId == request.auth.uid
       );
-
-      allow create: if isSignedIn()
-        && request.resource.data.followerId == request.auth.uid
-        && request.resource.data.followerId != request.resource.data.followingId
-        && followId == (request.resource.data.followerId + '_' + request.resource.data.followingId)
-        && request.resource.data.createdAt is string
-        && (
-          (
-            exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-            && (
-              (
-                get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == true
-                && request.resource.data.status == 'pending'
-              )
-              || (
-                get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == false
-                && request.resource.data.status == 'active'
-              )
-            )
-          )
-          || (
-            !exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-            && request.resource.data.followingId.matches('^creator-[0-9]+$')
-            && request.resource.data.status == 'active'
-          )
-        );
-
-      allow update: if isSignedIn()
-        && resource.data.followingId == request.auth.uid
-        && request.resource.data.followerId == resource.data.followerId
-        && request.resource.data.followingId == resource.data.followingId
-        && request.resource.data.createdAt == resource.data.createdAt
-        && resource.data.status == 'pending'
-        && request.resource.data.status == 'active'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
-
-      allow delete: if isSignedIn() && (
-        ('followerId' in resource.data && resource.data.followerId == request.auth.uid)
-        || followId.matches('^' + request.auth.uid + '_.*$')
-        || ('followingId' in resource.data && resource.data.followingId == request.auth.uid)
-      );
+      allow create, update, delete: if false;
     }
 
-    // -------------------------------------------------
     // 5. Video and Voice Calls
     // -------------------------------------------------
     function isCallParticipant(callData) {

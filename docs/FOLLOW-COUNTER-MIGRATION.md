@@ -1,0 +1,27 @@
+# Follow relationship rollout
+
+The follow workflow now uses the authenticated Tokfxe backend for every relationship mutation.
+
+## What changes
+
+- Clients can still read their own follow relationships and pending requests.
+- Clients can no longer create, update, or delete documents in `follows` directly.
+- `POST /api/follows` verifies the Firebase ID token and derives the actor UID from that token.
+- Follow/unfollow, request acceptance/rejection, and follower removal are processed in a Firestore Admin SDK transaction.
+- Active relationship changes update both user counters in the same transaction. Pending requests do not change counters.
+
+## Required deployment order
+
+1. Deploy the backend containing `POST /api/follows` and verify it is healthy.
+2. Deploy the frontend that calls `/api/follows`.
+3. Deploy the updated Firestore rules that deny direct client mutations of `follows`.
+4. Verify with two test accounts: public follow/unfollow, private request/accept/reject, and remove follower. Confirm each active edge changes both counters exactly once and pending edges do not change counters.
+
+Do not deploy the deny-write rules before the backend and updated frontend are available. Existing clients that still mutate follow documents directly will stop working once those rules are deployed.
+
+## Safety
+
+- No existing follow documents or user counters are migrated or deleted by this change.
+- The endpoint rejects self-following and derives the actor from the verified token; it does not trust a caller-supplied actor UID.
+- Firestore Admin SDK bypasses client rules, so access control is enforced in the authenticated route.
+- This change does not repair any historical counter drift. Reconciliation should be a separate audited operation after measuring existing relationship data.
