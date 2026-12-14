@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { X, ShieldAlert, CheckCircle, Trash2, Ban, Eye, FileText, AlertTriangle, Users } from 'lucide-react';
+import { X, ShieldAlert, CheckCircle, Trash2, Ban, CreditCard, Flag } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ContentReport } from '../../types';
+import { ManualPaymentAdminPanel } from './ManualPaymentAdminPanel';
 
 export const AdminPanelModal: React.FC = () => {
   const { isAdminPanelOpen, setIsAdminPanelOpen, reports, resolveReport, videos } = useApp();
   const [filter, setFilter] = useState<'pending' | 'resolved'>('pending');
+  const [activeSection, setActiveSection] = useState<'reports' | 'payments'>('reports');
 
   if (!isAdminPanelOpen) return null;
 
@@ -13,7 +14,7 @@ export const AdminPanelModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-sm bg-[#0E1424] border border-[#FE2C55]/40 rounded-3xl p-5 shadow-2xl text-right animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
+      <div className="relative w-full max-w-2xl bg-[#0E1424] border border-[#FE2C55]/40 rounded-3xl p-5 shadow-2xl text-right animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4 shrink-0">
           <button
@@ -28,6 +29,13 @@ export const AdminPanelModal: React.FC = () => {
           </div>
         </div>
 
+        <div className="mb-4 grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => setActiveSection('reports')} className={'flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-bold ' + (activeSection === 'reports' ? 'bg-white text-slate-950' : 'bg-white/5 text-slate-300')}><Flag className="h-4 w-4" /> البلاغات</button>
+          <button type="button" onClick={() => setActiveSection('payments')} className={'flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-bold ' + (activeSection === 'payments' ? 'bg-cyan-200 text-slate-950' : 'bg-white/5 text-slate-300')}><CreditCard className="h-4 w-4" /> مدفوعات CCP</button>
+        </div>
+
+        {activeSection === 'reports' ? (
+          <>
         {/* Platform Overview Strip */}
         <div className="grid grid-cols-3 gap-2 mb-4 shrink-0 text-center">
           <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
@@ -133,6 +141,8 @@ export const AdminPanelModal: React.FC = () => {
             ))
           )}
         </div>
+          </>
+        ) : <ManualPaymentAdminPanel />}
       </div>
     </div>
   );
