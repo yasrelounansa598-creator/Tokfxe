@@ -105,7 +105,10 @@ export async function followUser(
   try {
     // 1. Fetch target user to check privacy setting
     const targetUser = await getUserProfile(targetUserId);
-    const isTargetPrivate = targetUser?.isPrivate ?? false;
+    if (!targetUser) {
+      return { status: 'none', message: 'هذا الحساب غير موجود أو لم يعد متاحاً.' };
+    }
+    const isTargetPrivate = targetUser.isPrivate;
     const initialStatus = isTargetPrivate ? 'pending' : 'active';
     const now = new Date().toISOString();
 
