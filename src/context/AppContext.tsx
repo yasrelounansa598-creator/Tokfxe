@@ -407,30 +407,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Reports are server records; never treat browser-local reports as moderation evidence.
   const [reports, setReports] = useState<ContentReport[]>([]);
 
-  useEffect(() => {
-    if (!currentUser?.uid || !userProfile.isAdmin || !db) {
-      setReports([]);
-      return;
-    }
 
-    return subscribeToModerationReports(
-      (storedReports: StoredContentReport[]) => {
-        setReports(storedReports.map((report) => ({
-          id: report.id,
-          targetType: report.targetType,
-          targetId: report.targetId,
-          reporterName: report.reporterName,
-          reason: report.reason,
-          details: report.details,
-          timestamp: report.createdAt
-            ? new Date(report.createdAt).toLocaleString('ar-DZ')
-            : '',
-          status: report.status,
-        })));
-      },
-      (error) => console.warn('[Tok Fxe] Moderation reports subscription failed:', error),
-    );
-  }, [currentUser?.uid, userProfile.isAdmin]);
 
   // Live Stream State
   // No local mock rooms: live sessions must come from the authenticated LiveKit service.
@@ -455,6 +432,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // User identity and profile fields are loaded from Firebase after authentication.
   // Do not hydrate a stale profile from this browser after another account was removed.
   const [userProfile, setUserProfile] = useState<UserProfile>(INITIAL_USER);
+
+  useEffect(() => {
+    if (!currentUser?.uid || !userProfile.isAdmin || !db) {
+      setReports([]);
+      return;
+    }
+
+    return subscribeToModerationReports(
+      (storedReports: StoredContentReport[]) => {
+        setReports(storedReports.map((report) => ({
+          id: report.id,
+          targetType: report.targetType,
+          targetId: report.targetId,
+          reporterName: report.reporterName,
+          reason: report.reason,
+          details: report.details,
+          timestamp: report.createdAt
+            ? new Date(report.createdAt).toLocaleString('ar-DZ')
+            : '',
+          status: report.status,
+        })));
+      },
+      (error) => console.warn('[Tok Fxe] Moderation reports subscription failed:', error),
+    );
+  }, [currentUser?.uid, userProfile.isAdmin]);
 
   // These MP4s are bundled demonstration media, not creator uploads.
   // Exclude them from cached, seeded, Firestore and reposted feed entries.
