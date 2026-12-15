@@ -680,7 +680,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 followersCount: profile.followersCount ?? prev.followersCount,
                 followingCount: profile.followingCount ?? prev.followingCount,
                 postsCount: profile.postsCount ?? prev.postsCount,
-                isPrivate: profile.isPrivate ?? false,
+                securitySettings: {
+                  ...prev.securitySettings,
+                  isPrivateAccount: profile.isPrivate ?? prev.securitySettings.isPrivateAccount,
+                },
+                notificationSettings: profile.notificationSettings ?? prev.notificationSettings,
                 isVerified: profile.isVerified ?? false,
               }));
             }
@@ -2490,6 +2494,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           photoURL: updated.avatar,
           coverImage: updated.coverImage,
           website: updated.website,
+          isPrivate: updated.securitySettings.isPrivateAccount,
+          notificationSettings: updated.notificationSettings,
         }).catch((err) => console.warn('[Tok Fxe] Firestore updateProfile warning:', err));
       }
       return updated;
