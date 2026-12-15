@@ -281,23 +281,14 @@ service cloud.firestore {
         && request.resource.data.followerId != request.resource.data.followingId
         && followId == (request.resource.data.followerId + '_' + request.resource.data.followingId)
         && request.resource.data.createdAt is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
         && (
           (
-            exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-            && (
-              (
-                get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == true
-                && request.resource.data.status == 'pending'
-              )
-              || (
-                get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == false
-                && request.resource.data.status == 'active'
-              )
-            )
+            get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == true
+            && request.resource.data.status == 'pending'
           )
           || (
-            !exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-            && request.resource.data.followingId.matches('^creator-[0-9]+$')
+            get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == false
             && request.resource.data.status == 'active'
           )
         );
