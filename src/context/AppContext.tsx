@@ -319,7 +319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Live Stream State
   // No local mock rooms: live sessions must come from the authenticated LiveKit service.
-  const [liveRooms, setLiveRooms] = useState<LiveStreamRoom[]>([]);
+  const [liveRooms] = useState<LiveStreamRoom[]>([]);
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveStreamRoom | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [isSetupLiveModalOpen, setIsSetupLiveModalOpen] = useState(false);
@@ -329,7 +329,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeLiveComments, setActiveLiveComments] = useState<LiveComment[]>([]);
   const [activeGiftBanner, setActiveGiftBanner] = useState<{ gift: LiveGift; senderName: string } | null>(null);
   const [userCameraStream, setUserCameraStream] = useState<MediaStream | null>(null);
-  const [broadcastStartTime, setBroadcastStartTime] = useState<number | null>(null);
   const [lastStreamSummary, setLastStreamSummary] = useState<{
     title: string;
     duration: string;
