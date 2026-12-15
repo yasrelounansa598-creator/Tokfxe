@@ -25,6 +25,12 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
+interface BarcodeDetectorLike {
+  detect(source: HTMLVideoElement): Promise<Array<{ rawValue?: string }>>;
+}
+
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+
 export const ExploreView: React.FC = () => {
   const {
     videos,
@@ -41,12 +47,104 @@ export const ExploreView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [isVoiceSearchActive, setIsVoiceSearchActive] = useState(false);
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+  const [qrScanError, setQrScanError] = useState<string | null>(null);
+  const qrVideoRef = useRef<HTMLVideoElement>(null);
   const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => () => {
     speechRecognitionRef.current?.stop();
     speechRecognitionRef.current = null;
   }, []);
+
+  useEffect(() => {
+    if (!isQrScannerOpen) return;
+
+    let cancelled = false;
+    let scanTimer: number | null = null;
+    let cameraStream: MediaStream | null = null;
+
+    const stopCamera = () => {
+      cameraStream?.getTracks().forEach((track) => track.stop());
+      cameraStream = null;
+      if (qrVideoRef.current) {
+        qrVideoRef.current.pause();
+        qrVideoRef.current.srcObject = null;
+      }
+    };
+
+    const startScanner = async () => {
+      const detectorWindow = window as Window & {
+        BarcodeDetector?: BarcodeDetectorConstructor;
+      };
+      const Detector = detectorWindow.BarcodeDetector;
+
+      if (!Detector) {
+        setQrScanError('قارئ QR غير مدعوم في هذا المتصفح. يمكنك فتح الكاميرا في متصفح يدعم Barcode Detection.');
+        return;
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setQrScanError('مسح QR يتطلب HTTPS وإذن استخدام الكاميرا.');
+        return;
+      }
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        if (cancelled) {
+          stopCamera();
+          return;
+        }
+
+        const video = qrVideoRef.current;
+        if (!video) {
+          setQrScanError('تعذر تجهيز معاينة الكاميرا. أغلق الماسح وأعد فتحه.');
+          stopCamera();
+          return;
+        }
+
+        video.srcObject = cameraStream;
+        await video.play();
+        const detector = new Detector({ formats: ['qr_code'] });
+
+        const scan = async () => {
+          if (cancelled || !qrVideoRef.current) return;
+          try {
+            const codes = await detector.detect(qrVideoRef.current);
+            const value = codes.find((code) => code.rawValue?.trim())?.rawValue?.trim();
+            if (value) {
+              setSearchQuery(value);
+              setActiveCategory('all');
+              setIsQrScannerOpen(false);
+              showToast('تمت قراءة رمز QR وإضافة محتواه إلى البحث.');
+              return;
+            }
+          } catch {
+            setQrScanError('تعذر قراءة الرمز. ثبّت الكاميرا على الرمز وحاول مرة أخرى.');
+          }
+          if (!cancelled) scanTimer = window.setTimeout(() => void scan(), 350);
+        };
+
+        void scan();
+      } catch (error) {
+        const name = error instanceof Error ? error.name : '';
+        setQrScanError(name === 'NotAllowedError'
+          ? 'لم تسمح للمتصفح باستخدام الكاميرا. غيّر إذن الكاميرا ثم أعد المحاولة.'
+          : 'تعذر تشغيل الكاميرا. تحقق من أنها غير مستخدمة في تطبيق آخر.');
+        stopCamera();
+      }
+    };
+
+    void startScanner();
+
+    return () => {
+      cancelled = true;
+      if (scanTimer !== null) window.clearTimeout(scanTimer);
+      stopCamera();
+    };
+  }, [isQrScannerOpen]);
 
   const toggleVoiceSearch = () => {
     if (speechRecognitionRef.current) {
@@ -179,7 +277,10 @@ export const ExploreView: React.FC = () => {
 
           {/* QR Scan */}
           <button
-            onClick={() => showToast('فتح ماسح رمز الاستجابة السريعة (QR) 📷')}
+            onClick={() => {
+              setQrScanError(null);
+              setIsQrScannerOpen(true);
+            }}
             className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-300 hover:text-[#FE2C55] transition-colors shrink-0 cursor-pointer"
             title="مسح QR"
           >
@@ -450,6 +551,47 @@ export const ExploreView: React.FC = () => {
           </div>
         </div>
       </div>
+      {isQrScannerOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4">
+          <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-violet-300/20 bg-[#101326] p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">مسح رمز QR</h3>
+              <button
+                type="button"
+                onClick={() => setIsQrScannerOpen(false)}
+                className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-slate-200"
+              >
+                إغلاق
+              </button>
+            </div>
+            {qrScanError ? (
+              <p className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-center text-xs leading-6 text-amber-100">
+                {qrScanError}
+              </p>
+            ) : (
+              <>
+                <video
+                  ref={qrVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="aspect-square w-full rounded-2xl bg-black object-cover"
+                />
+                <p className="mt-3 text-center text-xs text-slate-400">
+                  وجّه كاميرا الجهاز نحو رمز QR. سيضاف النص المقروء إلى البحث دون فتح أي رابط.
+                </p>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsQrScannerOpen(false)}
+              className="mt-4 w-full rounded-xl bg-gradient-to-r from-violet-500 to-blue-500 py-2.5 text-xs font-bold text-white"
+            >
+              تم
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
