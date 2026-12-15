@@ -278,6 +278,42 @@ export async function removeFollower(
 }
 
 /**
+ * Streams pending follow requests for the signed-in account.
+ * The query is scoped by followingId so Firestore rules can validate ownership.
+ */
+export function subscribeToPendingFollowRequests(
+  currentUserId: string,
+  callback: (requests: FollowRelationship[]) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  if (!db || !currentUserId) {
+    callback([]);
+    return () => undefined;
+  }
+
+  const pendingQuery = query(
+    collection(db, 'follows'),
+    where('followingId', '==', currentUserId),
+    where('status', '==', 'pending'),
+  );
+
+  return onSnapshot(
+    pendingQuery,
+    (snapshot) => callback(
+      snapshot.docs.map((document) => ({
+        ...document.data(),
+        id: document.id,
+      }) as FollowRelationship)
+    ),
+    (error) => {
+      console.warn('[Tok Fxe] Pending follow request subscription failed:', error);
+      onError?.(error);
+      callback([]);
+    },
+  );
+}
+
+/**
  * Fetches all pending follow requests for the current user.
  */
 export async function getPendingFollowRequests(
