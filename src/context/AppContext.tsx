@@ -379,9 +379,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return INITIAL_USER;
   });
 
+  // These MP4s are bundled demonstration media, not creator uploads.
+  // Exclude them from cached, seeded, Firestore and reposted feed entries.
+  const BUNDLED_DEMO_VIDEO_FILES = [
+    'fextok_cyber_city.mp4',
+    'fextok_coffee_art.mp4',
+    'fextok_neon_dance.mp4',
+    'fextok_tech_gaming.mp4',
+  ] as const;
+
+  const isBundledDemoVideoUrl = (value: unknown): boolean => {
+    const url = String(value || '').toLowerCase().split(/[?#]/, 1)[0];
+    return BUNDLED_DEMO_VIDEO_FILES.some((file) => url.includes(file));
+  };
+
   const isBundledTestVideo = (video: Partial<VideoItem>): boolean => (
     video.id === 'vid-3' ||
-    video.videoUrl?.includes('fextok_tech_gaming.mp4') === true ||
+    isBundledDemoVideoUrl(video.videoUrl) ||
     video.creator?.username === 'fextok_tech' ||
     video.creator?.username === 'tokfxe_tech'
   );
@@ -826,7 +840,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             && username !== 'tokfxe_tech'
             && !username.startsWith('fextok_test_')
             && !username.startsWith('fextok_call_')
-            && !mediaURL.includes('fextok_tech_gaming.mp4');
+            && !isBundledDemoVideoUrl(mediaURL);
         })
         .forEach((post) => merged.set(post.postId, toVideo(post)));
 
@@ -861,12 +875,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
 
-      const converted = Array.from(merged.values()).sort(
-        (a, b) => Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || ''),
-      );
+      const converted = Array.from(merged.values())
+        .filter((video) => !isBundledTestVideo(video))
+        .sort(
+          (a, b) => Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || ''),
+        );
       setVideos((previousVideos) => {
         const localVideos = previousVideos.filter(
-          (video) => !video.id.startsWith('post_') || video.privacy !== 'public',
+          (video) => !isBundledTestVideo(video)
+            && (!video.id.startsWith('post_') || video.privacy !== 'public'),
         );
         return [...converted, ...localVideos];
       });
