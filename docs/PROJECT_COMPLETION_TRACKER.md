@@ -13,10 +13,12 @@ This file records verified implementation status. A successful TypeScript/Vite b
 - Bundled demonstration MP4s are filtered from the local cache, Firestore feed conversion, and repost feed conversion.
 - Explore search matches creator names, usernames, captions and hashtags; category filtering uses stable category keys.
 - Explore has browser speech search (Arabic) and camera QR scanning where the browser supports those APIs. QR contents are placed into search and are not opened automatically.
+- Explore recommends each actual creator once, avoids zero-view placeholders, and displays useful empty states when there are no accounts or posts.
 - New accounts no longer receive seeded videos, comments, conversations, notifications, calls, reports, sample live rooms, replays, device sessions or fictional social counters.
 - A missing signed-in user profile is represented by neutral guest defaults; authenticated profile data is loaded from Firebase rather than stale browser identity.
 - The Create screen records actual camera and microphone media using MediaRecorder and passes the resulting file through the existing upload flow.
-- The feed has designed empty states for the absence of posts and live rooms.
+- The feed and inbox have designed empty states for the absence of posts, live rooms, conversations, call history or activity.
+- User notification preferences are stored in Firestore, loaded with the signed-in profile, and validated by Firestore security rules. The activity feed now hides disabled notification categories.
 
 ## Critical remaining engineering work
 
