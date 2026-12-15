@@ -111,7 +111,7 @@ interface AppContextType {
   addCommentReply: (videoId: string, commentId: string, text: string) => void;
   toggleCommentLike: (videoId: string, commentId: string) => void;
   addNewVideo: (video: Partial<VideoItem>) => void;
-  downloadVideo: (video: VideoItem) => void;
+  downloadVideo: (video: VideoItem) => Promise<void>;
 
   // Live Streaming Suite
   liveRooms: LiveStreamRoom[];
@@ -1729,19 +1729,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const downloadVideo = (video: VideoItem) => {
-    if (video.allowDownload === false) {
+  const downloadVideo = async (video: VideoItem): Promise<void> => {
+    let downloadsAllowed = video.allowDownload !== false;
+
+    if (downloadsAllowed && video.creator?.id && currentUser && db) {
+      if (video.creator.id === currentUser.uid) {
+        downloadsAllowed = userProfile.securitySettings.allowDownloadMyVideos !== false;
+      } else {
+        try {
+          const ownerProfile = await getUserProfile(video.creator.id);
+          if (ownerProfile?.allowDownloadMyVideos === false) {
+            downloadsAllowed = false;
+          }
+        } catch (error) {
+          console.warn('[Tok Fxe] Could not verify the video owner download preference:', error);
+        }
+      }
+    }
+
+    if (!downloadsAllowed) {
       showToast('صاحب هذا الفيديو منع تنزيله لحماية الخصوصية 🔒');
       return;
     }
+
+    if (!video.videoUrl) {
+      showToast('لا يوجد ملف فيديو قابل للتنزيل في هذا المنشور.');
+      return;
+    }
+
+    const extension = video.videoUrl.split(/[?#]/, 1)[0].split('.').pop()?.toLowerCase();
+    const safeExtension = extension && ['mp4', 'webm', 'mov'].includes(extension)
+      ? extension
+      : 'mp4';
     const a = document.createElement('a');
     a.href = video.videoUrl;
-    a.download = `FexTok_${video.id}.mp4`;
+    a.download = `Tokfxe_${video.id}.${safeExtension}`;
     a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    showToast('جارِ تنزيل الفيديو إلى جهازك... 📥');
+    showToast('بدأ طلب تنزيل الفيديو إلى جهازك... 📥');
   };
 
   const addNewVideo = async (videoData: Partial<VideoItem>) => {
