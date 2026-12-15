@@ -832,11 +832,5 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   },
 ];
 
-export const TRENDING_TAGS = [
-  { tag: '#تحدي_فيكس_توك', views: '2.4B', category: 'الكل' },
-  { tag: '#بث_مباشر_الآن', views: '1.9B', category: 'مباشر' },
-  { tag: '#تقنية_اليوم', views: '840M', category: 'تقنية' },
-  { tag: '#أكلات_رمضانية', views: '1.2B', category: 'طبخ' },
-  { tag: '#موسيقى_عربية', views: '650M', category: 'موسيقى' },
-  { tag: '#سيت_اب_جيمنج', views: '490M', category: 'ألعاب' },
-];
+// Real trending metrics will be populated from server analytics.
+export const TRENDING_TAGS: Array<{ tag: string; views: string; category: string }> = [];
