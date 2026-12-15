@@ -2156,10 +2156,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const whoCanCall = userProfile?.securitySettings?.whoCanCall ?? 'friends';
-    if (whoCanCall === 'no_one') {
-      showToast('المكالمات معطلة في إعدادات الخصوصية لديك ⚙️');
+    let recipientProfile: Awaited<ReturnType<typeof getUserProfile>> = null;
+    try {
+      recipientProfile = await getUserProfile(partner.id);
+    } catch (error) {
+      console.warn('[Tok Fxe] Could not load call recipient privacy settings:', error);
+    }
+    if (!recipientProfile) {
+      showToast('تعذر التحقق من إعدادات خصوصية المستلم. لم تبدأ المكالمة.');
       return;
+    }
+
+    const recipientCallPolicy = recipientProfile.whoCanCall ?? 'friends';
+    if (recipientCallPolicy === 'no_one') {
+      showToast('هذا العضو لا يستقبل المكالمات حالياً.');
+      return;
+    }
+    if (recipientCallPolicy === 'friends') {
+      try {
+        const [outgoingStatus, incomingStatus] = await Promise.all([
+          getFollowStatus(currentUser.uid, partner.id),
+          getFollowStatus(partner.id, currentUser.uid),
+        ]);
+        if (outgoingStatus !== 'following' || incomingStatus !== 'following') {
+          showToast('يمكن الاتصال بهذا العضو من الأصدقاء المتبادلين فقط.');
+          return;
+        }
+      } catch (error) {
+        console.warn('[Tok Fxe] Could not verify mutual follow for call:', error);
+        showToast('تعذر التحقق من صلة المتابعة. لم تبدأ المكالمة.');
+        return;
+      }
     }
 
     const callId = `call_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -2537,6 +2564,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
+      const partnerProfile = await getUserProfile(partner.id);
+      if (!partnerProfile) {
+        showToast('هذا الحساب غير موجود أو لم يعد متاحاً.');
+        return false;
+      }
+
+      const messagePolicy = partnerProfile.whoCanMessage ?? 'everyone';
+      if (messagePolicy === 'no_one') {
+        showToast('هذا العضو لا يستقبل الرسائل الخاصة.');
+        return false;
+      }
+      if (messagePolicy === 'friends') {
+        const [outgoingStatus, incomingStatus] = await Promise.all([
+          getFollowStatus(currentUser.uid, partner.id),
+          getFollowStatus(partner.id, currentUser.uid),
+        ]);
+        if (outgoingStatus !== 'following' || incomingStatus !== 'following') {
+          showToast('يمكن مراسلة هذا العضو من الأصدقاء المتبادلين فقط.');
+          return false;
+        }
+      }
+
       const conversationId = await ensureFirestoreConversation(currentUser.uid, partner.id);
       setConversations((previous) => {
         if (previous.some((item) => item.id === conversationId)) return previous;
