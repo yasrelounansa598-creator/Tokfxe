@@ -309,7 +309,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!saved) return [];
     try {
       const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((report) => !['rep-1', 'rep-2'].includes(String(report?.id || '')))
+        : [];
     } catch {
       return [];
     }
@@ -360,9 +362,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           securitySettings: {
             ...INITIAL_USER.securitySettings,
             ...(parsed.securitySettings || {}),
-            activeSessions:
-              parsed.securitySettings?.activeSessions ||
-              INITIAL_USER.securitySettings.activeSessions,
+            // Device/session management is not backed by a trusted session API yet.
+            // Do not display demo sessions from the bundled sample profile.
+            activeSessions: [],
             blockedUsers: parsed.securitySettings?.blockedUsers || [],
           },
           notificationSettings: {
