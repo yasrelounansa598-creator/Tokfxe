@@ -55,6 +55,13 @@ service cloud.firestore {
         && settings.gifts is bool;
     }
 
+    function validPrivacyPreferences(data) {
+      return data.allowDownloadMyVideos is bool
+        && data.whoCanComment in ['everyone', 'friends', 'no_one']
+        && data.whoCanMessage in ['everyone', 'friends', 'no_one']
+        && data.whoCanCall in ['everyone', 'friends', 'no_one'];
+    }
+
     // -------------------------------------------------
     // 1. Users
     // -------------------------------------------------
@@ -66,9 +73,11 @@ service cloud.firestore {
           'uid', 'displayName', 'username', 'usernameLowercase', 'email',
           'photoURL', 'bio', 'createdAt', 'updatedAt', 'isPrivate',
           'followersCount', 'followingCount', 'postsCount', 'isVerified',
-          'notificationSettings'
+          'notificationSettings', 'allowDownloadMyVideos', 'whoCanComment',
+          'whoCanMessage', 'whoCanCall'
         ])
         && validNotificationSettings(request.resource.data.notificationSettings)
+        && validPrivacyPreferences(request.resource.data)
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
         && request.resource.data.username is string
@@ -90,11 +99,18 @@ service cloud.firestore {
           (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'displayName', 'bio', 'photoURL', 'coverImage', 'website', 'isPrivate',
-              'notificationSettings', 'updatedAt'
+              'notificationSettings', 'allowDownloadMyVideos', 'whoCanComment',
+              'whoCanMessage', 'whoCanCall', 'updatedAt'
             ])
             && (
               !request.resource.data.diff(resource.data).affectedKeys().hasAny(['notificationSettings'])
               || validNotificationSettings(request.resource.data.notificationSettings)
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                'allowDownloadMyVideos', 'whoCanComment', 'whoCanMessage', 'whoCanCall'
+              ])
+              || validPrivacyPreferences(request.resource.data)
             )
           )
           || (
