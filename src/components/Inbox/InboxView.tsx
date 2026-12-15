@@ -33,6 +33,7 @@ export const InboxView: React.FC = () => {
     openReportModal,
     openUserProfile,
     currentUser,
+    userProfile,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'messages' | 'calls' | 'activity'>('messages');
@@ -104,9 +105,23 @@ export const InboxView: React.FC = () => {
     }
   };
 
-  const filteredNotifications = notifications.filter((n) => {
+  const filteredNotifications = notifications.filter((notification) => {
+    const preferences = userProfile.notificationSettings;
+    const enabledByPreference =
+      notification.type === 'like' ? preferences.likes :
+      notification.type === 'comment' || notification.type === 'reply' ? preferences.comments :
+      notification.type === 'follow' ? preferences.newFollowers :
+      notification.type === 'mention' ? preferences.mentions :
+      notification.type === 'live' ? preferences.liveStreams :
+      notification.type === 'gift' ? preferences.gifts :
+      true;
+
+    if (!enabledByPreference) return false;
     if (activityFilter === 'all') return true;
-    return n.type === activityFilter;
+    if (activityFilter === 'comment') {
+      return notification.type === 'comment' || notification.type === 'reply';
+    }
+    return notification.type === activityFilter;
   });
 
   const getPartnerCreator = (user: {
