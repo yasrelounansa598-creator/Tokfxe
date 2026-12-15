@@ -284,9 +284,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return () => { cancelled = true; };
     }
 
+    let latestSnapshotVersion = 0;
     const unsubscribe = subscribeToPendingFollowRequests(
       uid,
       (relationships: FollowRelationship[]) => {
+        const snapshotVersion = ++latestSnapshotVersion;
         void Promise.all(relationships.map(async (relationship) => {
           const profile = await getUserProfile(relationship.followerId);
           if (!profile) return null;
@@ -312,7 +314,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : '',
           } as FollowRequest;
         })).then((hydrated) => {
-          if (!cancelled) {
+          if (!cancelled && snapshotVersion === latestSnapshotVersion) {
             setFollowRequests(hydrated.filter((request): request is FollowRequest => request !== null));
           }
         }).catch((error) => {
@@ -1501,14 +1503,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const acceptFollowRequest = async (requestId: string) => {
-    const req = followRequests.find((r) => r.id === requestId);
-    if (req) {
-      setFollowRequests((prev) => prev.filter((r) => r.id !== requestId));
-      setUserProfile((prev) => ({
-        ...prev,
-        followersCount: prev.followersCount + 1,
+    const req = followRequests.find((item) => item.id === requestId);
+    if (!req) return;
+    if (!currentUser?.uid || !db || !req.user.id) {
+      showToast('سجّل الدخول لقبول طلبات المتابعة.');
+      return;
+    }
+
+    try {
+      await acceptFsFollowRequest(req.user.id, currentUser.uid);
+      setFollowRequests((previous) => previous.filter((item) => item.id !== requestId));
+      setUserProfile((previous) => ({
+        ...previous,
+        followersCount: previous.followersCount + 1,
       }));
-      const newNotif: NotificationItem = {
+      const newNotification: NotificationItem = {
         id: `notif-${Date.now()}`,
         type: 'follow',
         user: {
@@ -1520,32 +1529,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         time: 'الآن',
         isRead: false,
       };
-      setNotifications((prev) => [newNotif, ...prev]);
+      setNotifications((previous) => [newNotification, ...previous]);
       soundEffects.playFollow();
       showToast(`تم قبول طلب متابعة @${req.user.username} بنجاح ✅`);
-
-      if (currentUser && db && req.user.id) {
-        try {
-          await acceptFsFollowRequest(req.user.id, currentUser.uid);
-        } catch (err) {
-          console.warn('[Tok Fxe] Firestore acceptFollowRequest warning:', err);
-        }
-      }
+    } catch (error) {
+      console.warn('[Tok Fxe] Follow request acceptance was not confirmed:', error);
+      showToast('تعذر قبول الطلب على الخادم. لم يتم تغيير قائمة المتابعين.');
     }
   };
 
   const rejectFollowRequest = async (requestId: string) => {
-    const req = followRequests.find((r) => r.id === requestId);
-    setFollowRequests((prev) => prev.filter((r) => r.id !== requestId));
-    if (req) {
+    const req = followRequests.find((item) => item.id === requestId);
+    if (!req) return;
+    if (!currentUser?.uid || !db || !req.user.id) {
+      showToast('سجّل الدخول لإدارة طلبات المتابعة.');
+      return;
+    }
+
+    try {
+      await rejectFsFollowRequest(req.user.id, currentUser.uid);
+      setFollowRequests((previous) => previous.filter((item) => item.id !== requestId));
       showToast(`تم رفض طلب متابعة @${req.user.username}`);
-      if (currentUser && db && req.user.id) {
-        try {
-          await rejectFsFollowRequest(req.user.id, currentUser.uid);
-        } catch (err) {
-          console.warn('[Tok Fxe] Firestore rejectFollowRequest warning:', err);
-        }
-      }
+    } catch (error) {
+      console.warn('[Tok Fxe] Follow request rejection was not confirmed:', error);
+      showToast('تعذر رفض الطلب على الخادم. حاول مرة أخرى.');
     }
   };
 
