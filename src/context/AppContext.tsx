@@ -59,7 +59,7 @@ import {
   followUser,
   unfollowUser,
   getFollowStatus,
-  getPendingFollowRequests,
+  subscribeToPendingFollowRequests,
   acceptFollowRequest as acceptFsFollowRequest,
   rejectFollowRequest as rejectFsFollowRequest,
   subscribeToFollowingIds,
@@ -284,10 +284,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return () => { cancelled = true; };
     }
 
-    const loadPendingRequests = async () => {
-      try {
-        const relationships: FollowRelationship[] = await getPendingFollowRequests(uid);
-        const hydrated = await Promise.all(relationships.map(async (relationship) => {
+    const unsubscribe = subscribeToPendingFollowRequests(
+      uid,
+      (relationships: FollowRelationship[]) => {
+        void Promise.all(relationships.map(async (relationship) => {
           const profile = await getUserProfile(relationship.followerId);
           if (!profile) return null;
           return {
@@ -311,19 +311,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? new Date(relationship.createdAt).toLocaleString('ar-DZ')
               : '',
           } as FollowRequest;
-        }));
+        })).then((hydrated) => {
+          if (!cancelled) {
+            setFollowRequests(hydrated.filter((request): request is FollowRequest => request !== null));
+          }
+        }).catch((error) => {
+          console.warn('[Tok Fxe] Could not hydrate pending follow requests:', error);
+        });
+      },
+      (error) => console.warn('[Tok Fxe] Pending follow request listener error:', error),
+    );
 
-        if (!cancelled) {
-          setFollowRequests(hydrated.filter((request): request is FollowRequest => request !== null));
-        }
-      } catch (error) {
-        console.warn('[Tok Fxe] Could not load pending follow requests:', error);
-        if (!cancelled) setFollowRequests([]);
-      }
+    return () => {
+      cancelled = true;
+      unsubscribe();
     };
-
-    void loadPendingRequests();
-    return () => { cancelled = true; };
   }, [currentUser?.uid]);
 
   // Calling State
