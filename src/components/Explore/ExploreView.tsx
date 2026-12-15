@@ -228,6 +228,11 @@ export const ExploreView: React.FC = () => {
     return matchesSearch && matchesCategory;
   });
 
+  // Recommend each real creator once, even when they have multiple posts.
+  const suggestedCreators = Array.from(
+    new Map(videos.map((video) => [video.creator.id, video.creator])).values()
+  ).slice(0, 8);
+
   const handleSelectVideo = (videoId: string) => {
     const idx = videos.findIndex((v) => v.id === videoId);
     if (idx !== -1) {
@@ -444,48 +449,52 @@ export const ExploreView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
-            {videos.map((vid) => (
+            {suggestedCreators.length === 0 ? (
+              <div className="w-full rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-5 text-center text-xs text-slate-400">
+                لا توجد حسابات نشطة مقترحة بعد. ستظهر هنا الحسابات الحقيقية عندما تنشر محتواها.
+              </div>
+            ) : suggestedCreators.map((creator) => (
               <div
-                key={vid.creator.id}
+                key={creator.id}
                 className="min-w-[130px] p-3 rounded-2xl bg-white/5 border border-white/10 flex flex-col items-center text-center shrink-0"
               >
                 <div
-                  onClick={() => openUserProfile(vid.creator)}
+                  onClick={() => openUserProfile(creator)}
                   className="relative w-14 h-14 rounded-full p-0.5 bg-neon-gradient mb-2 shadow-md cursor-pointer hover:scale-105 transition-transform"
                 >
                   <img
-                    src={vid.creator.avatar}
-                    alt={vid.creator.name}
+                    src={creator.avatar}
+                    alt={creator.name}
                     className="w-full h-full rounded-full object-cover border border-[#07090E]"
                   />
-                  {vid.creator.isLive && (
+                  {creator.isLive && (
                     <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.2 bg-[#FE2C55] text-white text-[8px] font-black rounded-full shadow-sm">
                       LIVE
                     </span>
                   )}
                 </div>
                 <span
-                  onClick={() => openUserProfile(vid.creator)}
+                  onClick={() => openUserProfile(creator)}
                   className="text-xs font-bold text-white truncate max-w-[110px] cursor-pointer hover:text-[#00F2FE]"
                 >
-                  {vid.creator.name}
+                  {creator.name}
                 </span>
                 <span
-                  onClick={() => openUserProfile(vid.creator)}
+                  onClick={() => openUserProfile(creator)}
                   className="text-[10px] text-slate-400 font-mono truncate max-w-[110px] cursor-pointer hover:underline"
                 >
-                  @{vid.creator.username}
+                  @{creator.username}
                 </span>
 
                 <button
-                  onClick={() => requestFollow(vid.creator.id)}
+                  onClick={() => requestFollow(creator.id)}
                   className={`mt-2.5 w-full py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    vid.creator.isFollowed
+                    creator.isFollowed
                       ? 'bg-white/10 text-slate-300'
                       : 'bg-neon-gradient text-white shadow-sm active:scale-95'
                   }`}
                 >
-                  {vid.creator.isFollowed ? (
+                  {creator.isFollowed ? (
                     <>
                       <Check className="w-3 h-3 text-emerald-400" />
                       <span>أتابعه</span>
@@ -543,7 +552,11 @@ export const ExploreView: React.FC = () => {
                     <span className="truncate max-w-[80px]">@{video.creator.username}</span>
                     <span className="flex items-center gap-1 font-mono text-[#00F2FE]">
                       <Play className="w-3 h-3 fill-current" />
-                      {(video.viewsCount / 1000).toFixed(0)}k
+                      {video.viewsCount > 0
+                        ? video.viewsCount >= 1000
+                          ? `${(video.viewsCount / 1000).toFixed(1)}k`
+                          : video.viewsCount.toLocaleString('ar-DZ')
+                        : 'جديد'}
                     </span>
                   </div>
                 </div>
