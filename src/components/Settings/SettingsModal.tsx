@@ -48,6 +48,21 @@ export const SettingsModal: React.FC = () => {
     ...INITIAL_USER.securitySettings,
     ...(userProfile?.securitySettings || {}),
   };
+  const notificationSettings = {
+    ...INITIAL_USER.notificationSettings,
+    ...(userProfile?.notificationSettings || {}),
+  };
+
+  const handleNotificationToggle = (
+    key: keyof typeof notificationSettings
+  ) => {
+    const nextSettings = {
+      ...notificationSettings,
+      [key]: !notificationSettings[key],
+    };
+    updateProfile({ notificationSettings: nextSettings });
+    showToast('تم حفظ تفضيلات الإشعارات في حسابك.');
+  };
 
   const handleTogglePrivateAccount = () => {
     const nextVal = !security.isPrivateAccount;
@@ -330,6 +345,8 @@ export const SettingsModal: React.FC = () => {
               { key: 'newFollowers', label: 'المتابعون الجدد' },
               { key: 'likes', label: 'تسجيلات الإعجاب' },
               { key: 'comments', label: 'التعليقات والردود' },
+              { key: 'mentions', label: 'الإشارات إلى حسابك' },
+              { key: 'directMessages', label: 'الرسائل الخاصة' },
               { key: 'liveStreams', label: 'بدء بثوث مباشرة لصناع تتابعهم' },
               { key: 'gifts', label: 'تنبيهات الهدايا والألماس' },
             ].map((item) => (
@@ -337,8 +354,8 @@ export const SettingsModal: React.FC = () => {
                 <span className="text-white font-medium">{item.label}</span>
                 <input
                   type="checkbox"
-                  defaultChecked={true}
-                  onChange={() => showToast('تم تحديث تفضيلات الإشعارات')}
+                  checked={notificationSettings[item.key as keyof typeof notificationSettings]}
+                  onChange={() => handleNotificationToggle(item.key as keyof typeof notificationSettings)}
                   className="w-4 h-4 accent-[#00F2FE] cursor-pointer"
                 />
               </div>
