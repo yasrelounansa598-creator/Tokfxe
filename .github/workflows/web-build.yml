@@ -1,10 +1,11 @@
 name: Tok Fxe Web Build
 
 on:
+  # Run validation for every active development branch, not only main.
   push:
-    branches: [main]
+    branches: ['**']
+  # Run checks for every pull request, including stacked feature/design PRs.
   pull_request:
-    branches: [main, design/store-wallet-2027-main]
   workflow_dispatch:
 
 permissions:
