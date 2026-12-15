@@ -1299,50 +1299,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleFollow = async (creatorId: string) => {
-    const targetVideo = videos.find((vid) => vid.creator.id === creatorId);
+    if (!currentUser?.uid || !db || !creatorId || creatorId === currentUser.uid) {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      showToast('سجّل الدخول لمتابعة الحسابات.');
+      return;
+    }
+
+    const targetVideo = videos.find((video) => video.creator.id === creatorId);
     const targetCreator = targetVideo?.creator || selectedUserProfile;
-    const isCurrentlyFollowed = targetCreator?.isFollowed;
-    const willFollow = !isCurrentlyFollowed;
+    const displayName = targetCreator?.name || creatorId;
 
-    setVideos((prev) =>
-      prev.map((vid) => {
-        if (vid.creator.id === creatorId) {
-          return {
-            ...vid,
-            creator: {
-              ...vid.creator,
-              isFollowed: willFollow,
-              followersCount: willFollow
-                ? vid.creator.followersCount + 1
-                : Math.max(0, vid.creator.followersCount - 1),
-            },
-          };
-        }
-        return vid;
-      })
-    );
+    try {
+      const currentStatus = await getFollowStatus(currentUser.uid, creatorId);
+      let nextStatus: 'none' | 'following' | 'requested' = currentStatus;
 
-    setUserProfile((prev) => ({
-      ...prev,
-      followingCount: willFollow ? prev.followingCount + 1 : Math.max(0, prev.followingCount - 1),
-    }));
-
-    showToast(
-      willFollow
-        ? `أنت الآن تتابع ${targetCreator?.name || creatorId}`
-        : `ألغيت متابعة ${targetCreator?.name || creatorId}`
-    );
-
-    if (currentUser && db && creatorId) {
-      try {
-        if (willFollow) {
-          await followUser(currentUser.uid, creatorId);
-        } else {
-          await unfollowUser(currentUser.uid, creatorId);
-        }
-      } catch (err) {
-        console.warn('[Tok Fxe] Firestore follow sync error:', err);
+      if (currentStatus === 'following') {
+        const result = await unfollowUser(currentUser.uid, creatorId);
+        nextStatus = result.status;
+      } else {
+        const result = await followUser(currentUser.uid, creatorId);
+        nextStatus = result.status;
       }
+
+      const isNowFollowing = nextStatus === 'following';
+      setVideos((previous) => previous.map((video) => {
+        if (video.creator.id !== creatorId) return video;
+        const wasFollowing = video.creator.isFollowed;
+        const countDelta = isNowFollowing && !wasFollowing
+          ? 1
+          : !isNowFollowing && wasFollowing
+            ? -1
+            : 0;
+        return {
+          ...video,
+          creator: {
+            ...video.creator,
+            isFollowed: isNowFollowing,
+            followersCount: Math.max(0, video.creator.followersCount + countDelta),
+            followStatus: nextStatus,
+          },
+        };
+      }));
+
+      setSelectedUserProfile((previous) => {
+        if (!previous || previous.id !== creatorId) return previous;
+        const wasFollowing = previous.isFollowed;
+        const countDelta = isNowFollowing && !wasFollowing
+          ? 1
+          : !isNowFollowing && wasFollowing
+            ? -1
+            : 0;
+        return {
+          ...previous,
+          isFollowed: isNowFollowing,
+          followersCount: Math.max(0, previous.followersCount + countDelta),
+          followStatus: nextStatus,
+        };
+      });
+
+      setUserProfile((previous) => {
+        const delta = isNowFollowing && currentStatus !== 'following'
+          ? 1
+          : !isNowFollowing && currentStatus === 'following'
+            ? -1
+            : 0;
+        return { ...previous, followingCount: Math.max(0, previous.followingCount + delta) };
+      });
+
+      showToast(
+        nextStatus === 'requested'
+          ? `تم إرسال طلب المتابعة إلى @${targetCreator?.username || displayName} وينتظر الموافقة.`
+          : isNowFollowing
+            ? `أصبحت تتابع ${displayName}.`
+            : `ألغيت متابعة ${displayName}.`
+      );
+    } catch (error) {
+      console.error('[Tok Fxe] Follow update was not confirmed:', error);
+      showToast('تعذر تحديث المتابعة على الخادم. لم يتم تغيير العدادات.');
     }
   };
 
@@ -1364,10 +1398,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...creator,
       isFollowed: latestVideo?.creator?.isFollowed ?? creator.isFollowed,
       followersCount: latestVideo?.creator?.followersCount ?? creator.followersCount,
-      coverImage: creator.coverImage || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80',
-      bio: creator.bio || 'صانع محتوى في مجتمع Tok Fxe 🚀✨ شاركوني رحلتي!',
-      likesCount: creator.likesCount || 420000,
-      postsCount: creator.postsCount || videos.filter((v) => v.creator.id === creator.id).length || 6,
+      coverImage: creator.coverImage || '',
+      bio: creator.bio || '',
+      likesCount: creator.likesCount ?? 0,
+      postsCount: creator.postsCount ?? videos.filter((video) => video.creator.id === creator.id).length,
     };
     setSelectedUserProfile(enrichedCreator);
 
