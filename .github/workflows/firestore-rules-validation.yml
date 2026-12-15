@@ -2,7 +2,7 @@ name: Validate Firestore Rules
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     paths:
       - "firestore.rules"
       - "firestore.indexes.json"
