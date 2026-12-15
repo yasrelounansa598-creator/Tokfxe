@@ -22,11 +22,11 @@ This file records verified implementation status. A successful TypeScript/Vite b
 
 ### P0 — Live streaming end-to-end
 - Backend LiveKit routes exist for stream creation, viewer tokens, comments and stream termination.
-- The React application still uses local/simulated live-room state and does not use the LiveKit client SDK to publish or subscribe to tracks.
+- The React application does not yet use the LiveKit client SDK to publish or subscribe to tracks. Start/join actions now report this limitation instead of creating local fake rooms, fake chat, fabricated viewers/likes/diamonds, or sample-video replays.
 - Add and lock a compatible `livekit-client` dependency.
 - Connect authenticated host creation to `POST /api/live/streams`, publish local camera/microphone tracks to the returned room, and subscribe viewers using the viewer-token endpoint.
-- Replace simulated viewer/like/diamond counters with server-backed values.
-- Remove replay records that point to bundled sample MP4s; implement actual recording/egress storage before claiming replay support.
+- Implement real server-backed comments, viewer/like/diamond metrics, room termination and cleanup.
+- Implement actual recording/egress storage before claiming replay support.
 - Test host disconnect, viewer disconnect, token expiry, room cleanup, microphone/camera permissions and network interruption.
 
 ### P1 — Social and messaging completeness
