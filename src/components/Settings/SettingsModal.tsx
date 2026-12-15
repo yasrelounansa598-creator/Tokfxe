@@ -280,26 +280,35 @@ export const SettingsModal: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className="text-[11px] font-bold text-slate-300 block mb-1">من يستطيع التعليق على فيديوهاتي؟</label>
-              <select
-                value={security.whoCanComment}
-                onChange={(e) => {
-                  updateProfile({
-                    securitySettings: {
-                      ...security,
-                      whoCanComment: e.target.value as 'everyone' | 'friends' | 'no_one',
-                    },
-                  });
-                  showToast('تم تحديث صلاحيات التعليق');
-                }}
-                className="w-full bg-white/5 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
-              >
-                <option value="everyone" className="bg-[#0E1424]">الجميع</option>
-                <option value="friends" className="bg-[#0E1424]">الأصدقاء فقط</option>
-                <option value="no_one" className="bg-[#0E1424]">لا أحد</option>
-              </select>
-            </div>
+            {([
+              { key: 'whoCanComment', label: 'من يستطيع التعليق على فيديوهاتي؟' },
+              { key: 'whoCanMessage', label: 'من يستطيع مراسلتي؟' },
+              { key: 'whoCanCall', label: 'من يستطيع الاتصال بي؟' },
+            ] as const).map((item) => (
+              <div key={item.key}>
+                <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                  {item.label}
+                </label>
+                <select
+                  value={security[item.key]}
+                  onChange={(event) => {
+                    const nextValue = event.target.value as 'everyone' | 'friends' | 'no_one';
+                    updateProfile({
+                      securitySettings: {
+                        ...security,
+                        [item.key]: nextValue,
+                      },
+                    });
+                    showToast('تم حفظ إعداد الخصوصية في حسابك.');
+                  }}
+                  className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none"
+                >
+                  <option value="everyone" className="bg-[#0E1424]">الجميع</option>
+                  <option value="friends" className="bg-[#0E1424]">الأصدقاء المتبادلون فقط</option>
+                  <option value="no_one" className="bg-[#0E1424]">لا أحد</option>
+                </select>
+              </div>
+            ))}
           </div>
         )}
 
