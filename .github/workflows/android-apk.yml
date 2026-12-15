@@ -2,7 +2,20 @@ name: Build Tokfxe Android APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock"
+      - "package-lock.json"
+      - "firestore.rules"
+      - "firestore.indexes.json"
+      - "firebase.json"
+      - "vite.config.ts"
+      - "index.html"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
     paths:
       - "src/**"
       - "public/**"
