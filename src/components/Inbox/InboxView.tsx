@@ -25,6 +25,7 @@ export const InboxView: React.FC = () => {
     conversations,
     activeConversationId,
     setActiveConversationId,
+    setCurrentTab,
     sendDirectMessage,
     notifications,
     showToast,
