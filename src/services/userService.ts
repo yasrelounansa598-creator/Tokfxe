@@ -29,6 +29,15 @@ export interface FirestoreUserProfile {
   isVerified?: boolean;
   coverImage?: string;
   website?: string;
+  notificationSettings?: {
+    newFollowers: boolean;
+    likes: boolean;
+    comments: boolean;
+    mentions: boolean;
+    directMessages: boolean;
+    liveStreams: boolean;
+    gifts: boolean;
+  };
 }
 
 /**
@@ -113,6 +122,15 @@ export async function createUserProfileWithUniqueUsername(
         followingCount: 0,
         postsCount: 0,
         isVerified: false,
+        notificationSettings: {
+          newFollowers: true,
+          likes: true,
+          comments: true,
+          mentions: true,
+          directMessages: true,
+          liveStreams: true,
+          gifts: true,
+        },
       };
 
       // 3. Atomically write reservation and user profile
