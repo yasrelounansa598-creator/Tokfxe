@@ -213,10 +213,7 @@ export const INITIAL_USER: UserProfile = {
     whoCanMessage: 'everyone',
     whoCanCall: 'friends',
     allowDownloadMyVideos: true,
-    activeSessions: [
-      { id: 'sess-1', deviceName: 'Samsung Galaxy S24 Ultra (هذا الجهاز)', location: 'الرياض، السعودية', lastActive: 'الآن' },
-      { id: 'sess-2', deviceName: 'Google Pixel 8 Pro', location: 'دبي، الإمارات', lastActive: 'أمس' },
-    ],
+    activeSessions: [],
     blockedUsers: [],
   },
   notificationSettings: {
