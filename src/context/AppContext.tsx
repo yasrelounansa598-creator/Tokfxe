@@ -19,18 +19,7 @@ import {
   ContentReport,
   FollowRequest,
 } from '../types';
-import {
-  INITIAL_USER,
-  INITIAL_VIDEOS,
-  INITIAL_COMMENTS,
-  INITIAL_CONVERSATIONS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_LIVE_ROOMS,
-  GIFTS_CATALOG,
-  INITIAL_CALL_LOGS,
-  INITIAL_REPORTS,
-  INITIAL_FOLLOW_REQUESTS,
-} from '../data/mockData';
+import { INITIAL_USER, GIFTS_CATALOG } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
 import { loadWallet, purchaseWalletGift, sendWalletGift } from '../services/walletService';
 import {
@@ -282,10 +271,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Selected other user profile to view & follow requests
   const [selectedUserProfile, setSelectedUserProfile] = useState<Creator | null>(null);
   const [isFollowRequestsModalOpen, setIsFollowRequestsModalOpen] = useState(false);
-  const [followRequests, setFollowRequests] = useState<FollowRequest[]>(() => {
-    const saved = localStorage.getItem('tokfxe_follow_requests');
-    return saved ? JSON.parse(saved) : INITIAL_FOLLOW_REQUESTS;
-  });
+  // Follow relationships are account-scoped server data; do not seed fake contacts.
+  const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
 
   useEffect(() => {
     localStorage.setItem('tokfxe_follow_requests', JSON.stringify(followRequests));
@@ -294,10 +281,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Calling State
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
   const [incomingCall, setIncomingCall] = useState<ActiveCallState | null>(null);
-  const [callLogs, setCallLogs] = useState<CallLogItem[]>(() => {
-    const saved = localStorage.getItem('fextok_call_logs');
-    return saved ? JSON.parse(saved) : INITIAL_CALL_LOGS;
-  });
+  // Only real call events should appear in call history.
+  const [callLogs, setCallLogs] = useState<CallLogItem[]>([]);
 
   // WebRTC Peer Connection & Stream References
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -321,13 +306,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [walletError, setWalletError] = useState<string | null>(null);
   const [reports, setReports] = useState<ContentReport[]>(() => {
     const saved = localStorage.getItem('fextok_reports');
-    return saved ? JSON.parse(saved) : INITIAL_REPORTS;
+    if (!saved) return [];
+    try {
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
 
   // Live Stream State
   const [liveRooms, setLiveRooms] = useState<LiveStreamRoom[]>(() => {
     const saved = localStorage.getItem('fextok_live_rooms');
-    return saved ? JSON.parse(saved) : INITIAL_LIVE_ROOMS;
+    if (!saved) return [];
+    try {
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return [];
+      // Remove bundled sample rooms but retain real local rooms.
+      return parsed.filter((room) => !['live-1', 'live-2', 'live-3'].includes(String(room?.id || '')));
+    } catch {
+      return [];
+    }
   });
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveStreamRoom | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -370,7 +369,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...INITIAL_USER.notificationSettings,
             ...(parsed.notificationSettings || {}),
           },
-          replays: Array.isArray(parsed.replays) ? parsed.replays : INITIAL_USER.replays,
+          replays: Array.isArray(parsed.replays) ? parsed.replays : [],
         };
       } catch {
         return INITIAL_USER;
@@ -393,8 +392,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return BUNDLED_DEMO_VIDEO_FILES.some((file) => url.includes(file));
   };
 
+  const BUNDLED_DEMO_VIDEO_IDS = new Set([
+    'vid-1', 'vid-2', 'vid-3', 'vid-4',
+    'post-photo-1', 'post-thought-1', 'post-followers-1', 'post-private-me',
+  ]);
+
   const isBundledTestVideo = (video: Partial<VideoItem>): boolean => (
-    video.id === 'vid-3' ||
+    BUNDLED_DEMO_VIDEO_IDS.has(String(video.id || '')) ||
     isBundledDemoVideoUrl(video.videoUrl) ||
     video.creator?.username === 'fextok_tech' ||
     video.creator?.username === 'tokfxe_tech'
@@ -402,37 +406,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [videos, setVideos] = useState<VideoItem[]>(() => {
     const saved = localStorage.getItem('fextok_videos');
-    if (!saved) return INITIAL_VIDEOS.filter((video) => !isBundledTestVideo(video));
+    if (!saved) return [];
 
     try {
       const parsed = JSON.parse(saved) as VideoItem[];
-      if (!Array.isArray(parsed)) {
-        return INITIAL_VIDEOS.filter((video) => !isBundledTestVideo(video));
-      }
+      if (!Array.isArray(parsed)) return [];
 
       // Purge the bundled demo regardless of its cached ID or creator metadata.
       // Preserve every unrelated user-created post.
       return parsed.filter((video) => !isBundledTestVideo(video));
     } catch {
-      return INITIAL_VIDEOS.filter((video) => !isBundledTestVideo(video));
+      return [];
     }
   });
 
   const [comments, setComments] = useState<Record<string, CommentItem[]>>(() => {
     const saved = localStorage.getItem('fextok_comments');
-    return saved ? JSON.parse(saved) : INITIAL_COMMENTS;
+    if (!saved) return {};
+    try {
+      const parsed = JSON.parse(saved) as Record<string, CommentItem[]>;
+      return Object.fromEntries(
+        Object.entries(parsed).filter(([videoId]) => !BUNDLED_DEMO_VIDEO_IDS.has(videoId))
+      );
+    } catch {
+      return {};
+    }
   });
 
   // Private conversations are account-scoped server data; never hydrate them from shared localStorage.
-  const [conversations, setConversations] = useState<Conversation[]>(INITIAL_CONVERSATIONS);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   // Gift notifications are server-created and account-scoped; keep them live across devices.
   useEffect(() => {
     if (!currentUser?.uid || !db) {
-      setNotifications(INITIAL_NOTIFICATIONS);
+      setNotifications([]);
       return;
     }
     return subscribeToGiftNotifications(
@@ -460,7 +470,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isAuthReady) return;
     setActiveConversationId(null);
-    setConversations(currentUser ? [] : INITIAL_CONVERSATIONS);
+    setConversations([]);
   }, [currentUser?.uid, isAuthReady]);
 
   // Load private conversations from Firestore for the authenticated account.
