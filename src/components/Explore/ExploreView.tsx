@@ -1,8 +1,29 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search, Mic, QrCode, Flame, TrendingUp, Sparkles, Play, Users, Check, Plus, Radio } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TRENDING_TAGS } from '../../data/mockData';
 import { CommunityHub } from './CommunityHub';
+
+interface SpeechRecognitionResultLike {
+  0?: { transcript?: string };
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 export const ExploreView: React.FC = () => {
   const {
@@ -19,6 +40,65 @@ export const ExploreView: React.FC = () => {
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [isVoiceSearchActive, setIsVoiceSearchActive] = useState(false);
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  useEffect(() => () => {
+    speechRecognitionRef.current?.stop();
+    speechRecognitionRef.current = null;
+  }, []);
+
+  const toggleVoiceSearch = () => {
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
+      return;
+    }
+
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+
+    if (!Recognition) {
+      showToast('البحث الصوتي غير مدعوم في هذا المتصفح. استخدم حقل البحث النصي.');
+      return;
+    }
+
+    try {
+      const recognition = new Recognition();
+      recognition.lang = 'ar-DZ';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results)
+          .map((result) => result[0]?.transcript || '')
+          .join(' ')
+          .trim();
+        if (transcript) {
+          setSearchQuery(transcript);
+          setActiveCategory('all');
+        }
+      };
+      recognition.onerror = (event) => {
+        const message = event.error === 'not-allowed'
+          ? 'اسمح للمتصفح باستخدام الميكروفون للبحث الصوتي.'
+          : 'تعذر فهم البحث الصوتي. حاول مرة أخرى.';
+        showToast(message);
+      };
+      recognition.onend = () => {
+        speechRecognitionRef.current = null;
+        setIsVoiceSearchActive(false);
+      };
+      speechRecognitionRef.current = recognition;
+      setIsVoiceSearchActive(true);
+      recognition.start();
+    } catch {
+      speechRecognitionRef.current = null;
+      setIsVoiceSearchActive(false);
+      showToast('تعذر تشغيل البحث الصوتي. تحقق من إذن الميكروفون.');
+    }
+  };
 
   const categories = [
     { label: 'الكل', key: 'all' },
@@ -85,9 +165,14 @@ export const ExploreView: React.FC = () => {
 
           {/* Voice Search */}
           <button
-            onClick={() => showToast('البحث الصوتي قيد التفعيل 🎙️')}
-            className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-300 hover:text-[#00F2FE] transition-colors shrink-0 cursor-pointer"
-            title="بحث صوتي"
+            onClick={toggleVoiceSearch}
+            aria-pressed={isVoiceSearchActive}
+            className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+              isVoiceSearchActive
+                ? 'bg-violet-500/20 border-violet-400 text-violet-200'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:text-[#00F2FE]'
+            }`}
+            title={isVoiceSearchActive ? 'إيقاف البحث الصوتي' : 'بحث صوتي'}
           >
             <Mic className="w-4 h-4" />
           </button>
