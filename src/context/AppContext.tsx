@@ -59,10 +59,12 @@ import {
   followUser,
   unfollowUser,
   getFollowStatus,
+  getPendingFollowRequests,
   acceptFollowRequest as acceptFsFollowRequest,
   rejectFollowRequest as rejectFsFollowRequest,
   subscribeToFollowingIds,
 } from '../services/followService';
+import type { FollowRelationship } from '../services/followService';
 import { subscribeToPublicReposts } from '../services/repostService';
 import type { RepostFeedEntry } from '../services/repostService';
 import {
@@ -271,18 +273,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Selected other user profile to view & follow requests
   const [selectedUserProfile, setSelectedUserProfile] = useState<Creator | null>(null);
   const [isFollowRequestsModalOpen, setIsFollowRequestsModalOpen] = useState(false);
-  // Follow relationships are account-scoped server data; do not seed fake contacts.
+  // Follow requests are loaded from the authenticated user's Firestore relationships.
   const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
 
   useEffect(() => {
-    localStorage.setItem('tokfxe_follow_requests', JSON.stringify(followRequests));
-  }, [followRequests]);
+    let cancelled = false;
+    const uid = currentUser?.uid;
+    if (!uid || !db) {
+      setFollowRequests([]);
+      return () => { cancelled = true; };
+    }
+
+    const loadPendingRequests = async () => {
+      try {
+        const relationships: FollowRelationship[] = await getPendingFollowRequests(uid);
+        const hydrated = await Promise.all(relationships.map(async (relationship) => {
+          const profile = await getUserProfile(relationship.followerId);
+          if (!profile) return null;
+          return {
+            id: relationship.id || `${relationship.followerId}_${relationship.followingId}`,
+            user: {
+              id: profile.uid,
+              name: profile.displayName || profile.username,
+              username: profile.username,
+              avatar: profile.photoURL || '',
+              isVerified: profile.isVerified === true,
+              isFollowed: false,
+              followersCount: profile.followersCount || 0,
+              followingCount: profile.followingCount || 0,
+              likesCount: 0,
+              postsCount: profile.postsCount || 0,
+              bio: profile.bio || '',
+              isPrivate: profile.isPrivate === true,
+              followStatus: 'requested' as const,
+            },
+            timestamp: relationship.createdAt
+              ? new Date(relationship.createdAt).toLocaleString('ar-DZ')
+              : '',
+          } as FollowRequest;
+        }));
+
+        if (!cancelled) {
+          setFollowRequests(hydrated.filter((request): request is FollowRequest => request !== null));
+        }
+      } catch (error) {
+        console.warn('[Tok Fxe] Could not load pending follow requests:', error);
+        if (!cancelled) setFollowRequests([]);
+      }
+    };
+
+    void loadPendingRequests();
+    return () => { cancelled = true; };
+  }, [currentUser?.uid]);
 
   // Calling State
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
   const [incomingCall, setIncomingCall] = useState<ActiveCallState | null>(null);
-  // Only real call events should appear in call history.
-  const [callLogs, setCallLogs] = useState<CallLogItem[]>([]);
+  // Keep call history scoped to the signed-in account on this device.
+  const [callLogsByUser, setCallLogsByUser] = useState<Record<string, CallLogItem[]>>({});
+  const callLogs = currentUser?.uid ? (callLogsByUser[currentUser.uid] || []) : [];
+  const setCallLogs = (update: React.SetStateAction<CallLogItem[]>) => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    setCallLogsByUser((previous) => {
+      const existing = previous[uid] || [];
+      const next = typeof update === 'function' ? update(existing) : update;
+      return { ...previous, [uid]: next };
+    });
+  };
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid || Object.prototype.hasOwnProperty.call(callLogsByUser, uid)) return;
+
+    let savedLogs: CallLogItem[] = [];
+    try {
+      const saved = localStorage.getItem(`tokfxe_call_logs_${uid}`);
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) {
+        savedLogs = parsed.filter((item) =>
+          item && typeof item.id === 'string'
+          && !['call-1', 'call-2', 'call-3'].includes(item.id)
+          && !String(item.userId || '').startsWith('creator-')
+        );
+      }
+    } catch {
+      savedLogs = [];
+    }
+
+    setCallLogsByUser((previous) =>
+      Object.prototype.hasOwnProperty.call(previous, uid)
+        ? previous
+        : { ...previous, [uid]: savedLogs }
+    );
+  }, [currentUser?.uid, callLogsByUser]);
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid || !Object.prototype.hasOwnProperty.call(callLogsByUser, uid)) return;
+    localStorage.setItem(`tokfxe_call_logs_${uid}`, JSON.stringify(callLogsByUser[uid]));
+  }, [currentUser?.uid, callLogsByUser]);
 
   // WebRTC Peer Connection & Stream References
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -575,9 +665,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('fextok_reports', JSON.stringify(reports));
   }, [reports]);
 
-  useEffect(() => {
-    localStorage.setItem('fextok_call_logs', JSON.stringify(callLogs));
-  }, [callLogs]);
+
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
