@@ -36,6 +36,25 @@ service cloud.firestore {
         && canAccessPost(get(/databases/$(database)/documents/posts/$(postId)).data);
     }
 
+    function validNotificationSettings(settings) {
+      return settings is map
+        && settings.keys().hasOnly([
+          'newFollowers', 'likes', 'comments', 'mentions',
+          'directMessages', 'liveStreams', 'gifts'
+        ])
+        && settings.keys().hasAll([
+          'newFollowers', 'likes', 'comments', 'mentions',
+          'directMessages', 'liveStreams', 'gifts'
+        ])
+        && settings.newFollowers is bool
+        && settings.likes is bool
+        && settings.comments is bool
+        && settings.mentions is bool
+        && settings.directMessages is bool
+        && settings.liveStreams is bool
+        && settings.gifts is bool;
+    }
+
     // -------------------------------------------------
     // 1. Users
     // -------------------------------------------------
@@ -46,8 +65,10 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'uid', 'displayName', 'username', 'usernameLowercase', 'email',
           'photoURL', 'bio', 'createdAt', 'updatedAt', 'isPrivate',
-          'followersCount', 'followingCount', 'postsCount', 'isVerified'
+          'followersCount', 'followingCount', 'postsCount', 'isVerified',
+          'notificationSettings'
         ])
+        && validNotificationSettings(request.resource.data.notificationSettings)
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
         && request.resource.data.username is string
@@ -66,9 +87,16 @@ service cloud.firestore {
         && request.resource.data.isVerified == resource.data.isVerified
         && request.resource.data.usernameLowercase == resource.data.usernameLowercase
         && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName', 'bio', 'photoURL', 'coverImage', 'website', 'isPrivate', 'updatedAt'
-          ])
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'bio', 'photoURL', 'coverImage', 'website', 'isPrivate',
+              'notificationSettings', 'updatedAt'
+            ])
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['notificationSettings'])
+              || validNotificationSettings(request.resource.data.notificationSettings)
+            )
+          )
           || (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['postsCount', 'updatedAt'])
             && (
