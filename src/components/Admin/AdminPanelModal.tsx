@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ShieldAlert, CheckCircle, Trash2, Ban, CreditCard, Flag } from 'lucide-react';
+import { X, ShieldAlert, CheckCircle, CreditCard, Flag } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ManualPaymentAdminPanel } from './ManualPaymentAdminPanel';
 
@@ -10,7 +10,9 @@ export const AdminPanelModal: React.FC = () => {
 
   if (!isAdminPanelOpen) return null;
 
-  const filteredReports = reports.filter((r) => r.status === filter);
+  const filteredReports = reports.filter((report) =>
+    filter === 'pending' ? report.status === 'pending' : report.status !== 'pending'
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-4 animate-in fade-in duration-200">
@@ -52,7 +54,7 @@ export const AdminPanelModal: React.FC = () => {
           <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
             <span className="text-[10px] text-slate-400 block">البلاغات المنجزة</span>
             <span className="text-sm font-black text-emerald-400 font-mono">
-              {reports.filter((r) => r.status === 'resolved').length}
+              {reports.filter((r) => r.status !== 'pending').length}
             </span>
           </div>
         </div>
@@ -74,7 +76,7 @@ export const AdminPanelModal: React.FC = () => {
               filter === 'resolved' ? 'bg-white/20 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            المكتملة ({reports.filter((r) => r.status === 'resolved').length})
+            تمت مراجعتها ({reports.filter((r) => r.status !== 'pending').length})
           </button>
         </div>
 
@@ -112,30 +114,18 @@ export const AdminPanelModal: React.FC = () => {
                 </div>
 
                 {rep.status === 'pending' && (
-                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/10">
+                  <div className="space-y-2 border-t border-white/10 pt-2">
                     <button
-                      onClick={() => resolveReport(rep.id, 'delete_content')}
-                      className="py-1.5 rounded-lg bg-red-600/25 border border-red-500/40 text-red-300 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-red-600/40 cursor-pointer"
+                      type="button"
+                      onClick={() => void resolveReport(rep.id, 'dismiss')}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-500/15 py-2 text-[10px] font-bold text-violet-100 transition-colors hover:bg-violet-500/25"
                     >
-                      <Trash2 className="w-3 h-3" />
-                      <span>إزالة المحتوى</span>
+                      <CheckCircle className="h-3.5 w-3.5" />
+                      <span>تأكيد مراجعة البلاغ</span>
                     </button>
-
-                    <button
-                      onClick={() => resolveReport(rep.id, 'ban_user')}
-                      className="py-1.5 rounded-lg bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-amber-500/40 cursor-pointer"
-                    >
-                      <Ban className="w-3 h-3" />
-                      <span>حظر الحساب</span>
-                    </button>
-
-                    <button
-                      onClick={() => resolveReport(rep.id, 'dismiss')}
-                      className="py-1.5 rounded-lg bg-white/10 text-slate-300 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-white/20 cursor-pointer"
-                    >
-                      <CheckCircle className="w-3 h-3" />
-                      <span>تجاهل</span>
-                    </button>
+                    <p className="text-[9px] leading-5 text-slate-500">
+                      هذا الإجراء يسجل أن البلاغ تمت مراجعته فقط. حذف المنشور أو تعليق الحساب يحتاج إلى إجراء إداري آمن على الخادم، ولن ندّعي تنفيذه من هذه الشاشة.
+                    </p>
                   </div>
                 )}
               </div>
