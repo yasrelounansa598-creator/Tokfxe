@@ -214,7 +214,7 @@ interface AppContextType {
   setIsReportModalOpen: (open: boolean) => void;
   reportTarget: { type: 'video' | 'comment' | 'user'; id: string } | null;
   openReportModal: (type: 'video' | 'comment' | 'user', id: string) => void;
-  submitReport: (reason: string, details?: string) => Promise<void>;
+  submitReport: (reason: string, details?: string) => Promise<boolean>;
   resolveReport: (reportId: string, action: 'delete_content' | 'ban_user' | 'dismiss') => void;
   blockUser: (creator: Creator) => void;
   unblockUser: (creatorId: string) => void;
@@ -2670,11 +2670,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsReportModalOpen(true);
   };
 
-  const submitReport = async (reason: string, details?: string): Promise<void> => {
-    if (!reportTarget) return;
+  const submitReport = async (reason: string, details?: string): Promise<boolean> => {
+    if (!reportTarget) return false;
     if (!currentUser?.uid || !db) {
       showToast('سجّل الدخول لإرسال بلاغ إلى فريق الإشراف.');
-      return;
+      return false;
     }
 
     try {
@@ -2689,9 +2689,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsReportModalOpen(false);
       setReportTarget(null);
       showToast('تم إرسال البلاغ إلى فريق الإشراف بنجاح.');
+      return true;
     } catch (error) {
       console.warn('[Tok Fxe] Could not submit content report:', error);
       showToast('تعذر إرسال البلاغ إلى الخادم. لم يتم حفظه.');
+      return false;
     }
   };
 
