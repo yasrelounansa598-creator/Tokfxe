@@ -2681,26 +2681,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateProfile = (profile: Partial<UserProfile>) => {
-    setUserProfile((prev) => {
-      const updated = { ...prev, ...profile };
-      if (currentUser && db) {
-        updateFirestoreUserProfile(currentUser.uid, {
-          displayName: updated.name,
-          bio: updated.bio,
-          photoURL: updated.avatar,
-          coverImage: updated.coverImage,
-          website: updated.website,
-          isPrivate: updated.securitySettings.isPrivateAccount,
-          notificationSettings: updated.notificationSettings,
-          allowDownloadMyVideos: updated.securitySettings.allowDownloadMyVideos,
-          whoCanComment: updated.securitySettings.whoCanComment,
-          whoCanMessage: updated.securitySettings.whoCanMessage,
-          whoCanCall: updated.securitySettings.whoCanCall,
-        }).catch((err) => console.warn('[Tok Fxe] Firestore updateProfile warning:', err));
-      }
-      return updated;
-    });
-    showToast('تم تحديث الملف الشخصي وحفظه');
+    const updated: UserProfile = { ...userProfile, ...profile };
+    setUserProfile(updated);
+
+    if (currentUser && db) {
+      void updateFirestoreUserProfile(currentUser.uid, {
+        displayName: updated.name,
+        bio: updated.bio,
+        photoURL: updated.avatar,
+        coverImage: updated.coverImage,
+        website: updated.website,
+        isPrivate: updated.securitySettings.isPrivateAccount,
+        notificationSettings: updated.notificationSettings,
+        allowDownloadMyVideos: updated.securitySettings.allowDownloadMyVideos,
+        whoCanComment: updated.securitySettings.whoCanComment,
+        whoCanMessage: updated.securitySettings.whoCanMessage,
+        whoCanCall: updated.securitySettings.whoCanCall,
+      }).catch((error) => {
+        console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
+        showToast('لم يتم تأكيد حفظ الإعدادات على الخادم. تحقق من الاتصال وحاول مرة أخرى.');
+      });
+    } else {
+      showToast('تم تحديث إعدادات المعاينة. سجّل الدخول لحفظها في حسابك.');
+      return;
+    }
+
+    showToast('تم إرسال تحديث الملف الشخصي إلى الخادم.');
   };
 
   const toggleMute = () => {
