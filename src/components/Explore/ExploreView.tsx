@@ -18,7 +18,7 @@ export const ExploreView: React.FC = () => {
     setIsSetupLiveModalOpen,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('الكل');
+  const [activeCategory, setActiveCategory] = useState<string>('all');
 
   const categories = [
     { label: 'الكل', key: 'all' },
@@ -30,13 +30,24 @@ export const ExploreView: React.FC = () => {
     { label: 'ألعاب 🎮', key: 'gaming' },
   ];
 
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+
   const filteredVideos = videos.filter((v) => {
-    const matchesSearch =
-      v.caption.includes(searchQuery) ||
-      v.creator.name.includes(searchQuery) ||
-      v.creator.username.includes(searchQuery) ||
-      v.hashtags.some((t) => t.includes(searchQuery));
-    return matchesSearch;
+    const searchableText = [
+      v.caption,
+      v.creator.name,
+      v.creator.username,
+      ...v.hashtags,
+    ];
+    const matchesSearch = !normalizedQuery || searchableText.some((value) =>
+      String(value || '').toLocaleLowerCase().includes(normalizedQuery)
+    );
+
+    // Live streams are shown in the dedicated LIVE carousel above.
+    const matchesCategory = activeCategory === 'all'
+      || (activeCategory !== 'live' && v.category === activeCategory);
+
+    return matchesSearch && matchesCategory;
   });
 
   const handleSelectVideo = (videoId: string) => {
@@ -96,9 +107,9 @@ export const ExploreView: React.FC = () => {
           {categories.map((cat) => (
             <button
               key={cat.key}
-              onClick={() => setActiveCategory(cat.label)}
+              onClick={() => setActiveCategory(cat.key)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeCategory === cat.label
+                activeCategory === cat.key
                   ? 'bg-neon-gradient text-white shadow-neon-glow'
                   : 'bg-white/5 text-slate-400 hover:text-white border border-white/10'
               }`}
@@ -315,7 +326,18 @@ export const ExploreView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {filteredVideos.map((video) => (
+            {filteredVideos.length === 0 ? (
+              <div className="col-span-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-10 text-center">
+                <p className="text-sm font-semibold text-slate-200">
+                  {activeCategory === 'live'
+                    ? 'تظهر البثوث المتاحة في القسم المباشر أعلاه.'
+                    : 'لا توجد نتائج مطابقة لهذا البحث أو التصنيف.'}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  جرّب كلمة بحث أخرى أو اختر تصنيفاً مختلفاً.
+                </p>
+              </div>
+            ) : filteredVideos.map((video) => (
               <div
                 key={video.id}
                 onClick={() => handleSelectVideo(video.id)}
