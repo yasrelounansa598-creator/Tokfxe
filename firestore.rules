@@ -66,12 +66,15 @@ service cloud.firestore {
 
     function canCallUser(targetUserId) {
       let targetRef = /databases/$(database)/documents/users/$(targetUserId);
+      let targetData = get(targetRef).data;
       return isSignedIn()
         && exists(targetRef)
         && (
-          !('whoCanCall' in get(targetRef).data)
-          || get(targetRef).data.whoCanCall == 'everyone'
-          || (get(targetRef).data.whoCanCall == 'friends' && isMutualFriend(targetUserId))
+          targetData.whoCanCall == 'everyone'
+          || (
+            (!('whoCanCall' in targetData) || targetData.whoCanCall == 'friends')
+            && isMutualFriend(targetUserId)
+          )
         );
     }
 
