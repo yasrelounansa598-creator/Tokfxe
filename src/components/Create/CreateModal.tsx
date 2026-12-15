@@ -49,6 +49,9 @@ export const CreateModal: React.FC = () => {
   const cameraPreviewRef = useRef<HTMLVideoElement>(null);
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const recordIntervalRef = useRef<number | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const previewUrlRef = useRef<string | null>(null);
 
   const stopPhotoCamera = () => {
     cameraStream?.getTracks().forEach((track) => track.stop());
@@ -151,32 +154,149 @@ export const CreateModal: React.FC = () => {
     mono: 'grayscale contrast-125',
   };
 
-  const startRecording = () => {
-    setIsRecording(true);
-    setRecordProgress(0);
-    const interval = 100;
-    const totalMs = timerDuration * 1000;
-
-    recordIntervalRef.current = window.setInterval(() => {
-      setRecordProgress((prev) => {
-        const next = prev + (interval / totalMs) * 100;
-        if (next >= 100) {
-          stopRecording();
-          return 100;
-        }
-        return next;
-      });
-    }, interval);
-  };
-
   const stopRecording = () => {
-    if (recordIntervalRef.current) {
-      clearInterval(recordIntervalRef.current);
+    if (recordIntervalRef.current !== null) {
+      window.clearInterval(recordIntervalRef.current);
       recordIntervalRef.current = null;
     }
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop();
+      return;
+    }
+
     setIsRecording(false);
-    setIsReadyToPost(true);
-    showToast('تم التقاط الفيديو بنجاح! جاهز للنشر');
+  };
+
+  const startRecording = async (): Promise<void> => {
+    if (isRecording || mediaRecorderRef.current?.state === 'recording') return;
+
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      const message = 'تسجيل الفيديو يتطلب HTTPS ومتصفحاً يدعم الكاميرا والميكروفون.';
+      setCameraError(message);
+      showToast(message);
+      return;
+    }
+
+    if (typeof MediaRecorder === 'undefined') {
+      showToast('تسجيل الفيديو غير مدعوم في هذا المتصفح. يمكنك تحميل فيديو من جهازك بدلاً من ذلك.');
+      return;
+    }
+
+    let stream: MediaStream | null = null;
+
+    try {
+      stopPhotoCamera();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: cameraFacingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: true,
+      });
+
+      if (!stream.getVideoTracks().length) {
+        throw new Error('VIDEO_TRACK_MISSING');
+      }
+
+      const supportedMimeType = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+        'video/mp4',
+      ].find((mimeType) => MediaRecorder.isTypeSupported(mimeType));
+
+      const recorder = new MediaRecorder(
+        stream,
+        supportedMimeType
+          ? { mimeType: supportedMimeType, videoBitsPerSecond: 2_000_000 }
+          : undefined,
+      );
+
+      mediaRecorderRef.current = recorder;
+      recordedChunksRef.current = [];
+      setCameraStream(stream);
+      setCameraError(null);
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data.size > 0) recordedChunksRef.current.push(event.data);
+      };
+
+      recorder.onerror = () => {
+        showToast('حدث خطأ أثناء تسجيل الفيديو. حاول مرة أخرى أو حمّل ملفاً من جهازك.');
+        if (recorder.state !== 'inactive') recorder.stop();
+      };
+
+      recorder.onstop = () => {
+        const chunks = recordedChunksRef.current;
+        recordedChunksRef.current = [];
+        const mimeType = recorder.mimeType || chunks[0]?.type || 'video/webm';
+        const blob = new Blob(chunks, { type: mimeType });
+
+        if (recordIntervalRef.current !== null) {
+          window.clearInterval(recordIntervalRef.current);
+          recordIntervalRef.current = null;
+        }
+
+        stream?.getTracks().forEach((track) => track.stop());
+        setCameraStream(null);
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+
+        if (blob.size < 512) {
+          showToast('لم يتم التقاط فيديو صالح. تحقق من أذونات الكاميرا ثم أعد المحاولة.');
+          setRecordProgress(0);
+          return;
+        }
+
+        const extension = mimeType.includes('mp4') ? 'mp4' : 'webm';
+        const file = new File([blob], `tokfxe-recording-${Date.now()}.${extension}`, {
+          type: mimeType,
+        });
+        const previewUrl = URL.createObjectURL(blob);
+
+        if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = previewUrl;
+
+        setSelectedMediaFiles([file]);
+        setUploadedPhotos([]);
+        setUploadedMediaUrl(previewUrl);
+        setRecordProgress(100);
+        setIsReadyToPost(true);
+        showToast('تم تسجيل الفيديو وحفظ معاينته. أضف الوصف ثم انشره.');
+      };
+
+      recorder.start(1000);
+      setIsRecording(true);
+      setRecordProgress(0);
+
+      const startedAt = Date.now();
+      const durationMs = timerDuration * 1000;
+      recordIntervalRef.current = window.setInterval(() => {
+        const progress = Math.min(100, ((Date.now() - startedAt) / durationMs) * 100);
+        setRecordProgress(progress);
+        if (progress >= 100) stopRecording();
+      }, 100);
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      mediaRecorderRef.current = null;
+      setCameraStream(null);
+      setIsRecording(false);
+
+      const name = error instanceof Error ? error.name : '';
+      const message =
+        name === 'NotAllowedError'
+          ? 'تم رفض إذن الكاميرا أو الميكروفون. اسمح باستخدامهما من إعدادات المتصفح.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'لم يتم العثور على كاميرا أو ميكروفون مناسب.'
+            : name === 'NotReadableError'
+              ? 'الكاميرا أو الميكروفون مستخدم من تطبيق آخر.'
+              : 'تعذر بدء التسجيل. تحقق من أذونات الكاميرا والميكروفون ثم أعد المحاولة.';
+      setCameraError(message);
+      showToast(message);
+    }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -283,7 +403,20 @@ export const CreateModal: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      if (recordIntervalRef.current) clearInterval(recordIntervalRef.current);
+      if (recordIntervalRef.current !== null) {
+        window.clearInterval(recordIntervalRef.current);
+      }
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.onstop = null;
+        try {
+          recorder.stop();
+        } catch {
+          // The stream is stopped below even if the recorder already ended.
+        }
+        recorder.stream.getTracks().forEach((track) => track.stop());
+      }
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     };
   }, []);
 
@@ -341,6 +474,19 @@ export const CreateModal: React.FC = () => {
             />
             <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
               <span className="text-emerald-400">●</span> الكاميرا تعمل
+            </div>
+          </div>
+        ) : createMode === 'video' && isRecording && cameraStream ? (
+          <div className="relative w-full h-full bg-black">
+            <video
+              ref={cameraPreviewRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute top-16 right-4 rounded-full bg-red-600/90 px-3 py-1 text-xs font-bold text-white">
+              ● جارٍ التسجيل
             </div>
           </div>
         ) : uploadedMediaUrl ? (
@@ -498,7 +644,7 @@ export const CreateModal: React.FC = () => {
       </div>
 
       {/* Mode Selector Tabs: فيديو | ألبوم صور | منشور نصي */}
-      {!isReadyToPost && (
+      {!isReadyToPost && !isRecording && (
         <div className="bg-[#07090E]/90 border-t border-white/10 py-2 flex items-center justify-center gap-4 z-20">
           <button
             onClick={() => {
@@ -589,7 +735,10 @@ export const CreateModal: React.FC = () => {
 
               {/* Big Record Button */}
               <button
-                onClick={isRecording ? stopRecording : startRecording}
+                onClick={() => {
+                  if (isRecording) stopRecording();
+                  else void startRecording();
+                }}
                 className="relative group p-1 min-h-[64px] min-w-[64px] flex items-center justify-center focus:outline-none cursor-pointer"
               >
                 <div className="w-18 h-18 rounded-full border-4 border-white/40 flex items-center justify-center p-1">
