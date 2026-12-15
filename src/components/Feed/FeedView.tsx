@@ -209,8 +209,15 @@ export const FeedView: React.FC = () => {
               </h3>
             </div>
             <button
-              onClick={() => setIsSetupLiveModalOpen(true)}
-              className="text-xs text-[#00F2FE] hover:underline font-bold"
+              onClick={() => {
+                if (!isAuthenticated) {
+                  showToast('سجّل الدخول قبل بدء البث المباشر.');
+                  setCurrentTab('auth');
+                  return;
+                }
+                setIsSetupLiveModalOpen(true);
+              }}
+              className="rounded-full border border-violet-300/20 bg-violet-500/10 px-3 py-2 text-xs font-bold text-violet-100 transition-colors hover:bg-violet-500/20"
             >
               + ابدأ بثك الخاص
             </button>
@@ -223,7 +230,7 @@ export const FeedView: React.FC = () => {
               </div>
               <h4 className="text-base font-bold text-white">لا توجد بثوث مباشرة الآن</h4>
               <p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">
-                كن أول من يبدأ بثاً حقيقياً على Tokfxe، وشارك مجتمعك لحظاتك مباشرة.
+                ابدأ بثاً جديداً وشارك مجتمع Tokfxe لحظاتك مباشرة.
               </p>
               <button
                 onClick={() => {
