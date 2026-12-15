@@ -397,7 +397,7 @@ export const ExploreView: React.FC = () => {
           </div>
         </div>
 
-        {/* Trending Hashtags Section */}
+        {TRENDING_TAGS.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -432,6 +432,7 @@ export const ExploreView: React.FC = () => {
             ))}
           </div>
         </div>
+        )}
 
         {/* Suggested Creators Carousel */}
         <div className="space-y-3">
