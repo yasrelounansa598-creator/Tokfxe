@@ -75,6 +75,12 @@ import {
 } from '../services/interactionService';
 import { subscribeToGiftNotifications } from '../services/notificationService';
 import {
+  createContentReport,
+  markContentReportReviewed,
+  subscribeToModerationReports,
+  type StoredContentReport,
+} from '../services/reportService';
+import {
   subscribeToUserConversations,
   subscribeToConversationMessages,
   sendFirestoreDirectMessage,
@@ -208,7 +214,7 @@ interface AppContextType {
   setIsReportModalOpen: (open: boolean) => void;
   reportTarget: { type: 'video' | 'comment' | 'user'; id: string } | null;
   openReportModal: (type: 'video' | 'comment' | 'user', id: string) => void;
-  submitReport: (reason: string, details?: string) => void;
+  submitReport: (reason: string, details?: string) => Promise<void>;
   resolveReport: (reportId: string, action: 'delete_content' | 'ban_user' | 'dismiss') => void;
   blockUser: (creator: Creator) => void;
   unblockUser: (creatorId: string) => void;
@@ -398,18 +404,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [creatorXp, setCreatorXp] = useState<number | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [reports, setReports] = useState<ContentReport[]>(() => {
-    const saved = localStorage.getItem('fextok_reports');
-    if (!saved) return [];
-    try {
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed)
-        ? parsed.filter((report) => !['rep-1', 'rep-2'].includes(String(report?.id || '')))
-        : [];
-    } catch {
-      return [];
+  // Reports are server records; never treat browser-local reports as moderation evidence.
+  const [reports, setReports] = useState<ContentReport[]>([]);
+
+  useEffect(() => {
+    if (!currentUser?.uid || !userProfile.isAdmin || !db) {
+      setReports([]);
+      return;
     }
-  });
+
+    return subscribeToModerationReports(
+      (storedReports: StoredContentReport[]) => {
+        setReports(storedReports.map((report) => ({
+          id: report.id,
+          targetType: report.targetType,
+          targetId: report.targetId,
+          reporterName: report.reporterName,
+          reason: report.reason,
+          details: report.details,
+          timestamp: report.createdAt
+            ? new Date(report.createdAt).toLocaleString('ar-DZ')
+            : '',
+          status: report.status,
+        })));
+      },
+      (error) => console.warn('[Tok Fxe] Moderation reports subscription failed:', error),
+    );
+  }, [currentUser?.uid, userProfile.isAdmin]);
 
   // Live Stream State
   // No local mock rooms: live sessions must come from the authenticated LiveKit service.
@@ -665,9 +686,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshWallet();
   }, [currentUser?.uid]);
 
-  useEffect(() => {
-    localStorage.setItem('fextok_reports', JSON.stringify(reports));
-  }, [reports]);
+
 
 
 
@@ -2651,48 +2670,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsReportModalOpen(true);
   };
 
-  const submitReport = (reason: string, details?: string) => {
+  const submitReport = async (reason: string, details?: string): Promise<void> => {
     if (!reportTarget) return;
-    const newRep: ContentReport = {
-      id: `rep-${Date.now()}`,
-      targetType: reportTarget.type,
-      targetId: reportTarget.id,
-      reporterName: userProfile.name,
-      reason,
-      details,
-      timestamp: 'الآن',
-      status: 'pending',
-    };
-    setReports((prev) => [newRep, ...prev]);
-    setIsReportModalOpen(false);
-    setReportTarget(null);
-    showToast('تم استلام بلاغك وسيقوم فريق الإشراف بمراجعته فوراً 🛡️');
-  };
-
-  const resolveReport = (reportId: string, action: 'delete_content' | 'ban_user' | 'dismiss') => {
-    const rep = reports.find((r) => r.id === reportId);
-    if (!rep) return;
-
-    if (action === 'delete_content') {
-      if (rep.targetType === 'video') {
-        setVideos((prev) => prev.filter((v) => v.id !== rep.targetId));
-      } else if (rep.targetType === 'comment') {
-        setComments((prev) => {
-          const updated: Record<string, CommentItem[]> = {};
-          Object.keys(prev).forEach((vId) => {
-            updated[vId] = prev[vId].filter((c) => c.id !== rep.targetId);
-          });
-          return updated;
-        });
-      }
-      showToast('تمت إزالة المحتوى المخالف بنجاح ✅');
-    } else if (action === 'ban_user') {
-      showToast('تم تعليق وحظر المستخدم المخالف بنجاح 🚫');
-    } else {
-      showToast('تم حفظ البلاغ كبلاغ غير مخالف');
+    if (!currentUser?.uid || !db) {
+      showToast('سجّل الدخول لإرسال بلاغ إلى فريق الإشراف.');
+      return;
     }
 
-    setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status: 'resolved' } : r)));
+    try {
+      await createContentReport({
+        targetType: reportTarget.type,
+        targetId: reportTarget.id,
+        reporterUid: currentUser.uid,
+        reporterName: userProfile.name,
+        reason,
+        details,
+      });
+      setIsReportModalOpen(false);
+      setReportTarget(null);
+      showToast('تم إرسال البلاغ إلى فريق الإشراف بنجاح.');
+    } catch (error) {
+      console.warn('[Tok Fxe] Could not submit content report:', error);
+      showToast('تعذر إرسال البلاغ إلى الخادم. لم يتم حفظه.');
+    }
+  };
+
+  const resolveReport = async (
+    reportId: string,
+    action: 'delete_content' | 'ban_user' | 'dismiss'
+  ): Promise<void> => {
+    if (!currentUser?.uid || !userProfile.isAdmin) {
+      showToast('مراجعة البلاغات متاحة للإدارة فقط.');
+      return;
+    }
+    if (action !== 'dismiss') {
+      showToast('الحذف الإداري والحظر النهائي يحتاجان إلى خدمة خادم مستقلة. لم يتم تنفيذ الإجراء.');
+      return;
+    }
+
+    try {
+      await markContentReportReviewed(reportId, currentUser.uid);
+      showToast('تم تسجيل البلاغ كمُراجع. لم يتم حذف محتوى أو حظر حساب.');
+    } catch (error) {
+      console.warn('[Tok Fxe] Could not mark report as reviewed:', error);
+      showToast('تعذر تحديث حالة البلاغ على الخادم.');
+    }
   };
 
   const blockUser = (creator: Creator) => {
