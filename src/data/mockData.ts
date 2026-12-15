@@ -206,7 +206,7 @@ export const INITIAL_USER: UserProfile = {
   isVerified: true,
   isLive: false,
   isAdmin: false,
-  replays: INITIAL_REPLAYS,
+  replays: [],
   securitySettings: {
     isPrivateAccount: false,
     whoCanComment: 'everyone',
