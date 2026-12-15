@@ -66,10 +66,10 @@
 
 
 /* 2027 luxury violet-blue skin for legacy screens and shared controls. */
-[class*="bg-[#00F2FE]"],
-[class*="bg-[#00D9FF]"],
-[class*="bg-[#FE2C55]"],
-[class*="bg-[#FF00A8]"] {
+[class~="bg-[#00F2FE]"],
+[class~="bg-[#00D9FF]"],
+[class~="bg-[#FE2C55]"],
+[class~="bg-[#FF00A8]"] {
   background-color: transparent !important;
   background-image: var(--tok-gradient) !important;
   color: #fff !important;
