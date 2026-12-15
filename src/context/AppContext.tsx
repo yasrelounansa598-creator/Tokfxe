@@ -761,6 +761,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
 
             if (profile) {
+              // Upgrade older Firebase profiles without overwriting any saved privacy choice.
+              const legacyPreferenceDefaults = {
+                isPrivate: profile.isPrivate ?? false,
+                notificationSettings: profile.notificationSettings ?? INITIAL_USER.notificationSettings,
+                allowDownloadMyVideos:
+                  profile.allowDownloadMyVideos ?? INITIAL_USER.securitySettings.allowDownloadMyVideos,
+                whoCanComment:
+                  profile.whoCanComment ?? INITIAL_USER.securitySettings.whoCanComment,
+                whoCanMessage:
+                  profile.whoCanMessage ?? INITIAL_USER.securitySettings.whoCanMessage,
+                whoCanCall:
+                  profile.whoCanCall ?? INITIAL_USER.securitySettings.whoCanCall,
+              };
+
+              const needsPreferenceMigration =
+                profile.notificationSettings == null
+                || profile.allowDownloadMyVideos == null
+                || profile.whoCanComment == null
+                || profile.whoCanMessage == null
+                || profile.whoCanCall == null;
+
+              if (needsPreferenceMigration) {
+                try {
+                  await updateFirestoreUserProfile(user.uid, legacyPreferenceDefaults);
+                  profile = { ...profile, ...legacyPreferenceDefaults };
+                } catch (migrationError) {
+                  console.warn(
+                    '[Tok Fxe] Could not upgrade legacy privacy preferences:',
+                    migrationError
+                  );
+                }
+              }
+
               setUserProfile((prev) => ({
                 ...prev,
                 id: profile.uid,
