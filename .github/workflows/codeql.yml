@@ -12,10 +12,10 @@
 name: "CodeQL Advanced"
 
 on:
+  # Scan every active branch and stacked pull request, not just main.
   push:
-    branches: [ "main" ]
+    branches: [ '**' ]
   pull_request:
-    branches: [ "main", "design/store-wallet-2027-main" ]
   schedule:
     - cron: '38 11 * * 4'
 
