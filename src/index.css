@@ -64,6 +64,45 @@
 [class*="bg-[#0E131F]"] { background-color: #11152a !important; }
 [class*="shadow-[0_0_"] { box-shadow: 0 8px 24px rgba(91, 79, 210, .2) !important; }
 
+
+/* 2027 luxury violet-blue skin for legacy screens and shared controls. */
+[class*="bg-[#00F2FE]"],
+[class*="bg-[#00D9FF]"],
+[class*="bg-[#FE2C55]"],
+[class*="bg-[#FF00A8]"] {
+  background-color: transparent !important;
+  background-image: var(--tok-gradient) !important;
+  color: #fff !important;
+}
+[class*="border-[#00F2FE]"],
+[class*="border-[#00D9FF]"] {
+  border-color: rgba(77, 168, 255, .48) !important;
+}
+[class*="border-[#FE2C55]"],
+[class*="border-[#FF00A8]"] {
+  border-color: rgba(155, 123, 255, .48) !important;
+}
+[class*="rounded-2xl"][class*="bg-white/5"],
+[class*="rounded-2xl"][class*="bg-white/\[0.03\]"],
+[class*="rounded-xl"][class*="bg-white/5"] {
+  border-color: var(--tok-border);
+}
+input:not([type="file"]),
+textarea,
+select {
+  accent-color: var(--tok-purple);
+}
+input:not([type="file"]):focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: 2px solid rgba(117, 186, 255, .85);
+  outline-offset: 2px;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(155, 123, 255, .28); border-radius: 99px; }
+::-webkit-scrollbar-track { background: transparent; }
+
 /* Restrained motion and accessible focus for low-end devices. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
