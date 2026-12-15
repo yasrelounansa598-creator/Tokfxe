@@ -15,7 +15,6 @@
     --tok-muted: #a5a8c4;
     --tok-gradient: linear-gradient(120deg, #8b5cf6 0%, #536dfe 52%, #35a8ff 100%);
   }
-
   * { box-sizing: border-box; }
   html, body, #root { width: 100%; min-height: 100%; }
   body {
@@ -33,7 +32,6 @@
 
 .font-arabic { font-family: 'Tajawal', 'Cairo', system-ui, sans-serif; }
 .font-heading { font-family: 'Cairo', 'Tajawal', system-ui, sans-serif; }
-
 .text-neon-cyan { color: #75baff; text-shadow: 0 0 10px rgba(77, 168, 255, .32); }
 .text-neon-purple { color: #b59aff; text-shadow: 0 0 10px rgba(155, 123, 255, .32); }
 .text-neon-pink { color: #a78bfa; text-shadow: 0 0 10px rgba(139, 92, 246, .28); }
@@ -55,12 +53,18 @@
   background-clip: text;
   color: transparent;
 }
-.tokfxe-focus-ring:focus-visible {
-  outline: 2px solid var(--tok-blue);
-  outline-offset: 3px;
-}
+.tokfxe-focus-ring:focus-visible { outline: 2px solid var(--tok-blue); outline-offset: 3px; }
 
-/* Motion stays restrained for older phones and reduced-motion users. */
+/* Compatibility layer: recolor legacy screens without touching their data or actions. */
+[class*="text-[#00F2FE]"], [class*="text-[#00D9FF]"] { color: #75baff !important; }
+[class*="text-[#FE2C55]"], [class*="text-[#FF00A8]"] { color: #b59aff !important; }
+[class*="border-[#00F2FE]"], [class*="border-[#00D9FF]"] { border-color: rgba(77, 168, 255, .48) !important; }
+[class*="border-[#FE2C55]"], [class*="border-[#FF00A8]"] { border-color: rgba(155, 123, 255, .48) !important; }
+[class*="bg-[#05070B]"], [class*="bg-[#07090E]"] { background-color: #080914 !important; }
+[class*="bg-[#0E131F]"] { background-color: #11152a !important; }
+[class*="shadow-[0_0_"] { box-shadow: 0 8px 24px rgba(91, 79, 210, .2) !important; }
+
+/* Restrained motion and accessible focus for low-end devices. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
@@ -69,17 +73,9 @@
     transition-duration: .01ms !important;
   }
 }
-
-/* Music micro-interactions; no continuous decorative animation by default. */
-@keyframes marquee {
-  0% { transform: translateX(100%); }
-  100% { transform: translateX(-100%); }
-}
+@keyframes marquee { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
 .animate-marquee { display: inline-block; white-space: nowrap; animation: marquee 12s linear infinite; }
-@keyframes spin-slow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+@keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .animate-spin-slow { animation: spin-slow 5s linear infinite; }
 @keyframes float-note-1 {
   0% { transform: translateY(0) scale(.6) rotate(0deg); opacity: 0; }
