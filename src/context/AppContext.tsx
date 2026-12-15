@@ -348,37 +348,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     diamonds: number;
   } | null>(null);
 
-  // User & Data State
-  const [userProfile, setUserProfile] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem('fextok_user_profile');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return {
-          ...INITIAL_USER,
-          ...parsed,
-          // Never trust persisted client-side role data.
-          isAdmin: false,
-          securitySettings: {
-            ...INITIAL_USER.securitySettings,
-            ...(parsed.securitySettings || {}),
-            // Device/session management is not backed by a trusted session API yet.
-            // Do not display demo sessions from the bundled sample profile.
-            activeSessions: [],
-            blockedUsers: parsed.securitySettings?.blockedUsers || [],
-          },
-          notificationSettings: {
-            ...INITIAL_USER.notificationSettings,
-            ...(parsed.notificationSettings || {}),
-          },
-          replays: Array.isArray(parsed.replays) ? parsed.replays : [],
-        };
-      } catch {
-        return INITIAL_USER;
-      }
-    }
-    return INITIAL_USER;
-  });
+  // User identity and profile fields are loaded from Firebase after authentication.
+  // Do not hydrate a stale profile from this browser after another account was removed.
+  const [userProfile, setUserProfile] = useState<UserProfile>(INITIAL_USER);
 
   // These MP4s are bundled demonstration media, not creator uploads.
   // Exclude them from cached, seeded, Firestore and reposted feed entries.
@@ -631,7 +603,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthReady(true);
       setIsAuthenticated(false);
       setCurrentUser(null);
-      setUserProfile((prev) => ({ ...prev, isAdmin: false }));
+      setUserProfile(INITIAL_USER);
       return;
     }
 
@@ -737,7 +709,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setCurrentUser(null);
         setIsAuthenticated(false);
-        setUserProfile((prev) => ({ ...prev, isAdmin: false }));
+        setUserProfile(INITIAL_USER);
       }
       setIsAuthReady(true);
     });
