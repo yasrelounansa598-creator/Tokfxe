@@ -773,6 +773,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 securitySettings: {
                   ...prev.securitySettings,
                   isPrivateAccount: profile.isPrivate ?? prev.securitySettings.isPrivateAccount,
+                  allowDownloadMyVideos: profile.allowDownloadMyVideos ?? prev.securitySettings.allowDownloadMyVideos,
+                  whoCanComment: profile.whoCanComment ?? prev.securitySettings.whoCanComment,
+                  whoCanMessage: profile.whoCanMessage ?? prev.securitySettings.whoCanMessage,
+                  whoCanCall: profile.whoCanCall ?? prev.securitySettings.whoCanCall,
                 },
                 notificationSettings: profile.notificationSettings ?? prev.notificationSettings,
                 isVerified: profile.isVerified ?? false,
@@ -2620,6 +2624,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           website: updated.website,
           isPrivate: updated.securitySettings.isPrivateAccount,
           notificationSettings: updated.notificationSettings,
+          allowDownloadMyVideos: updated.securitySettings.allowDownloadMyVideos,
+          whoCanComment: updated.securitySettings.whoCanComment,
+          whoCanMessage: updated.securitySettings.whoCanMessage,
+          whoCanCall: updated.securitySettings.whoCanCall,
         }).catch((err) => console.warn('[Tok Fxe] Firestore updateProfile warning:', err));
       }
       return updated;
