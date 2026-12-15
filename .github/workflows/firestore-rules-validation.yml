@@ -9,7 +9,6 @@ on:
       - "firebase.json"
       - ".github/workflows/firestore-rules-validation.yml"
   pull_request:
-    branches: [main]
     paths:
       - "firestore.rules"
       - "firestore.indexes.json"
