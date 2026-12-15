@@ -36,6 +36,51 @@ service cloud.firestore {
         && canAccessPost(get(/databases/$(database)/documents/posts/$(postId)).data);
     }
 
+    function isMutualFriend(targetUserId) {
+      return isFollowingActive(targetUserId)
+        && exists(/databases/$(database)/documents/follows/$(targetUserId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/follows/$(targetUserId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
+    function canCommentOnPost(postId) {
+      let postRef = /databases/$(database)/documents/posts/$(postId);
+      let ownerId = get(postRef).data.userId;
+      let ownerRef = /databases/$(database)/documents/users/$(ownerId);
+      return ownerId == request.auth.uid
+        || !exists(ownerRef)
+        || !('whoCanComment' in get(ownerRef).data)
+        || get(ownerRef).data.whoCanComment == 'everyone'
+        || (get(ownerRef).data.whoCanComment == 'friends' && isMutualFriend(ownerId));
+    }
+
+    function canMessageUser(targetUserId) {
+      let targetRef = /databases/$(database)/documents/users/$(targetUserId);
+      return isSignedIn()
+        && exists(targetRef)
+        && (
+          !('whoCanMessage' in get(targetRef).data)
+          || get(targetRef).data.whoCanMessage == 'everyone'
+          || (get(targetRef).data.whoCanMessage == 'friends' && isMutualFriend(targetUserId))
+        );
+    }
+
+    function canCallUser(targetUserId) {
+      let targetRef = /databases/$(database)/documents/users/$(targetUserId);
+      return isSignedIn()
+        && exists(targetRef)
+        && (
+          !('whoCanCall' in get(targetRef).data)
+          || get(targetRef).data.whoCanCall == 'everyone'
+          || (get(targetRef).data.whoCanCall == 'friends' && isMutualFriend(targetUserId))
+        );
+    }
+
+    function otherConversationParticipant(conversationData) {
+      return conversationData.participantIds[0] == request.auth.uid
+        ? conversationData.participantIds[1]
+        : conversationData.participantIds[0];
+    }
+
     function validNotificationSettings(settings) {
       return settings is map
         && settings.keys().hasOnly([
@@ -239,6 +284,7 @@ service cloud.firestore {
 
         allow create: if isSignedIn()
           && canAccessParentPost(postId)
+          && canCommentOnPost(postId)
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.postId == postId
           && request.resource.data.commentId == commentId
@@ -356,6 +402,7 @@ service cloud.firestore {
         && request.resource.data.callerId == request.auth.uid
         && request.resource.data.receiverId is string
         && request.resource.data.receiverId != request.auth.uid
+        && canCallUser(request.resource.data.receiverId)
         && request.resource.data.callType in ['voice', 'video']
         && request.resource.data.status == 'ringing'
         && request.resource.data.createdAt is string
@@ -474,6 +521,11 @@ service cloud.firestore {
         && data.participantIds[0] != data.participantIds[1]
         && exists(/databases/$(database)/documents/users/$(data.participantIds[0]))
         && exists(/databases/$(database)/documents/users/$(data.participantIds[1]))
+        && canMessageUser(
+          data.participantIds[0] == request.auth.uid
+            ? data.participantIds[1]
+            : data.participantIds[0]
+        )
         && data.createdAt is string
         && data.updatedAt is string
         && data.lastMessage is string
@@ -513,6 +565,11 @@ service cloud.firestore {
             'senderId', 'text', 'mediaType', 'mediaUrl', 'createdAt'
           ])
           && request.resource.data.senderId == request.auth.uid
+          && canMessageUser(
+            otherConversationParticipant(
+              getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data
+            )
+          )
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 2000
           && request.resource.data.mediaType in ['text', 'image', 'video', 'audio']
