@@ -17,6 +17,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
     function isFollowingActive(targetUserId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + targetUserId))
@@ -715,6 +719,44 @@ service cloud.firestore {
     // Collection-group reads for a user's own group membership documents only.
     match /{path=**}/members/{memberId} {
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // 10. User reports: any signed-in member may create their own report;
+    // only verified Firebase admin custom claims may read or review reports.
+    match /reports/{reportId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'targetType', 'targetId', 'reporterUid', 'reporterName',
+          'reason', 'details', 'createdAt', 'status'
+        ])
+        && request.resource.data.targetType in ['video', 'comment', 'user']
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId.size() > 0
+        && request.resource.data.targetId.size() <= 160
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.reporterName is string
+        && request.resource.data.reporterName.size() <= 100
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 120
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 1000
+        && request.resource.data.createdAt is string
+        && request.resource.data.status == 'pending';
+
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'resolution', 'resolvedBy', 'resolvedAt'
+        ])
+        && request.resource.data.status == 'dismissed'
+        && request.resource.data.resolution == 'reviewed'
+        && request.resource.data.resolvedBy == request.auth.uid
+        && request.resource.data.resolvedAt is string;
+
+      allow delete: if false;
     }
 
     // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)
