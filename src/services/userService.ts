@@ -38,6 +38,10 @@ export interface FirestoreUserProfile {
     liveStreams: boolean;
     gifts: boolean;
   };
+  allowDownloadMyVideos?: boolean;
+  whoCanComment?: 'everyone' | 'friends' | 'no_one';
+  whoCanMessage?: 'everyone' | 'friends' | 'no_one';
+  whoCanCall?: 'everyone' | 'friends' | 'no_one';
 }
 
 /**
@@ -131,6 +135,10 @@ export async function createUserProfileWithUniqueUsername(
           liveStreams: true,
           gifts: true,
         },
+        allowDownloadMyVideos: true,
+        whoCanComment: 'everyone',
+        whoCanMessage: 'everyone',
+        whoCanCall: 'friends',
       };
 
       // 3. Atomically write reservation and user profile
