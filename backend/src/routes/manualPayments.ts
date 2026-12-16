@@ -258,6 +258,11 @@ export function createManualPaymentsRouter(auth: Auth): Router {
         await client.query('ROLLBACK');
         res.status(409).json({ error: { code: 'ORDER_NOT_APPROVABLE', message: 'الطلب ليس في حالة انتظار المراجعة.' } }); return;
       }
+      if (order.firebase_uid === actor.uid) {
+        await client.query('ROLLBACK');
+        res.status(403).json({ error: { code: 'SELF_REVIEW_NOT_ALLOWED', message: 'لا يمكن للمشرف اعتماد طلب الدفع الخاص بحسابه.' } });
+        return;
+      }
       await client.query('INSERT INTO wallet_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [order.user_id]);
       const totalCoins = Number(order.coins) + Number(order.bonus_coins);
       await client.query('UPDATE wallet_accounts SET coin_balance=coin_balance+$1,updated_at=NOW() WHERE user_id=$2', [totalCoins,order.user_id]);
@@ -287,6 +292,21 @@ export function createManualPaymentsRouter(auth: Auth): Router {
     const client = await getPool().connect();
     try {
       await client.query('BEGIN');
+      const locked = await client.query(
+        `SELECT o.id,o.status,u.firebase_uid FROM manual_payment_orders o JOIN users u ON u.id=o.user_id
+         WHERE o.id=$1 FOR UPDATE OF o`, [req.params.id]
+      );
+      const order = locked.rows[0];
+      if (!order || order.status !== 'submitted') {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: { code: 'ORDER_NOT_REJECTABLE', message: 'الطلب ليس في حالة انتظار المراجعة.' } });
+        return;
+      }
+      if (order.firebase_uid === actor.uid) {
+        await client.query('ROLLBACK');
+        res.status(403).json({ error: { code: 'SELF_REVIEW_NOT_ALLOWED', message: 'لا يمكن للمشرف مراجعة طلب الدفع الخاص بحسابه.' } });
+        return;
+      }
       const updated = await client.query(
         `UPDATE manual_payment_orders SET status='rejected',admin_note=$1,reviewed_by=$2,reviewed_at=NOW(),updated_at=NOW()
          WHERE id=$3 AND status='submitted' RETURNING id`, [parsed.data.note,actor.uid,req.params.id]
