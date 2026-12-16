@@ -35,3 +35,10 @@ This change removes email addresses from public `users/{uid}` documents and stor
 - Backend Admin SDK access bypasses Firestore client rules and remains responsible for trusted server-side synchronization.
 
 If migration fails, keep existing rules in place, investigate, and rerun the idempotent migration. Do not partially deploy the new rules.
+
+## Public-repository and local secret handling
+
+- Keep the Firebase Admin service-account JSON outside the repository. The Docker Compose bind mount reads its host path from `TOKFXE_FIREBASE_SERVICE_ACCOUNT_FILE`; set it in the root `.env` file or use the default under `$HOME/.config/tokfxe/`.
+- Never place service-account JSON, LiveKit API secrets, PostgreSQL passwords, signing keys, TLS private keys, or GitHub tokens in tracked files.
+- If a credential was ever committed (even if later deleted), treat it as compromised: revoke/rotate it at its provider and remove it from Git history using a coordinated history rewrite. Deleting the current file alone does not remove historical copies.
+- The Firebase Web API key in the client application is a public client identifier, not a service-account secret. Restrict it to the required APIs and allowed application origins in Google Cloud Console; enforce Firebase Security Rules and App Check independently.
