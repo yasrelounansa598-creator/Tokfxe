@@ -11,13 +11,14 @@ import {
   limit,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase/firestore';
+import { auth } from '../firebase/config';
 
 export interface FirestoreUserProfile {
   uid: string;
   displayName: string;
   username: string;
   usernameLowercase: string;
-  email: string;
+  email?: string;
   photoURL: string;
   bio: string;
   createdAt: string;
@@ -90,13 +91,15 @@ export async function createUserProfileWithUniqueUsername(
 
   const userRef = doc(db, 'users', uid);
   const usernameRef = doc(db, 'usernames', usernameLower);
+  const privateUserRef = doc(db, 'privateUsers', uid);
 
   try {
     const profile = await runTransaction(db, async (transaction) => {
       // 0. Check if user profile already exists
       const userSnap = await transaction.get(userRef);
       if (userSnap.exists()) {
-        return userSnap.data() as FirestoreUserProfile;
+        const existing = userSnap.data() as FirestoreUserProfile;
+        return { ...existing, email: uid === auth?.currentUser?.uid ? auth.currentUser.email || '' : undefined };
       }
 
       // 1. Check if username is already claimed
@@ -150,7 +153,13 @@ export async function createUserProfileWithUniqueUsername(
         });
       }
 
-      transaction.set(userRef, newProfile);
+      const { email: privateEmail, ...publicProfile } = newProfile;
+      transaction.set(userRef, publicProfile);
+      transaction.set(privateUserRef, {
+        email: privateEmail,
+        createdAt: now,
+        updatedAt: now,
+      });
       return newProfile;
     });
 
@@ -182,7 +191,11 @@ export async function getUserProfile(uid: string): Promise<FirestoreUserProfile 
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (snap.exists()) {
-      return snap.data() as FirestoreUserProfile;
+      const profile = snap.data() as FirestoreUserProfile;
+      return {
+        ...profile,
+        email: auth?.currentUser?.uid === uid ? auth?.currentUser?.email || '' : undefined,
+      };
     }
     return null;
   } catch (error) {
