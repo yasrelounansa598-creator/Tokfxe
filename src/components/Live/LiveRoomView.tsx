@@ -21,6 +21,7 @@ import { useApp } from '../../context/AppContext';
 import { GiftDrawer } from './GiftDrawer';
 import { InviteCoHostDrawer } from './InviteCoHostDrawer';
 import { EndStreamModal } from './EndStreamModal';
+import { LiveKitStage } from './LiveKitStage';
 
 interface FloatingHeartItem {
   id: number;
@@ -35,6 +36,7 @@ export const LiveRoomView: React.FC = () => {
     leaveLiveRoom,
     isBroadcasting,
     userCameraStream,
+    liveKitRoom,
     switchLiveCamera,
     activeLiveComments,
     activeGiftBanner,
@@ -134,16 +136,13 @@ export const LiveRoomView: React.FC = () => {
                 muted
                 className="w-full h-full object-cover"
               />
-            ) : (
-              <video
-                src={activeLiveRoom.streamUrl || '/videos/fextok_cyber_city.mp4'}
-                autoPlay
-                loop
-                playsInline
-                muted={isAudioMuted}
-                className="w-full h-full object-cover"
-              />
-            )}
+            ) : liveKitRoom ? (
+                <LiveKitStage room={liveKitRoom} />
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center bg-black text-slate-400 text-sm">
+                  جارِ الاتصال بالبث المباشر...
+                </div>
+              )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/70 pointer-events-none" />
           </div>
         ) : (
@@ -159,15 +158,12 @@ export const LiveRoomView: React.FC = () => {
                   muted
                   className="w-full h-full object-cover"
                 />
+              ) : liveKitRoom ? (
+                <LiveKitStage room={liveKitRoom} />
               ) : (
-                <video
-                  src={activeLiveRoom.streamUrl || '/videos/fextok_cyber_city.mp4'}
-                  autoPlay
-                  loop
-                  playsInline
-                  muted={isAudioMuted}
-                  className="w-full h-full object-cover"
-                />
+                <div className="absolute inset-0 flex items-center justify-center bg-black text-slate-400 text-sm">
+                  جارِ الاتصال بالبث المباشر...
+                </div>
               )}
               <div className="absolute top-16 right-3 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1">
                 <span>{activeLiveRoom.host.name}</span>
