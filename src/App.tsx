@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { BottomNav } from './components/Navigation/BottomNav';
 import { FeedView } from './components/Feed/FeedView';
@@ -26,66 +27,89 @@ import { FollowRequestsModal } from './components/Profile/FollowRequestsModal';
 import { Toast } from './components/Common/Toast';
 import { AndroidSplashScreen } from './components/Common/AndroidSplashScreen';
 import { AuthPage } from './components/Auth/AuthPage';
+import { WelcomePage } from './components/Welcome/WelcomePage';
+import { TermsPage } from './components/Legal/TermsPage';
 
 const AppContent: React.FC = () => {
-  const { currentTab, activeLiveRoom, isAuthenticated, setCurrentTab } = useApp();
+  const { currentTab, activeLiveRoom, isAuthenticated, isAuthReady, setCurrentTab } = useApp();
+  const [showWelcome, setShowWelcome] = useState(true);
+  const [showTerms, setShowTerms] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+
+  const openAuth = (mode: 'login' | 'signup') => {
+    setAuthMode(mode);
+    setShowTerms(false);
+    setShowWelcome(false);
+    setCurrentTab('auth');
+  };
+
+  const enterAsGuest = () => {
+    setShowTerms(false);
+    setShowWelcome(false);
+    setCurrentTab('feed');
+  };
 
   return (
-    <div className="fixed inset-0 w-full h-full bg-[#05070B] text-white flex flex-col overflow-hidden font-arabic select-none antialiased">
-      {/* Android Native Cold-Start Splash Screen */}
+    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[#080914] font-arabic text-white antialiased">
       <AndroidSplashScreen />
 
-      {/* Fullscreen Live Broadcast / Spectator Room */}
-      {activeLiveRoom ? (
+      {!isAuthReady ? (
+        <div className="h-full w-full" aria-label="جاري تحميل Tokfxe" />
+      ) : activeLiveRoom ? (
         <LiveRoomView />
       ) : currentTab === 'auth' ? (
-        <AuthPage onSuccess={() => setCurrentTab('feed')} />
+        <div className="relative h-full w-full">
+          <AuthPage initialMode={authMode} onSuccess={() => setCurrentTab('feed')} />
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentTab('feed');
+              setShowWelcome(true);
+            }}
+            className="absolute right-4 top-4 z-[60] inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#101326]/90 px-3 py-2 text-xs font-bold text-slate-200 shadow-lg backdrop-blur"
+          >
+            <ArrowRight className="h-4 w-4" /> العودة للترحيب
+          </button>
+        </div>
+      ) : !isAuthenticated && showWelcome ? (
+        showTerms ? (
+          <TermsPage onBack={() => setShowTerms(false)} />
+        ) : (
+          <WelcomePage
+            onLogin={() => openAuth('login')}
+            onSignup={() => openAuth('signup')}
+            onExplore={enterAsGuest}
+            onTerms={() => setShowTerms(true)}
+          />
+        )
       ) : (
         <>
-          {/* Active Tab Screen */}
-          <main className="flex-1 w-full h-full relative overflow-hidden">
+          <main className="relative h-full w-full flex-1 overflow-hidden">
             {currentTab === 'feed' && <FeedView />}
             {currentTab === 'explore' && <ExploreView />}
-            {currentTab === 'create' &&
-              (isAuthenticated ? (
-                <CreateModal />
-              ) : (
-                <AuthPage onSuccess={() => setCurrentTab('create')} />
-              ))}
-            {currentTab === 'inbox' &&
-              (isAuthenticated ? (
-                <InboxView />
-              ) : (
-                <AuthPage onSuccess={() => setCurrentTab('inbox')} />
-              ))}
+            {currentTab === 'create' && (
+              isAuthenticated ? <CreateModal /> : <AuthPage initialMode="login" onSuccess={() => setCurrentTab('create')} />
+            )}
+            {currentTab === 'inbox' && (
+              isAuthenticated ? <InboxView /> : <AuthPage initialMode="login" onSuccess={() => setCurrentTab('inbox')} />
+            )}
             {currentTab === 'profile' && <ProfileView />}
           </main>
-
-          {/* Bottom Navigation (strictly inside the app at the very bottom) */}
           {currentTab !== 'create' && <BottomNav />}
         </>
       )}
 
-      {/* Live Stream Setup Modal */}
       <LiveStreamModal />
-
-      {/* Calling Overlays */}
       <IncomingCallModal />
       <ActiveCallModal />
-
-      {/* Auth, Wallet, Settings & Admin Modals */}
       <AuthModal />
       <WalletModal />
       <SettingsModal />
       <AdminPanelModal />
-
-      {/* Safety & Social Modals */}
       <ReportModal />
       <FollowersModal />
       <UserProfileModal />
       <FollowRequestsModal />
-
-      {/* Global Toast Notifications */}
       <Toast />
     </div>
   );
