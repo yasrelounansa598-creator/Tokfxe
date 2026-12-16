@@ -70,6 +70,9 @@ This release is designed to run on the user's current Docker host. It does not r
 
 No payment destination, personal CCP identifier, password, PIN, OTP, or service-account key is stored in source control. No production migration, deployment, or real-money test is performed by a code change alone.
 
+
+- Keep the Firebase Admin service-account JSON outside the public repository. The Docker Compose service mounts it read-only using `TOKFXE_FIREBASE_SERVICE_ACCOUNT_FILE`; set that variable in the root `.env` file, or use the default file under `$HOME/.config/tokfxe/`.
+
 ## API abuse protection
 
 The manual-payment router first applies a 3,000 requests/minute IP-based safety cap before Firebase token verification. After authentication, it applies per-user fixed-window limits: 120 requests/minute across the router, 60/minute for read routes, 5/minute for order creation and transfer submission, and 30/minute for administrator routes. The in-process store is bounded and resets automatically after each window. Because limits are process-local, deployments with multiple API replicas must use a shared rate-limit store or equivalent trusted reverse-proxy limits.
