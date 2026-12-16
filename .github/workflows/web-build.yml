@@ -22,7 +22,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-alpine
+        # Use Docker's verified public ECR mirror to avoid Docker Hub auth failures on hosted runners.
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_DB: tokfxe
           POSTGRES_USER: tokfxe
