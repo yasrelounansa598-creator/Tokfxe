@@ -144,3 +144,60 @@ export async function addCommunityPostComment(input: {
     username: input.username.slice(0, 30), text, createdAt: new Date().toISOString(),
   });
 }
+
+
+export interface CommunityMessage {
+  id: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  avatar: string;
+  text: string;
+  createdAt: string;
+}
+
+/** Subscribe to the newest public-group chat messages in chronological order. */
+export function subscribeToCommunityMessages(
+  groupId: string,
+  callback: (messages: CommunityMessage[]) => void,
+): () => void {
+  if (!db || !groupId) { callback([]); return () => {}; }
+  const q = query(
+    collection(db, 'groups', groupId, 'messages'),
+    orderBy('createdAt', 'desc'),
+    limit(100),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => callback(
+      snapshot.docs
+        .map((item) => ({ id: item.id, ...item.data() } as CommunityMessage))
+        .reverse(),
+    ),
+    (error) => {
+      console.warn('[Tok Fxe] Community chat subscription failed:', error);
+      callback([]);
+    },
+  );
+}
+
+export async function sendCommunityMessage(input: {
+  groupId: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  avatar: string;
+  text: string;
+}): Promise<void> {
+  if (!db) throw new Error('خدمة المحادثات الجماعية غير متاحة.');
+  const text = input.text.trim();
+  if (!text || text.length > 1000) throw new Error('يجب أن تكون الرسالة بين حرف واحد و1000 حرف.');
+  await addDoc(collection(db, 'groups', input.groupId, 'messages'), {
+    userId: input.userId,
+    displayName: input.displayName.slice(0, 80),
+    username: input.username.slice(0, 30),
+    avatar: input.avatar.slice(0, 2048),
+    text,
+    createdAt: new Date().toISOString(),
+  });
+}
