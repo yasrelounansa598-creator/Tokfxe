@@ -12,6 +12,7 @@ import { ExploreView } from './components/Explore/ExploreView';
 import { CreateModal } from './components/Create/CreateModal';
 import { InboxView } from './components/Inbox/InboxView';
 import { ProfileView } from './components/Profile/ProfileView';
+import { GroupsView } from './components/Groups/GroupsView';
 import { LiveRoomView } from './components/Live/LiveRoomView';
 import { LiveStreamModal } from './components/Live/LiveStreamModal';
 import { IncomingCallModal } from './components/Calling/IncomingCallModal';
@@ -87,6 +88,7 @@ const AppContent: React.FC = () => {
           <main className="relative h-full w-full flex-1 overflow-hidden">
             {currentTab === 'feed' && <FeedView />}
             {currentTab === 'explore' && <ExploreView />}
+            {currentTab === 'groups' && <GroupsView />}
             {currentTab === 'create' && (
               isAuthenticated ? <CreateModal /> : <AuthPage initialMode="login" onSuccess={() => setCurrentTab('create')} />
             )}
