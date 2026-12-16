@@ -6,6 +6,7 @@ import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { getPool } from '../db/pool.js';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 import { logger } from '../utils/logger.js';
+import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const createSchema = z.object({
   title: z.string().trim().min(1).max(255),
@@ -72,7 +73,10 @@ function currentUser(res: import('express').Response): AuthenticatedUser {
 
 export function createLiveRouter(auth: Auth): Router {
   const router = Router();
-  router.use(requireAuth(auth));
+  router.use(
+    requireAuth(auth),
+    userRateLimit({ scope: 'live-api', maxRequests: 120, windowMs: 60_000 }),
+  );
 
   // عرض البثوث العامة النشطة
   router.get('/streams', async (_req, res) => {
@@ -143,7 +147,10 @@ export function createLiveRouter(auth: Auth): Router {
   });
 
   // بدء بث جديد وإصدار رمز المضيف
-  router.post('/streams', async (req, res) => {
+  router.post(
+    '/streams',
+    userRateLimit({ scope: 'live-create', maxRequests: 3, windowMs: 60_000 }),
+    async (req, res) => {
     const parsed = createSchema.safeParse(req.body);
 
     if (!parsed.success) {
@@ -178,7 +185,7 @@ export function createLiveRouter(auth: Auth): Router {
       transactionStarted = true;
 
       const userResult = await client.query(
-        'SELECT id FROM users WHERE firebase_uid = $1',
+        'SELECT id FROM users WHERE firebase_uid = $1 FOR UPDATE',
         [user.uid],
       );
 
@@ -382,7 +389,10 @@ export function createLiveRouter(auth: Auth): Router {
   });
 
   // حفظ تعليق في قاعدة البيانات
-  router.post('/streams/:streamUid/comments', async (req, res) => {
+  router.post(
+    '/streams/:streamUid/comments',
+    userRateLimit({ scope: 'live-comments', maxRequests: 30, windowMs: 60_000 }),
+    async (req, res) => {
     const parsed = commentSchema.safeParse(req.body);
 
     if (!parsed.success) {
