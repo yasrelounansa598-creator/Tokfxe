@@ -122,7 +122,7 @@ service cloud.firestore {
 
       allow create: if isOwner(userId)
         && request.resource.data.keys().hasOnly([
-          'uid', 'displayName', 'username', 'usernameLowercase', 'email',
+          'uid', 'displayName', 'username', 'usernameLowercase',
           'photoURL', 'bio', 'createdAt', 'updatedAt', 'isPrivate',
           'followersCount', 'followingCount', 'postsCount', 'isVerified',
           'notificationSettings', 'allowDownloadMyVideos', 'whoCanComment',
@@ -133,7 +133,6 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
         && request.resource.data.username is string
-        && request.resource.data.email is string
         && request.resource.data.followersCount == 0
         && request.resource.data.followingCount == 0
         && request.resource.data.postsCount == 0
@@ -141,6 +140,7 @@ service cloud.firestore {
         && request.resource.data.usernameLowercase == request.resource.data.username.lower();
 
       allow update: if isOwner(userId)
+        && !('email' in request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.followersCount == resource.data.followersCount
@@ -175,6 +175,20 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+    }
+
+    // Private account data is visible only to its owner.
+    match /privateUsers/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['email', 'createdAt', 'updatedAt'])
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 320
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt is string
+        && request.resource.data.updatedAt is string;
+      allow update, delete: if false;
     }
 
     // -------------------------------------------------
@@ -333,49 +347,18 @@ service cloud.firestore {
     // 4. Follows
     // -------------------------------------------------
     match /follows/{followId} {
-      // Deterministic relationship IDs let either participant check a missing edge.
-      allow get: if isSignedIn() && followId.matches('^' + request.auth.uid + '_.*');
-      allow get: if isSignedIn() && followId.matches('.*_' + request.auth.uid + '$');
+      // Participants may read relationships; all writes go through the authenticated backend.
       allow get: if isSignedIn() && (
-        resource.data.followerId == request.auth.uid
+        followId.matches('^' + request.auth.uid + '_.*')
+        || followId.matches('.*_' + request.auth.uid + '$')
+        || resource.data.followerId == request.auth.uid
         || resource.data.followingId == request.auth.uid
       );
       allow list: if isSignedIn() && (
         resource.data.followerId == request.auth.uid
         || resource.data.followingId == request.auth.uid
       );
-
-      allow create: if isSignedIn()
-        && request.resource.data.followerId == request.auth.uid
-        && request.resource.data.followerId != request.resource.data.followingId
-        && followId == (request.resource.data.followerId + '_' + request.resource.data.followingId)
-        && request.resource.data.createdAt is string
-        && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-        && (
-          (
-            get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == true
-            && request.resource.data.status == 'pending'
-          )
-          || (
-            get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == false
-            && request.resource.data.status == 'active'
-          )
-        );
-
-      allow update: if isSignedIn()
-        && resource.data.followingId == request.auth.uid
-        && request.resource.data.followerId == resource.data.followerId
-        && request.resource.data.followingId == resource.data.followingId
-        && request.resource.data.createdAt == resource.data.createdAt
-        && resource.data.status == 'pending'
-        && request.resource.data.status == 'active'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
-
-      allow delete: if isSignedIn() && (
-        ('followerId' in resource.data && resource.data.followerId == request.auth.uid)
-        || followId.matches('^' + request.auth.uid + '_.*$')
-        || ('followingId' in resource.data && resource.data.followingId == request.auth.uid)
-      );
+      allow create, update, delete: if false;
     }
 
     // -------------------------------------------------
