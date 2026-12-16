@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, Plus, Send, ArrowRight, MessageCircle, Lock, Radio, Loader2, Sparkles } from 'lucide-react';
+import { Users, Plus, Send, MessageCircle, Lock, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import type { CommunityGroup, CommunityPost } from '../../services/groupService';
 import {
-  CommunityGroup,
-  CommunityPost,
   subscribeToPublicGroups,
   subscribeToUserCommunityMemberships,
   subscribeToCommunityPosts,
