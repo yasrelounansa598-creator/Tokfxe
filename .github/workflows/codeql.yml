@@ -19,6 +19,12 @@ on:
   schedule:
     - cron: '38 11 * * 4'
 
+# Keep only the newest analysis for each branch/ref. Older queued or running
+# analyses are superseded by newer commits and waste limited hosted runners.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
