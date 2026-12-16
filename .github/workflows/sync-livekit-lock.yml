@@ -29,8 +29,8 @@ jobs:
           node-version: 24.12.0
           cache: npm
 
-      - name: Regenerate root lockfile without running package scripts
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Install dependencies and regenerate root lockfile without running package scripts
+        run: npm install --ignore-scripts --no-audit --no-fund
 
       - name: Commit updated lockfile when needed
         run: |
