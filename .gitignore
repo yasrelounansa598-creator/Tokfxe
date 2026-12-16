@@ -12,3 +12,15 @@ coverage/
 wget-log
 *-lh package-lock.json
 firestore.rules.bak*
+
+# Private credentials, signing material, and local secret directories.
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*service-account*.json
+*firebase-adminsdk*.json
+/credentials/
+/secrets/
