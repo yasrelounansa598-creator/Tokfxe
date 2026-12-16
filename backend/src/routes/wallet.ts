@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -31,7 +32,11 @@ function level(xp:number):number{return Math.min(50,Math.floor(Math.sqrt(Math.ma
 
 export function createWalletRouter(auth:Auth):Router{
  const router=Router();
- router.use(requireAuth(auth),userRateLimit({scope:'wallet-api',maxRequests:120,windowMs:60_000}));
+ router.use(
+  requireAuth(auth),
+  rateLimit({windowMs:60_000,limit:120,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false}),
+  userRateLimit({scope:'wallet-api',maxRequests:120,windowMs:60_000}),
+ );
  const purchaseRateLimit=rateLimit({windowMs:60_000,limit:10,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
  const sendRateLimit=rateLimit({windowMs:60_000,limit:20,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
  router.get('/',async(_req,res)=>{try{
