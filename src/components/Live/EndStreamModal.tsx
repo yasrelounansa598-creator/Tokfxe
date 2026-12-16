@@ -1,15 +1,14 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Trophy, Clock, Users, Heart, Gem, Download, CheckCircle, ArrowLeft } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const EndStreamModal: React.FC = () => {
   const { isEndStreamModalOpen, lastStreamSummary, confirmEndStreamAndSave, showToast } = useApp();
-  const [saveToProfile, setSaveToProfile] = useState(true);
 
   if (!isEndStreamModalOpen || !lastStreamSummary) return null;
 
   const handleDownload = () => {
-    showToast('جارِ تجهيز ملف الفيديو للتحميل 📥');
+    showToast('تنزيل التسجيل غير متاح حالياً لأن التسجيل السحابي لم يُفعّل بعد.');
   };
 
   return (
@@ -59,18 +58,10 @@ export const EndStreamModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Save Replay Checkbox */}
-        <div className="flex items-center justify-between p-3 rounded-xl bg-white/5 border border-white/10 text-right">
-          <label className="text-xs text-white font-medium cursor-pointer" htmlFor="save-check">
-            حفظ تسجيل البث في تبويب الملف الشخصي
-          </label>
-          <input
-            id="save-check"
-            type="checkbox"
-            checked={saveToProfile}
-            onChange={(e) => setSaveToProfile(e.target.checked)}
-            className="w-4 h-4 accent-[#FE2C55] cursor-pointer"
-          />
+        <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-right">
+          <p className="text-xs text-slate-300">
+            التسجيل التلقائي وإعادة مشاهدة البث غير متاحين بعد. يلزم تفعيل خدمة التسجيل السحابي أولاً.
+          </p>
         </div>
 
         {/* Buttons */}
@@ -84,10 +75,10 @@ export const EndStreamModal: React.FC = () => {
           </button>
 
           <button
-            onClick={() => confirmEndStreamAndSave(saveToProfile)}
+            onClick={() => void confirmEndStreamAndSave(false)}
             className="w-full py-3.5 rounded-xl bg-neon-gradient text-white text-xs font-extrabold shadow-neon-glow active:scale-98 transition-transform cursor-pointer"
           >
-            العودة إلى الصفحة الرئيسية
+            إنهاء البث والعودة إلى الصفحة الرئيسية
           </button>
         </div>
       </div>
