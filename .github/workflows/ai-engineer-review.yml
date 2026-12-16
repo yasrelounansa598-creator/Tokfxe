@@ -51,5 +51,4 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: openai/gpt-oss-120b
-          GITHUB_STEP_SUMMARY: ${{ github.step_summary }}
         run: node scripts/ai-engineer-review.mjs
