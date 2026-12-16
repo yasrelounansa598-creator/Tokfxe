@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Users, Plus, Send, MessageCircle, Lock, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { CommunityGroup, CommunityPost } from '../../services/groupService';
+import type { CommunityGroup, CommunityPost, CommunityMessage } from '../../services/groupService';
 import {
   subscribeToPublicGroups,
   subscribeToUserCommunityMemberships,
   subscribeToCommunityPosts,
+  subscribeToCommunityMessages,
+  sendCommunityMessage,
   createCommunityGroup,
   joinCommunityGroup,
   createCommunityPost,
@@ -17,6 +19,8 @@ export const GroupsView: React.FC = () => {
   const [memberships, setMemberships] = useState<string[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [messages, setMessages] = useState<CommunityMessage[]>([]);
+  const [chatText, setChatText] = useState('');
   const [groupName, setGroupName] = useState('');
   const [groupDescription, setGroupDescription] = useState('');
   const [postText, setPostText] = useState('');
@@ -43,6 +47,14 @@ export const GroupsView: React.FC = () => {
       return;
     }
     return subscribeToCommunityPosts(selectedGroupId, setPosts);
+  }, [selectedGroupId]);
+
+  useEffect(() => {
+    if (!selectedGroupId) {
+      setMessages([]);
+      return;
+    }
+    return subscribeToCommunityMessages(selectedGroupId, setMessages);
   }, [selectedGroupId]);
 
   const selectedGroup = useMemo(
@@ -82,6 +94,24 @@ export const GroupsView: React.FC = () => {
       showToast(error instanceof Error ? error.message : 'تعذر إنشاء المجموعة.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleSendMessage = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedGroup || !currentUser?.uid || !isMember || !chatText.trim()) return;
+    try {
+      await sendCommunityMessage({
+        groupId: selectedGroup.id,
+        userId: currentUser.uid,
+        displayName: userProfile.name,
+        username: userProfile.username,
+        avatar: userProfile.avatar,
+        text: chatText,
+      });
+      setChatText('');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال الرسالة.');
     }
   };
 
@@ -181,6 +211,29 @@ export const GroupsView: React.FC = () => {
                     </article>
                   ))}
                 </div>
+                <section className="mt-6 overflow-hidden rounded-2xl border border-violet-300/15 bg-black/20">
+                  <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                    <div><h3 className="text-sm font-extrabold">الدردشة العامة</h3><p className="mt-1 text-[10px] text-slate-500">رسائل المجموعة المباشرة</p></div>
+                    <span className="rounded-full bg-violet-400/10 px-2 py-1 text-[10px] text-violet-200">عام</span>
+                  </div>
+                  <div className="max-h-72 space-y-3 overflow-y-auto p-4">
+                    {messages.length === 0 ? <p className="py-8 text-center text-xs text-slate-500">لا توجد رسائل بعد. ابدأ المحادثة.</p> : messages.map((message) => (
+                      <article key={message.id} className="flex items-start gap-2">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-violet-400/15 text-xs text-violet-100">{message.avatar ? <img src={message.avatar} alt="" className="h-full w-full object-cover" /> : message.displayName.slice(0,1)}</div>
+                        <div className="min-w-0 flex-1 rounded-2xl bg-white/[0.045] px-3 py-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-bold">{message.displayName}</span><time className="text-[9px] text-slate-500">{new Date(message.createdAt).toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })}</time></div>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-6 text-slate-200">{message.text}</p>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  {isMember ? (
+                    <form onSubmit={handleSendMessage} className="flex gap-2 border-t border-white/10 p-3">
+                      <input value={chatText} onChange={(event) => setChatText(event.target.value)} maxLength={1000} required placeholder="اكتب رسالة للمجموعة…" className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#080914] px-3 py-3 text-xs outline-none focus:border-violet-300/50" />
+                      <button disabled={!chatText.trim()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-blue-500 disabled:opacity-40" aria-label="إرسال الرسالة"><Send className="h-4 w-4" /></button>
+                    </form>
+                  ) : <p className="border-t border-white/10 p-3 text-center text-[11px] text-slate-500">انضم إلى المجموعة لإرسال الرسائل.</p>}
+                </section>
               </>
             ) : (
               <div className="flex min-h-[380px] flex-col items-center justify-center text-center">
