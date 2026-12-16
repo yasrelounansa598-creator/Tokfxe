@@ -179,7 +179,7 @@ export const FeedView: React.FC = () => {
               }
               setIsSetupLiveModalOpen(true);
             }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-600/30 border border-red-500/60 text-white text-[11px] font-bold shadow-[0_0_12px_rgba(239,68,68,0.4)] active:scale-95 transition-all cursor-pointer"
+            className="flex items-center gap-1 rounded-full border border-violet-300/25 bg-gradient-to-r from-violet-500/25 to-blue-500/20 px-3 py-1.5 text-[11px] font-bold text-white shadow-[0_8px_22px_rgba(83,109,254,.18)] transition-all active:scale-95 cursor-pointer"
             title="بدء بث مباشر"
           >
             <Radio className="w-3.5 h-3.5 text-red-400 animate-pulse" />
@@ -209,13 +209,44 @@ export const FeedView: React.FC = () => {
               </h3>
             </div>
             <button
-              onClick={() => setIsSetupLiveModalOpen(true)}
-              className="text-xs text-[#00F2FE] hover:underline font-bold"
+              onClick={() => {
+                if (!isAuthenticated) {
+                  showToast('سجّل الدخول قبل بدء البث المباشر.');
+                  setCurrentTab('auth');
+                  return;
+                }
+                setIsSetupLiveModalOpen(true);
+              }}
+              className="rounded-full border border-violet-300/20 bg-violet-500/10 px-3 py-2 text-xs font-bold text-violet-100 transition-colors hover:bg-violet-500/20"
             >
               + ابدأ بثك الخاص
             </button>
           </div>
 
+          {liveRooms.length === 0 ? (
+            <div className="mx-auto flex w-full max-w-md flex-col items-center rounded-3xl border border-violet-300/15 bg-gradient-to-br from-[#171831] via-[#11152b] to-[#0b1020] px-6 py-10 text-center shadow-[0_18px_50px_rgba(0,0,0,.25)]">
+              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-violet-300/20 bg-gradient-to-br from-violet-500/20 to-blue-500/15 text-violet-200">
+                <Radio className="h-7 w-7" />
+              </div>
+              <h4 className="text-base font-bold text-white">لا توجد بثوث مباشرة الآن</h4>
+              <p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">
+                ابدأ بثاً جديداً وشارك مجتمع Tokfxe لحظاتك مباشرة.
+              </p>
+              <button
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    showToast('سجّل الدخول قبل بدء البث المباشر.');
+                    setCurrentTab('auth');
+                    return;
+                  }
+                  setIsSetupLiveModalOpen(true);
+                }}
+                className="mt-5 rounded-xl bg-gradient-to-r from-violet-500 to-blue-500 px-5 py-3 text-xs font-bold text-white shadow-lg shadow-violet-950/40 transition-transform active:scale-95"
+              >
+                {isAuthenticated ? 'إعداد بث مباشر' : 'تسجيل الدخول لبدء البث'}
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {liveRooms.map((room) => (
               <div
@@ -269,6 +300,7 @@ export const FeedView: React.FC = () => {
               </div>
             ))}
           </div>
+          )}
         </div>
       ) : (
         /* Full-screen Vertical Video View */
@@ -276,13 +308,26 @@ export const FeedView: React.FC = () => {
           {currentVideo ? (
             <VideoCard video={currentVideo} isActive={true} />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-sm">
-              <p>لا توجد مقاطع فيديو في هذا التبويب حالياً.</p>
+            <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(ellipse_at_top,rgba(91,79,210,.16),transparent_55%)] px-6 pb-24 text-center">
+              <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-violet-300/20 bg-gradient-to-br from-violet-500/15 to-blue-500/10 text-violet-200 shadow-[0_16px_44px_rgba(0,0,0,.25)]">
+                <Play className="h-8 w-8 translate-x-0.5" />
+              </div>
+              <h3 className="text-base font-bold text-white">بداية مجتمع Tokfxe تبدأ منك</h3>
+              <p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">
+                لا توجد مقاطع منشورة في هذا التبويب بعد. شارك أول فيديو أو صورة أو فكرة مع المجتمع.
+              </p>
               <button
-                onClick={() => setFeedSubTab('foryou')}
-                className="mt-3 px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold"
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    showToast('سجّل الدخول لإنشاء أول منشور.');
+                    setCurrentTab('auth');
+                    return;
+                  }
+                  setCurrentTab('create');
+                }}
+                className="mt-5 rounded-xl bg-gradient-to-r from-violet-500 to-blue-500 px-6 py-3 text-xs font-bold text-white shadow-lg shadow-violet-950/40 transition-transform active:scale-95"
               >
-                العودة إلى تبويب لك
+                {isAuthenticated ? 'أنشئ أول منشور' : 'تسجيل الدخول للنشر'}
               </button>
             </div>
           )}
