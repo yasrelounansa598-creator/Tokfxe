@@ -2,7 +2,20 @@ name: Build Tokfxe Android APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock"
+      - "package-lock.json"
+      - "firestore.rules"
+      - "firestore.indexes.json"
+      - "firebase.json"
+      - "vite.config.ts"
+      - "index.html"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
     paths:
       - "src/**"
       - "public/**"
@@ -49,7 +62,7 @@ jobs:
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/android-cmdline-tools.zip"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 180 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/android-cmdline-tools.zip"
           unzip -q "$RUNNER_TEMP/android-cmdline-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"

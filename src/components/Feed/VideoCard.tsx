@@ -427,6 +427,9 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
           <span className="text-[10px] font-bold text-white -mt-1 drop-shadow-md">إعادة</span>
         </button>
 
+
+      </div>
+
         {/* Rotating Vinyl Disc with Floating Notes */}
         <div className="relative pt-1">
           <div className="absolute -top-2 -right-2 text-[#00F2FE] animate-float-note-1 pointer-events-none text-xs">
@@ -454,7 +457,6 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
             </div>
           </button>
         </div>
-      </div>
 
       {/* Bottom Creator Info & Captions Overlay (Leaves clearance on right for rail) */}
       <div className="absolute bottom-16 right-18 left-4 z-20 text-right space-y-1.5 pointer-events-auto">

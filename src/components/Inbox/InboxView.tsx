@@ -25,6 +25,7 @@ export const InboxView: React.FC = () => {
     conversations,
     activeConversationId,
     setActiveConversationId,
+    setCurrentTab,
     sendDirectMessage,
     notifications,
     showToast,
@@ -33,6 +34,7 @@ export const InboxView: React.FC = () => {
     openReportModal,
     openUserProfile,
     currentUser,
+    userProfile,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'messages' | 'calls' | 'activity'>('messages');
@@ -104,9 +106,23 @@ export const InboxView: React.FC = () => {
     }
   };
 
-  const filteredNotifications = notifications.filter((n) => {
+  const filteredNotifications = notifications.filter((notification) => {
+    const preferences = userProfile.notificationSettings;
+    const enabledByPreference =
+      notification.type === 'like' ? preferences.likes :
+      notification.type === 'comment' || notification.type === 'reply' ? preferences.comments :
+      notification.type === 'follow' ? preferences.newFollowers :
+      notification.type === 'mention' ? preferences.mentions :
+      notification.type === 'live' ? preferences.liveStreams :
+      notification.type === 'gift' ? preferences.gifts :
+      true;
+
+    if (!enabledByPreference) return false;
     if (activityFilter === 'all') return true;
-    return n.type === activityFilter;
+    if (activityFilter === 'comment') {
+      return notification.type === 'comment' || notification.type === 'reply';
+    }
+    return notification.type === activityFilter;
   });
 
   const getPartnerCreator = (user: {
@@ -122,8 +138,8 @@ export const InboxView: React.FC = () => {
       username: user.username,
       avatar: user.avatar,
       isVerified: user.isVerified,
-      isFollowed: true,
-      followersCount: 12000,
+      isFollowed: false,
+      followersCount: 0,
     };
   };
 
@@ -370,7 +386,24 @@ export const InboxView: React.FC = () => {
           {/* Tab 1: Messages List */}
           {activeTab === 'messages' && (
             <div className="flex-1 overflow-y-auto divide-y divide-white/5 no-scrollbar">
-              {conversations.map((conv) => (
+              {conversations.length === 0 ? (
+                <div className="flex h-full min-h-[300px] flex-col items-center justify-center px-6 text-center">
+                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-violet-300/20 bg-violet-500/10 text-violet-200">
+                    <MessageSquare className="h-7 w-7" />
+                  </div>
+                  <h3 className="text-sm font-bold text-white">لا توجد محادثات بعد</h3>
+                  <p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">
+                    ستظهر محادثاتك الحقيقية هنا بعد أن تبدأ مراسلة أحد الأعضاء.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('explore')}
+                    className="mt-4 rounded-xl bg-gradient-to-r from-violet-500 to-blue-500 px-4 py-2.5 text-xs font-bold text-white"
+                  >
+                    استكشف الأعضاء
+                  </button>
+                </div>
+              ) : conversations.map((conv) => (
                 <div
                   key={conv.id}
                   onClick={() => setActiveConversationId(conv.id)}
@@ -418,15 +451,25 @@ export const InboxView: React.FC = () => {
           {/* Tab 2: Call Logs History */}
           {activeTab === 'calls' && (
             <div className="flex-1 overflow-y-auto divide-y divide-white/5 no-scrollbar">
-              {callLogs.map((log) => {
+              {callLogs.length === 0 ? (
+                <div className="flex h-full min-h-[300px] flex-col items-center justify-center px-6 text-center">
+                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-blue-300/20 bg-blue-500/10 text-blue-200">
+                    <Phone className="h-7 w-7" />
+                  </div>
+                  <h3 className="text-sm font-bold text-white">لا يوجد سجل مكالمات</h3>
+                  <p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">
+                    ستظهر هنا المكالمات التي تمت فعلياً من حسابك.
+                  </p>
+                </div>
+              ) : callLogs.map((log) => {
                 const partnerCreator: Creator = {
                   id: log.userId,
                   name: log.userName,
                   username: log.userName.toLowerCase().replace(/\s+/g, '_'),
                   avatar: log.userAvatar,
-                  isVerified: true,
-                  isFollowed: true,
-                  followersCount: 15400,
+                  isVerified: false,
+                  isFollowed: false,
+                  followersCount: 0,
                 };
 
                 return (
@@ -518,7 +561,17 @@ export const InboxView: React.FC = () => {
 
               {/* Notification Items */}
               <div className="divide-y divide-white/5">
-                {filteredNotifications.map((notif) => (
+                {filteredNotifications.length === 0 ? (
+                  <div className="flex min-h-[260px] flex-col items-center justify-center px-6 text-center">
+                    <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-violet-300/20 bg-violet-500/10 text-violet-200">
+                      <Bell className="h-6 w-6" />
+                    </div>
+                    <h3 className="text-sm font-bold text-white">لا توجد تنبيهات جديدة</h3>
+                    <p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">
+                      ستظهر هنا التفاعلات الحقيقية، مع احترام تفضيلات الإشعارات التي اخترتها.
+                    </p>
+                  </div>
+                ) : filteredNotifications.map((notif) => (
                   <div
                     key={notif.id}
                     className={`flex items-start gap-3 p-4 transition-colors ${

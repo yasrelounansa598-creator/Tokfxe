@@ -1,8 +1,35 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search, Mic, QrCode, Flame, TrendingUp, Sparkles, Play, Users, Check, Plus, Radio } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TRENDING_TAGS } from '../../data/mockData';
 import { CommunityHub } from './CommunityHub';
+
+interface SpeechRecognitionResultLike {
+  0?: { transcript?: string };
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+interface BarcodeDetectorLike {
+  detect(source: HTMLVideoElement): Promise<Array<{ rawValue?: string }>>;
+}
+
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorLike;
 
 export const ExploreView: React.FC = () => {
   const {
@@ -18,7 +45,158 @@ export const ExploreView: React.FC = () => {
     setIsSetupLiveModalOpen,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('الكل');
+  const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [isVoiceSearchActive, setIsVoiceSearchActive] = useState(false);
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+  const [qrScanError, setQrScanError] = useState<string | null>(null);
+  const qrVideoRef = useRef<HTMLVideoElement>(null);
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  useEffect(() => () => {
+    speechRecognitionRef.current?.stop();
+    speechRecognitionRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!isQrScannerOpen) return;
+
+    let cancelled = false;
+    let scanTimer: number | null = null;
+    let cameraStream: MediaStream | null = null;
+
+    const stopCamera = () => {
+      cameraStream?.getTracks().forEach((track) => track.stop());
+      cameraStream = null;
+      if (qrVideoRef.current) {
+        qrVideoRef.current.pause();
+        qrVideoRef.current.srcObject = null;
+      }
+    };
+
+    const startScanner = async () => {
+      const detectorWindow = window as Window & {
+        BarcodeDetector?: BarcodeDetectorConstructor;
+      };
+      const Detector = detectorWindow.BarcodeDetector;
+
+      if (!Detector) {
+        setQrScanError('قارئ QR غير مدعوم في هذا المتصفح. يمكنك فتح الكاميرا في متصفح يدعم Barcode Detection.');
+        return;
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setQrScanError('مسح QR يتطلب HTTPS وإذن استخدام الكاميرا.');
+        return;
+      }
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        if (cancelled) {
+          stopCamera();
+          return;
+        }
+
+        const video = qrVideoRef.current;
+        if (!video) {
+          setQrScanError('تعذر تجهيز معاينة الكاميرا. أغلق الماسح وأعد فتحه.');
+          stopCamera();
+          return;
+        }
+
+        video.srcObject = cameraStream;
+        await video.play();
+        const detector = new Detector({ formats: ['qr_code'] });
+
+        const scan = async () => {
+          if (cancelled || !qrVideoRef.current) return;
+          try {
+            const codes = await detector.detect(qrVideoRef.current);
+            const value = codes.find((code) => code.rawValue?.trim())?.rawValue?.trim();
+            if (value) {
+              setSearchQuery(value);
+              setActiveCategory('all');
+              setIsQrScannerOpen(false);
+              showToast('تمت قراءة رمز QR وإضافة محتواه إلى البحث.');
+              return;
+            }
+          } catch {
+            setQrScanError('تعذر قراءة الرمز. ثبّت الكاميرا على الرمز وحاول مرة أخرى.');
+          }
+          if (!cancelled) scanTimer = window.setTimeout(() => void scan(), 350);
+        };
+
+        void scan();
+      } catch (error) {
+        const name = error instanceof Error ? error.name : '';
+        setQrScanError(name === 'NotAllowedError'
+          ? 'لم تسمح للمتصفح باستخدام الكاميرا. غيّر إذن الكاميرا ثم أعد المحاولة.'
+          : 'تعذر تشغيل الكاميرا. تحقق من أنها غير مستخدمة في تطبيق آخر.');
+        stopCamera();
+      }
+    };
+
+    void startScanner();
+
+    return () => {
+      cancelled = true;
+      if (scanTimer !== null) window.clearTimeout(scanTimer);
+      stopCamera();
+    };
+  }, [isQrScannerOpen]);
+
+  const toggleVoiceSearch = () => {
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
+      return;
+    }
+
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+
+    if (!Recognition) {
+      showToast('البحث الصوتي غير مدعوم في هذا المتصفح. استخدم حقل البحث النصي.');
+      return;
+    }
+
+    try {
+      const recognition = new Recognition();
+      recognition.lang = 'ar-DZ';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results)
+          .map((result) => result[0]?.transcript || '')
+          .join(' ')
+          .trim();
+        if (transcript) {
+          setSearchQuery(transcript);
+          setActiveCategory('all');
+        }
+      };
+      recognition.onerror = (event) => {
+        const message = event.error === 'not-allowed'
+          ? 'اسمح للمتصفح باستخدام الميكروفون للبحث الصوتي.'
+          : 'تعذر فهم البحث الصوتي. حاول مرة أخرى.';
+        showToast(message);
+      };
+      recognition.onend = () => {
+        speechRecognitionRef.current = null;
+        setIsVoiceSearchActive(false);
+      };
+      speechRecognitionRef.current = recognition;
+      setIsVoiceSearchActive(true);
+      recognition.start();
+    } catch {
+      speechRecognitionRef.current = null;
+      setIsVoiceSearchActive(false);
+      showToast('تعذر تشغيل البحث الصوتي. تحقق من إذن الميكروفون.');
+    }
+  };
 
   const categories = [
     { label: 'الكل', key: 'all' },
@@ -30,14 +208,30 @@ export const ExploreView: React.FC = () => {
     { label: 'ألعاب 🎮', key: 'gaming' },
   ];
 
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+
   const filteredVideos = videos.filter((v) => {
-    const matchesSearch =
-      v.caption.includes(searchQuery) ||
-      v.creator.name.includes(searchQuery) ||
-      v.creator.username.includes(searchQuery) ||
-      v.hashtags.some((t) => t.includes(searchQuery));
-    return matchesSearch;
+    const searchableText = [
+      v.caption,
+      v.creator.name,
+      v.creator.username,
+      ...v.hashtags,
+    ];
+    const matchesSearch = !normalizedQuery || searchableText.some((value) =>
+      String(value || '').toLocaleLowerCase().includes(normalizedQuery)
+    );
+
+    // Live streams are shown in the dedicated LIVE carousel above.
+    const matchesCategory = activeCategory === 'all'
+      || (activeCategory !== 'live' && v.category === activeCategory);
+
+    return matchesSearch && matchesCategory;
   });
+
+  // Recommend each real creator once, even when they have multiple posts.
+  const suggestedCreators = Array.from(
+    new Map(videos.map((video) => [video.creator.id, video.creator])).values()
+  ).slice(0, 8);
 
   const handleSelectVideo = (videoId: string) => {
     const idx = videos.findIndex((v) => v.id === videoId);
@@ -74,16 +268,24 @@ export const ExploreView: React.FC = () => {
 
           {/* Voice Search */}
           <button
-            onClick={() => showToast('البحث الصوتي قيد التفعيل 🎙️')}
-            className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-300 hover:text-[#00F2FE] transition-colors shrink-0 cursor-pointer"
-            title="بحث صوتي"
+            onClick={toggleVoiceSearch}
+            aria-pressed={isVoiceSearchActive}
+            className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+              isVoiceSearchActive
+                ? 'bg-violet-500/20 border-violet-400 text-violet-200'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:text-[#00F2FE]'
+            }`}
+            title={isVoiceSearchActive ? 'إيقاف البحث الصوتي' : 'بحث صوتي'}
           >
             <Mic className="w-4 h-4" />
           </button>
 
           {/* QR Scan */}
           <button
-            onClick={() => showToast('فتح ماسح رمز الاستجابة السريعة (QR) 📷')}
+            onClick={() => {
+              setQrScanError(null);
+              setIsQrScannerOpen(true);
+            }}
             className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-300 hover:text-[#FE2C55] transition-colors shrink-0 cursor-pointer"
             title="مسح QR"
           >
@@ -96,9 +298,9 @@ export const ExploreView: React.FC = () => {
           {categories.map((cat) => (
             <button
               key={cat.key}
-              onClick={() => setActiveCategory(cat.label)}
+              onClick={() => setActiveCategory(cat.key)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeCategory === cat.label
+                activeCategory === cat.key
                   ? 'bg-neon-gradient text-white shadow-neon-glow'
                   : 'bg-white/5 text-slate-400 hover:text-white border border-white/10'
               }`}
@@ -200,7 +402,7 @@ export const ExploreView: React.FC = () => {
           </div>
         </div>
 
-        {/* Trending Hashtags Section */}
+        {TRENDING_TAGS.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -235,6 +437,7 @@ export const ExploreView: React.FC = () => {
             ))}
           </div>
         </div>
+        )}
 
         {/* Suggested Creators Carousel */}
         <div className="space-y-3">
@@ -246,48 +449,52 @@ export const ExploreView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
-            {videos.map((vid) => (
+            {suggestedCreators.length === 0 ? (
+              <div className="w-full rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-5 text-center text-xs text-slate-400">
+                لا توجد حسابات نشطة مقترحة بعد. ستظهر هنا الحسابات الحقيقية عندما تنشر محتواها.
+              </div>
+            ) : suggestedCreators.map((creator) => (
               <div
-                key={vid.creator.id}
+                key={creator.id}
                 className="min-w-[130px] p-3 rounded-2xl bg-white/5 border border-white/10 flex flex-col items-center text-center shrink-0"
               >
                 <div
-                  onClick={() => openUserProfile(vid.creator)}
+                  onClick={() => openUserProfile(creator)}
                   className="relative w-14 h-14 rounded-full p-0.5 bg-neon-gradient mb-2 shadow-md cursor-pointer hover:scale-105 transition-transform"
                 >
                   <img
-                    src={vid.creator.avatar}
-                    alt={vid.creator.name}
+                    src={creator.avatar}
+                    alt={creator.name}
                     className="w-full h-full rounded-full object-cover border border-[#07090E]"
                   />
-                  {vid.creator.isLive && (
+                  {creator.isLive && (
                     <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.2 bg-[#FE2C55] text-white text-[8px] font-black rounded-full shadow-sm">
                       LIVE
                     </span>
                   )}
                 </div>
                 <span
-                  onClick={() => openUserProfile(vid.creator)}
+                  onClick={() => openUserProfile(creator)}
                   className="text-xs font-bold text-white truncate max-w-[110px] cursor-pointer hover:text-[#00F2FE]"
                 >
-                  {vid.creator.name}
+                  {creator.name}
                 </span>
                 <span
-                  onClick={() => openUserProfile(vid.creator)}
+                  onClick={() => openUserProfile(creator)}
                   className="text-[10px] text-slate-400 font-mono truncate max-w-[110px] cursor-pointer hover:underline"
                 >
-                  @{vid.creator.username}
+                  @{creator.username}
                 </span>
 
                 <button
-                  onClick={() => requestFollow(vid.creator.id)}
+                  onClick={() => requestFollow(creator.id)}
                   className={`mt-2.5 w-full py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    vid.creator.isFollowed
+                    creator.isFollowed
                       ? 'bg-white/10 text-slate-300'
                       : 'bg-neon-gradient text-white shadow-sm active:scale-95'
                   }`}
                 >
-                  {vid.creator.isFollowed ? (
+                  {creator.isFollowed ? (
                     <>
                       <Check className="w-3 h-3 text-emerald-400" />
                       <span>أتابعه</span>
@@ -315,7 +522,18 @@ export const ExploreView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {filteredVideos.map((video) => (
+            {filteredVideos.length === 0 ? (
+              <div className="col-span-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-10 text-center">
+                <p className="text-sm font-semibold text-slate-200">
+                  {activeCategory === 'live'
+                    ? 'تظهر البثوث المتاحة في القسم المباشر أعلاه.'
+                    : 'لا توجد نتائج مطابقة لهذا البحث أو التصنيف.'}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  جرّب كلمة بحث أخرى أو اختر تصنيفاً مختلفاً.
+                </p>
+              </div>
+            ) : filteredVideos.map((video) => (
               <div
                 key={video.id}
                 onClick={() => handleSelectVideo(video.id)}
@@ -334,7 +552,11 @@ export const ExploreView: React.FC = () => {
                     <span className="truncate max-w-[80px]">@{video.creator.username}</span>
                     <span className="flex items-center gap-1 font-mono text-[#00F2FE]">
                       <Play className="w-3 h-3 fill-current" />
-                      {(video.viewsCount / 1000).toFixed(0)}k
+                      {video.viewsCount > 0
+                        ? video.viewsCount >= 1000
+                          ? `${(video.viewsCount / 1000).toFixed(1)}k`
+                          : video.viewsCount.toLocaleString('ar-DZ')
+                        : 'جديد'}
                     </span>
                   </div>
                 </div>
@@ -343,6 +565,47 @@ export const ExploreView: React.FC = () => {
           </div>
         </div>
       </div>
+      {isQrScannerOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4">
+          <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-violet-300/20 bg-[#101326] p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">مسح رمز QR</h3>
+              <button
+                type="button"
+                onClick={() => setIsQrScannerOpen(false)}
+                className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-slate-200"
+              >
+                إغلاق
+              </button>
+            </div>
+            {qrScanError ? (
+              <p className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-center text-xs leading-6 text-amber-100">
+                {qrScanError}
+              </p>
+            ) : (
+              <>
+                <video
+                  ref={qrVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="aspect-square w-full rounded-2xl bg-black object-cover"
+                />
+                <p className="mt-3 text-center text-xs text-slate-400">
+                  وجّه كاميرا الجهاز نحو رمز QR. سيضاف النص المقروء إلى البحث دون فتح أي رابط.
+                </p>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsQrScannerOpen(false)}
+              className="mt-4 w-full rounded-xl bg-gradient-to-r from-violet-500 to-blue-500 py-2.5 text-xs font-bold text-white"
+            >
+              تم
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
