@@ -79,7 +79,7 @@ export function createLiveRouter(auth: Auth): Router {
     try {
       const result = await getPool().query(`
         SELECT s.stream_uid, s.title, s.category, s.viewers_count,
-               s.likes_count, s.started_at,
+               s.likes_count, s.started_at, s.room_name,
                u.firebase_uid AS host_uid,
                u.username, u.display_name, u.photo_url
         FROM live_streams s
@@ -89,8 +89,55 @@ export function createLiveRouter(auth: Auth): Router {
         LIMIT 50
       `);
 
-      res.json({ streams: result.rows });
-    } catch {
+      const config = liveKitConfig();
+      let liveRooms: Map<string, number> | null = null;
+
+      if (config) {
+        try {
+          const rooms = await roomClient(config).listRooms();
+          liveRooms = new Map(
+            rooms
+              .filter((room) => room.name.startsWith('tokfxe-'))
+              .map((room) => [room.name, Number(room.numParticipants) || 0]),
+          );
+        } catch (error) {
+          logger.warn('LiveKit room listing failed; using stored viewer counts', {
+            error: error instanceof Error ? error.message : 'UNKNOWN',
+          });
+        }
+      }
+
+      if (liveRooms) {
+        const staleRoomNames = result.rows
+          .filter((stream) => !liveRooms!.has(stream.room_name))
+          .map((stream) => stream.room_name);
+
+        if (staleRoomNames.length > 0) {
+          await getPool().query(
+            `UPDATE live_streams
+             SET status = 'ended', ended_at = COALESCE(ended_at, NOW())
+             WHERE status = 'live' AND room_name = ANY($1::text[])`,
+            [staleRoomNames],
+          );
+        }
+
+        const streams = result.rows
+          .filter((stream) => liveRooms!.has(stream.room_name))
+          .map(({ room_name, ...stream }) => ({
+            ...stream,
+            viewers_count: liveRooms!.get(room_name) ?? 0,
+          }));
+
+        res.json({ streams });
+        return;
+      }
+
+      const streams = result.rows.map(({ room_name, ...stream }) => stream);
+      res.json({ streams });
+    } catch (error) {
+      logger.error('Live stream listing failed', {
+        error: error instanceof Error ? error.message : 'UNKNOWN',
+      });
       res.status(500).json({ error: 'تعذر تحميل البثوث' });
     }
   });
