@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { Router, type Express } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { AppEnv } from './config/env.js';
@@ -76,9 +76,12 @@ export function createApp(
 
   app.use(createHealthRouter(deps.health ?? { checkDatabaseHealth }));
 
-  app.get('/api/auth/me', requireAuth(firebaseAuth), authMeRateLimit, (_req, res) => {
+  const authMeRouter = Router();
+  authMeRouter.use(requireAuth(firebaseAuth));
+  authMeRouter.get('/', authMeRateLimit, (_req, res) => {
     res.json({ authenticated: true, user: res.locals.authUser });
   });
+  app.use('/api/auth/me', authMeRouter);
   app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use('/api/users', createUsersRouter(firebaseAuth));
   app.use('/api/follows', createFollowsRouter(firebaseAuth));
