@@ -5,10 +5,15 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 
+const userIdSchema = z.string().trim().min(1).max(128).refine(
+  (value) => !value.includes('/'),
+  'معرّف الحساب غير صالح.'
+);
+
 const actionSchema = z.object({
   action: z.enum(['follow', 'unfollow', 'accept', 'reject', 'removeFollower']),
-  targetUserId: z.string().trim().min(1).max(128).optional(),
-  followerId: z.string().trim().min(1).max(128).optional(),
+  targetUserId: userIdSchema.optional(),
+  followerId: userIdSchema.optional(),
 });
 
 function currentUser(res: import('express').Response): AuthenticatedUser {
@@ -53,16 +58,16 @@ export function createFollowsRouter(auth: Auth): Router {
       return;
     }
 
-    const firestore = getFirestore();
-    const relationshipRef = firestore.collection('follows').doc(
-      action === 'follow' || action === 'unfollow'
-        ? `${actor}_${otherUserId}`
-        : `${otherUserId}_${actor}`
-    );
-    const actorRef = firestore.collection('users').doc(actor);
-    const otherRef = firestore.collection('users').doc(otherUserId);
-
     try {
+      const firestore = getFirestore();
+      const relationshipRef = firestore.collection('follows').doc(
+        action === 'follow' || action === 'unfollow'
+          ? `${actor}_${otherUserId}`
+          : `${otherUserId}_${actor}`
+      );
+      const actorRef = firestore.collection('users').doc(actor);
+      const otherRef = firestore.collection('users').doc(otherUserId);
+
       const result = await firestore.runTransaction(async (transaction) => {
         const relationship = await transaction.get(relationshipRef);
 
