@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getPool } from '../db/pool.js';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const syncSchema = z.object({
   username: z.string().trim().min(3).max(30).regex(/^[a-zA-Z0-9._]+$/),
@@ -19,7 +20,10 @@ function authenticatedUser(res: import('express').Response): AuthenticatedUser {
 
 export function createUsersRouter(auth: Auth): Router {
   const router = Router();
-  router.use(requireAuth(auth));
+  router.use(
+    requireAuth(auth),
+    userRateLimit({ scope: 'user-sync', maxRequests: 30, windowMs: 60_000 }),
+  );
 
   router.post('/sync', async (_req, res) => {
     const user = authenticatedUser(res);
