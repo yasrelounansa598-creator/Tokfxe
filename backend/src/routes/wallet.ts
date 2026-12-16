@@ -5,6 +5,7 @@ import { getPool } from '../db/pool.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
+import { matchesGiftPurchase, matchesGiftSend } from '../utils/giftIdempotency.js';
 
 const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
 const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
@@ -76,8 +77,11 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
    const ar=await client.query('SELECT wa.user_id,wa.coin_balance FROM wallet_accounts wa JOIN users u ON u.id=wa.user_id WHERE u.firebase_uid=$1 FOR UPDATE',[user.uid]);
    if(!ar.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'WALLET_NOT_READY',message:'محفظتك غير جاهزة بعد.'}});return;}
-   const uid=ar.rows[0].user_id,dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[uid,idempotencyKey]);
-   if(dup.rowCount){const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[uid,giftId]);await client.query('COMMIT');res.json({purchased:true,duplicate:true,quantity:String(inv.rows[0]?.quantity??0),coinBalance:String(ar.rows[0].coin_balance)});return;}
+   const uid=ar.rows[0].user_id,dup=await client.query('SELECT gift_id,quantity,transaction_type FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[uid,idempotencyKey]);
+   if(dup.rowCount){
+    if(!matchesGiftPurchase(dup.rows[0],giftId,quantity)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب شراء مختلف.'}});return;}
+    const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[uid,giftId]);await client.query('COMMIT');res.json({purchased:true,duplicate:true,quantity:String(inv.rows[0]?.quantity??0),coinBalance:String(ar.rows[0].coin_balance)});return;
+   }
    const cost=gift.coins*quantity,deb=await client.query('UPDATE wallet_accounts SET coin_balance=coin_balance-$1,updated_at=NOW() WHERE user_id=$2 AND coin_balance>=$1 RETURNING coin_balance',[cost,uid]);
    if(!deb.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_COINS',message:'رصيد العملات غير كافٍ لشراء هذه الهدايا.'}});return;}
    const inv=await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW() RETURNING quantity',[uid,giftId,quantity]);
@@ -118,8 +122,11 @@ export function createWalletRouter(auth:Auth):Router{
    const ur=await client.query('SELECT id,firebase_uid,display_name,username,photo_url FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
    const sr=ur.rows.find(x=>x.firebase_uid===sender.uid),rr=ur.rows.find(x=>x.firebase_uid===receiverUid);
    if(!sr||!rr){await client.query('ROLLBACK');res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.'}});return;}
-   const dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
-   if(dup.rowCount){const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;}
+   const dup=await client.query('SELECT gift_id,quantity,transaction_type,counterparty_user_id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
+   if(dup.rowCount){
+    if(!matchesGiftSend(dup.rows[0],giftId,quantity,rr.id)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب إرسال هدية مختلف.'}});return;}
+    const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;
+   }
    const stock=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2 FOR UPDATE',[sr.id,giftId]);
    if(!stock.rowCount||Number(stock.rows[0].quantity)<quantity){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_GIFT_STOCK',message:'لا تملك عدداً كافياً من هذه الهدية في مخزونك.'}});return;}
    await client.query('UPDATE gift_inventory SET quantity=quantity-$1,updated_at=NOW() WHERE user_id=$2 AND gift_id=$3',[quantity,sr.id,giftId]);
