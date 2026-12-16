@@ -185,6 +185,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['email', 'createdAt', 'updatedAt'])
         && request.resource.data.email is string
         && request.resource.data.email.size() <= 320
+        && request.resource.data.email == request.auth.token.email
         && request.resource.data.createdAt is string
         && request.resource.data.updatedAt is string;
       allow update, delete: if false;
