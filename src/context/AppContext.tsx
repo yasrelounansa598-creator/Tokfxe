@@ -782,31 +782,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
 
             if (profile) {
+              // Capture the non-null profile before using it in React's deferred state updater.
+              // This avoids TypeScript widening the mutable profile variable inside the callback.
+              const resolvedProfile = profile;
+
               // Upgrade older Firebase profiles without overwriting any saved privacy choice.
               const legacyPreferenceDefaults = {
-                isPrivate: profile.isPrivate ?? false,
-                notificationSettings: profile.notificationSettings ?? INITIAL_USER.notificationSettings,
+                isPrivate: resolvedProfile.isPrivate ?? false,
+                notificationSettings: resolvedProfile.notificationSettings ?? INITIAL_USER.notificationSettings,
                 allowDownloadMyVideos:
-                  profile.allowDownloadMyVideos ?? INITIAL_USER.securitySettings.allowDownloadMyVideos,
+                  resolvedProfile.allowDownloadMyVideos ?? INITIAL_USER.securitySettings.allowDownloadMyVideos,
                 whoCanComment:
-                  profile.whoCanComment ?? INITIAL_USER.securitySettings.whoCanComment,
+                  resolvedProfile.whoCanComment ?? INITIAL_USER.securitySettings.whoCanComment,
                 whoCanMessage:
-                  profile.whoCanMessage ?? INITIAL_USER.securitySettings.whoCanMessage,
+                  resolvedProfile.whoCanMessage ?? INITIAL_USER.securitySettings.whoCanMessage,
                 whoCanCall:
-                  profile.whoCanCall ?? INITIAL_USER.securitySettings.whoCanCall,
+                  resolvedProfile.whoCanCall ?? INITIAL_USER.securitySettings.whoCanCall,
               };
 
               const needsPreferenceMigration =
-                profile.notificationSettings == null
-                || profile.allowDownloadMyVideos == null
-                || profile.whoCanComment == null
-                || profile.whoCanMessage == null
-                || profile.whoCanCall == null;
+                resolvedProfile.notificationSettings == null
+                || resolvedProfile.allowDownloadMyVideos == null
+                || resolvedProfile.whoCanComment == null
+                || resolvedProfile.whoCanMessage == null
+                || resolvedProfile.whoCanCall == null;
 
+              let profileForState = resolvedProfile;
               if (needsPreferenceMigration) {
                 try {
                   await updateFirestoreUserProfile(user.uid, legacyPreferenceDefaults);
-                  profile = { ...profile, ...legacyPreferenceDefaults };
+                  profileForState = { ...resolvedProfile, ...legacyPreferenceDefaults };
                 } catch (migrationError) {
                   console.warn(
                     '[Tok Fxe] Could not upgrade legacy privacy preferences:',
@@ -817,25 +822,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
               setUserProfile((prev) => ({
                 ...prev,
-                id: profile.uid,
-                name: profile.displayName || prev.name,
-                username: profile.username || prev.username,
-                email: profile.email || prev.email,
-                avatar: profile.photoURL || prev.avatar,
-                bio: profile.bio || prev.bio,
-                followersCount: profile.followersCount ?? prev.followersCount,
-                followingCount: profile.followingCount ?? prev.followingCount,
-                postsCount: profile.postsCount ?? prev.postsCount,
+                id: profileForState.uid,
+                name: profileForState.displayName || prev.name,
+                username: profileForState.username || prev.username,
+                email: profileForState.email || prev.email,
+                avatar: profileForState.photoURL || prev.avatar,
+                bio: profileForState.bio || prev.bio,
+                followersCount: profileForState.followersCount ?? prev.followersCount,
+                followingCount: profileForState.followingCount ?? prev.followingCount,
+                postsCount: profileForState.postsCount ?? prev.postsCount,
                 securitySettings: {
                   ...prev.securitySettings,
-                  isPrivateAccount: profile.isPrivate ?? prev.securitySettings.isPrivateAccount,
-                  allowDownloadMyVideos: profile.allowDownloadMyVideos ?? prev.securitySettings.allowDownloadMyVideos,
-                  whoCanComment: profile.whoCanComment ?? prev.securitySettings.whoCanComment,
-                  whoCanMessage: profile.whoCanMessage ?? prev.securitySettings.whoCanMessage,
-                  whoCanCall: profile.whoCanCall ?? prev.securitySettings.whoCanCall,
+                  isPrivateAccount: profileForState.isPrivate ?? prev.securitySettings.isPrivateAccount,
+                  allowDownloadMyVideos: profileForState.allowDownloadMyVideos ?? prev.securitySettings.allowDownloadMyVideos,
+                  whoCanComment: profileForState.whoCanComment ?? prev.securitySettings.whoCanComment,
+                  whoCanMessage: profileForState.whoCanMessage ?? prev.securitySettings.whoCanMessage,
+                  whoCanCall: profileForState.whoCanCall ?? prev.securitySettings.whoCanCall,
                 },
-                notificationSettings: profile.notificationSettings ?? prev.notificationSettings,
-                isVerified: profile.isVerified ?? false,
+                notificationSettings: profileForState.notificationSettings ?? prev.notificationSettings,
+                isVerified: profileForState.isVerified ?? false,
               }));
             }
           } catch (e) {
