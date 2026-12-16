@@ -49,6 +49,14 @@ export const ProfileView: React.FC = () => {
     isAuthenticated,
     setIsAuthModalOpen,
     setAuthModalMode,
+    walletBalance,
+    walletDiamondsEarned,
+    supporterLevel,
+    creatorLevel,
+    supporterXp,
+    creatorXp,
+    walletLoading,
+    setIsWalletModalOpen,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'videos' | 'photos' | 'posts' | 'replays' | 'liked'>('videos');
@@ -295,6 +303,39 @@ export const ProfileView: React.FC = () => {
             <div className="rounded-xl bg-black/20 p-2">
               <div className="text-base font-black font-mono tabular-nums">{analyticsTotals.comments.toLocaleString()}</div>
               <div className="text-[10px] text-slate-400 mt-1">تعليقات</div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Wallet and creator progression: values are loaded from the authenticated wallet API. */}
+      {isAuthenticated && (
+        <section className="mx-4 my-4 rounded-3xl border border-violet-300/15 bg-gradient-to-br from-[#171831] to-[#10152a] p-4 shadow-lg shadow-black/20">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-white">محفظتي وتقدمي</h3>
+              <p className="mt-1 text-[10px] text-slate-400">الأرصدة والمستويات المسجلة في حسابك</p>
+            </div>
+            <button onClick={() => setIsWalletModalOpen(true)} className="rounded-xl bg-gradient-to-l from-violet-500 to-blue-500 px-3 py-2 text-[11px] font-bold text-white">فتح المحفظة</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+              <span className="text-[10px] text-slate-400">العملات</span>
+              <strong className="mt-1 block text-lg font-black tabular-nums">{walletLoading ? '…' : (walletBalance ?? '—')}</strong>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+              <span className="text-[10px] text-slate-400">الماس المكتسب</span>
+              <strong className="mt-1 block text-lg font-black tabular-nums">{walletLoading ? '…' : (walletDiamondsEarned ?? '—')}</strong>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+              <span className="text-[10px] text-slate-400">مستوى الداعم</span>
+              <strong className="mt-1 block text-lg font-black tabular-nums">{supporterLevel ?? '—'}</strong>
+              <span className="text-[10px] text-violet-200">{supporterXp ?? 0} XP</span>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+              <span className="text-[10px] text-slate-400">مستوى المبدع</span>
+              <strong className="mt-1 block text-lg font-black tabular-nums">{creatorLevel ?? '—'}</strong>
+              <span className="text-[10px] text-blue-200">{creatorXp ?? 0} XP</span>
             </div>
           </div>
         </section>
