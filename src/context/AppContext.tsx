@@ -480,15 +480,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Derive viewer counts from LiveKit participants rather than fabricated counters.
   useEffect(() => {
-    if (!liveKitRoom || !activeLiveRoom?.streamUid) return;
+    const streamUid = activeLiveRoom?.streamUid;
+    if (!liveKitRoom || !streamUid) return;
 
     const refreshViewerCount = () => {
       const viewersCount = liveKitRoom.remoteParticipants.size + 1;
-      setActiveLiveRoom((previous) => previous?.streamUid === activeLiveRoom.streamUid
+      setActiveLiveRoom((previous) => previous && previous.streamUid === streamUid
         ? { ...previous, viewersCount }
         : previous);
       setLiveRooms((previous) => previous.map((item) =>
-        item.streamUid === activeLiveRoom.streamUid ? { ...item, viewersCount } : item,
+        item.streamUid === streamUid ? { ...item, viewersCount } : item,
       ));
     };
 
