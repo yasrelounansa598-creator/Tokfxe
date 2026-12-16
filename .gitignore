@@ -24,3 +24,12 @@ firestore.rules.bak*
 *firebase-adminsdk*.json
 /credentials/
 /secrets/
+
+# Nested local secret/config directories and Android signing properties.
+**/credentials/
+**/secrets/
+.firebase/
+.runtimeconfig.json
+**/local.properties
+**/key.properties
+**/keystore.properties
