@@ -9,10 +9,13 @@ This change removes email addresses from public `users/{uid}` documents and stor
 3. From the `backend` directory, run the one-time migration with a service account that has Firestore read/write permissions:
 
    ```bash
+   npm run build
    FIREBASE_PROJECT_ID=tok-fxe \
    GOOGLE_APPLICATION_CREDENTIALS=/secure/path/firebase-service-account.json \
    npm run migrate:private-user-data
    ```
+
+   For a local development run before building, use `npm run migrate:private-user-data:dev` instead. The migration command loads `backend/.env` automatically; explicit environment variables override values from that file.
 
    The command copies remaining public profile emails into `privateUsers/{uid}`, removes the email field from public documents, and verifies that no public email field remains. It does not print email addresses.
 4. Verify the migration completed. Do not deploy the new rules until this check passes.
