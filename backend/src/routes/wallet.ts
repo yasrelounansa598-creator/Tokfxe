@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
+import { matchesGiftPurchase, matchesGiftSend } from '../utils/giftIdempotency.js';
 
 const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
 const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
@@ -30,6 +32,8 @@ function level(xp:number):number{return Math.min(50,Math.floor(Math.sqrt(Math.ma
 export function createWalletRouter(auth:Auth):Router{
  const router=Router();
  router.use(requireAuth(auth),userRateLimit({scope:'wallet-api',maxRequests:120,windowMs:60_000}));
+ const purchaseRateLimit=rateLimit({windowMs:60_000,limit:10,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
+ const sendRateLimit=rateLimit({windowMs:60_000,limit:20,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
  router.get('/',async(_req,res)=>{try{
   const user=currentUser(res),pool=getPool();
   await pool.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
@@ -69,15 +73,18 @@ export function createWalletRouter(auth:Auth):Router{
   const sx=Number(r.rows[0].supporter_xp??0),cx=Number(r.rows[0].creator_xp??0),sl=level(sx),cl=level(cx);
   res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl});
  }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات المستخدم.'}});}});
- router.post('/inventory/purchase',userRateLimit({scope:'wallet-purchase',maxRequests:10,windowMs:60_000}),async(req,res)=>{
+ router.post('/inventory/purchase',purchaseRateLimit,async(req,res)=>{
   const p=purchaseSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_PURCHASE',message:'بيانات شراء الهدية غير صحيحة.'}});return;}
   const user=currentUser(res),{giftId,quantity,idempotencyKey}=p.data,gift=GIFTS[giftId],client=await getPool().connect();
   try{await client.query('BEGIN');
    await client.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
    const ar=await client.query('SELECT wa.user_id,wa.coin_balance FROM wallet_accounts wa JOIN users u ON u.id=wa.user_id WHERE u.firebase_uid=$1 FOR UPDATE',[user.uid]);
    if(!ar.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'WALLET_NOT_READY',message:'محفظتك غير جاهزة بعد.'}});return;}
-   const uid=ar.rows[0].user_id,dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[uid,idempotencyKey]);
-   if(dup.rowCount){const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[uid,giftId]);await client.query('COMMIT');res.json({purchased:true,duplicate:true,quantity:String(inv.rows[0]?.quantity??0),coinBalance:String(ar.rows[0].coin_balance)});return;}
+   const uid=ar.rows[0].user_id,dup=await client.query('SELECT gift_id,quantity,transaction_type FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[uid,idempotencyKey]);
+   if(dup.rowCount){
+    if(!matchesGiftPurchase(dup.rows[0],giftId,quantity)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب شراء مختلف.'}});return;}
+    const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[uid,giftId]);await client.query('COMMIT');res.json({purchased:true,duplicate:true,quantity:String(inv.rows[0]?.quantity??0),coinBalance:String(ar.rows[0].coin_balance)});return;
+   }
    const cost=gift.coins*quantity,deb=await client.query('UPDATE wallet_accounts SET coin_balance=coin_balance-$1,updated_at=NOW() WHERE user_id=$2 AND coin_balance>=$1 RETURNING coin_balance',[cost,uid]);
    if(!deb.rowCount){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_COINS',message:'رصيد العملات غير كافٍ لشراء هذه الهدايا.'}});return;}
    const inv=await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW() RETURNING quantity',[uid,giftId,quantity]);
@@ -86,7 +93,7 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('COMMIT');res.status(201).json({purchased:true,giftId,quantity:String(inv.rows[0].quantity),coinsSpent:cost,coinBalance:String(deb.rows[0].coin_balance)});
   }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_PURCHASE_FAILED',message:'تعذر شراء الهدية. لم يتم تأكيد الخصم.'}});}finally{client.release();}
  });
- router.post('/inventory/send',userRateLimit({scope:'wallet-send',maxRequests:20,windowMs:60_000}),async(req,res)=>{
+ router.post('/inventory/send',sendRateLimit,async(req,res)=>{
   const p=sendSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_SEND',message:'بيانات إرسال الهدية غير صحيحة.'}});return;}
   const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
   const client=await getPool().connect();
@@ -118,8 +125,11 @@ export function createWalletRouter(auth:Auth):Router{
    const ur=await client.query('SELECT id,firebase_uid,display_name,username,photo_url FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
    const sr=ur.rows.find(x=>x.firebase_uid===sender.uid),rr=ur.rows.find(x=>x.firebase_uid===receiverUid);
    if(!sr||!rr){await client.query('ROLLBACK');res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.'}});return;}
-   const dup=await client.query('SELECT id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
-   if(dup.rowCount){const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;}
+   const dup=await client.query('SELECT gift_id,quantity,transaction_type,counterparty_user_id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
+   if(dup.rowCount){
+    if(!matchesGiftSend(dup.rows[0],giftId,quantity,rr.id)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب إرسال هدية مختلف.'}});return;}
+    const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;
+   }
    const stock=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2 FOR UPDATE',[sr.id,giftId]);
    if(!stock.rowCount||Number(stock.rows[0].quantity)<quantity){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_GIFT_STOCK',message:'لا تملك عدداً كافياً من هذه الهدية في مخزونك.'}});return;}
    await client.query('UPDATE gift_inventory SET quantity=quantity-$1,updated_at=NOW() WHERE user_id=$2 AND gift_id=$3',[quantity,sr.id,giftId]);
