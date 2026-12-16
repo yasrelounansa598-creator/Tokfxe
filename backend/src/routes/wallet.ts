@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
