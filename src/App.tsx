@@ -59,7 +59,7 @@ const AppContent: React.FC = () => {
         <LiveRoomView />
       ) : currentTab === 'auth' ? (
         <div className="relative h-full w-full">
-          <AuthPage initialMode={authMode} onSuccess={() => setCurrentTab('feed')} />
+          <AuthPage initialMode={authMode} onSuccess={() => setCurrentTab('feed')} onTermsClick={() => { setCurrentTab('feed'); setShowWelcome(true); setShowTerms(true); }} />
           <button
             type="button"
             onClick={() => {
