@@ -26,6 +26,7 @@ export function createFollowsRouter(auth: Auth): Router {
   const followActionLimiter = rateLimit({
     windowMs: 60_000,
     limit: 30,
+    keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: {
