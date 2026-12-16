@@ -10,7 +10,8 @@
     "start": "node dist/server.js",
     "migrate": "node dist/db/migrate.js",
     "migrate:dev": "tsx src/db/migrate.ts",
-    "migrate:private-user-data": "tsx src/scripts/migrate-private-user-data.ts",
+    "migrate:private-user-data": "node dist/scripts/migrate-private-user-data.js",
+    "migrate:private-user-data:dev": "tsx src/scripts/migrate-private-user-data.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
