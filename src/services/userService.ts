@@ -194,7 +194,7 @@ export async function getUserProfile(uid: string): Promise<FirestoreUserProfile 
       const profile = snap.data() as FirestoreUserProfile;
       return {
         ...profile,
-        email: auth?.currentUser?.uid === uid ? auth.currentUser.email || '' : undefined,
+        email: auth?.currentUser?.uid === uid ? auth?.currentUser?.email || '' : undefined,
       };
     }
     return null;
