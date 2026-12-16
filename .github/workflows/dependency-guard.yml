@@ -30,8 +30,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  audit:
-    name: npm security audit (frontend and backend)
+  audit-frontend:
+    name: npm security audit (frontend)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -49,6 +49,21 @@ jobs:
 
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
+
+  audit-backend:
+    name: npm security audit (backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.12.0"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install backend dependencies
         run: npm ci --prefix backend
