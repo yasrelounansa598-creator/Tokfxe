@@ -12,6 +12,7 @@ import { createLiveRouter } from './routes/live.js';
 import { createWalletRouter } from './routes/wallet.js';
 import { createManualPaymentsRouter } from './routes/manualPayments.js';
 import { createUsersRouter } from './routes/users.js';
+import { createFollowsRouter } from './routes/follows.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
@@ -72,6 +73,7 @@ export function createApp(
   });
   app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use('/api/users', createUsersRouter(firebaseAuth));
+  app.use('/api/follows', createFollowsRouter(firebaseAuth));
   app.use('/api/wallet', createWalletRouter(firebaseAuth));
   app.use('/api/manual-payments', createManualPaymentsRouter(firebaseAuth));
   app.use(notFoundHandler);
