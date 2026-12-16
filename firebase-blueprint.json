@@ -9,7 +9,6 @@
         "displayName": { "type": "string", "maxLength": 100 },
         "username": { "type": "string", "maxLength": 30, "pattern": "^[a-zA-Z0-9_]+$" },
         "usernameLowercase": { "type": "string", "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
-        "email": { "type": "string", "maxLength": 150 },
         "photoURL": { "type": "string", "maxLength": 500 },
         "bio": { "type": "string", "maxLength": 300 },
         "createdAt": { "type": "string" },
@@ -19,7 +18,18 @@
         "followingCount": { "type": "number" },
         "postsCount": { "type": "number" }
       },
-      "required": ["uid", "displayName", "username", "usernameLowercase", "email"]
+      "required": ["uid", "displayName", "username", "usernameLowercase"]
+    },
+    "PrivateUser": {
+      "title": "Private Account Data",
+      "description": "Owner-only account details; never expose this document as a public profile.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["email", "createdAt", "updatedAt"]
     },
     "UsernameReservation": {
       "title": "Username Reservation",
@@ -91,6 +101,10 @@
     "/users/{userId}": {
       "schema": "User",
       "description": "User profile records indexed by auth UID"
+    },
+    "/privateUsers/{userId}": {
+      "schema": "PrivateUser",
+      "description": "Owner-only account details; access is restricted by firestore.rules."
     },
     "/usernames/{username}": {
       "schema": "UsernameReservation",
