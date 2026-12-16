@@ -26,3 +26,10 @@ Do not deploy deny-write rules before the backend and updated frontend are avail
 - The endpoint rejects self-following and derives the actor from the verified token; it does not trust a caller-supplied actor UID.
 - Firestore Admin SDK bypasses client rules, so access control is enforced in the authenticated route.
 - This change does not repair historical counter drift. Reconciliation should be a separate audited operation after measuring existing relationship data.
+
+## Frontend hosting and API URL
+
+- Same-origin self-hosted deployment: leave `VITE_TOKFXE_API_URL` unset. The frontend Nginx proxy forwards `/api/` to the private `tokfxe-api:8091` service.
+- Cross-origin hosting (for example, a Vercel frontend): set `VITE_TOKFXE_API_URL` to the public HTTPS base URL of the Tokfxe API, then rebuild/redeploy the frontend.
+- On the backend, set `CORS_ORIGIN` to the exact frontend origin(s), separated by commas. Do not use a wildcard when credentials or authenticated requests are involved.
+- Keep API port `8091` and PostgreSQL port `5432` private. Publish only a trusted HTTPS reverse-proxy/API endpoint; never expose the database or Firebase service-account file.
