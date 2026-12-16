@@ -17,6 +17,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
     function isFollowingActive(targetUserId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + targetUserId))
@@ -36,6 +40,80 @@ service cloud.firestore {
         && canAccessPost(get(/databases/$(database)/documents/posts/$(postId)).data);
     }
 
+    function isMutualFriend(targetUserId) {
+      return isFollowingActive(targetUserId)
+        && exists(/databases/$(database)/documents/follows/$(targetUserId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/follows/$(targetUserId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
+    function canCommentOnPost(postId) {
+      let postRef = /databases/$(database)/documents/posts/$(postId);
+      let ownerId = get(postRef).data.userId;
+      let ownerRef = /databases/$(database)/documents/users/$(ownerId);
+      return ownerId == request.auth.uid
+        || !exists(ownerRef)
+        || !('whoCanComment' in get(ownerRef).data)
+        || get(ownerRef).data.whoCanComment == 'everyone'
+        || (get(ownerRef).data.whoCanComment == 'friends' && isMutualFriend(ownerId));
+    }
+
+    function canMessageUser(targetUserId) {
+      let targetRef = /databases/$(database)/documents/users/$(targetUserId);
+      return isSignedIn()
+        && exists(targetRef)
+        && (
+          !('whoCanMessage' in get(targetRef).data)
+          || get(targetRef).data.whoCanMessage == 'everyone'
+          || (get(targetRef).data.whoCanMessage == 'friends' && isMutualFriend(targetUserId))
+        );
+    }
+
+    function canCallUser(targetUserId) {
+      let targetRef = /databases/$(database)/documents/users/$(targetUserId);
+      return isSignedIn()
+        && exists(targetRef)
+        && (
+          get(targetRef).data.whoCanCall == 'everyone'
+          || (
+            (!('whoCanCall' in get(targetRef).data)
+              || get(targetRef).data.whoCanCall == 'friends')
+            && isMutualFriend(targetUserId)
+          )
+        );
+    }
+
+    function otherConversationParticipant(conversationData) {
+      return conversationData.participantIds[0] == request.auth.uid
+        ? conversationData.participantIds[1]
+        : conversationData.participantIds[0];
+    }
+
+    function validNotificationSettings(settings) {
+      return settings is map
+        && settings.keys().hasOnly([
+          'newFollowers', 'likes', 'comments', 'mentions',
+          'directMessages', 'liveStreams', 'gifts'
+        ])
+        && settings.keys().hasAll([
+          'newFollowers', 'likes', 'comments', 'mentions',
+          'directMessages', 'liveStreams', 'gifts'
+        ])
+        && settings.newFollowers is bool
+        && settings.likes is bool
+        && settings.comments is bool
+        && settings.mentions is bool
+        && settings.directMessages is bool
+        && settings.liveStreams is bool
+        && settings.gifts is bool;
+    }
+
+    function validPrivacyPreferences(data) {
+      return data.allowDownloadMyVideos is bool
+        && data.whoCanComment in ['everyone', 'friends', 'no_one']
+        && data.whoCanMessage in ['everyone', 'friends', 'no_one']
+        && data.whoCanCall in ['everyone', 'friends', 'no_one'];
+    }
+
     // -------------------------------------------------
     // 1. Users
     // -------------------------------------------------
@@ -46,8 +124,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'uid', 'displayName', 'username', 'usernameLowercase', 'email',
           'photoURL', 'bio', 'createdAt', 'updatedAt', 'isPrivate',
-          'followersCount', 'followingCount', 'postsCount', 'isVerified'
+          'followersCount', 'followingCount', 'postsCount', 'isVerified',
+          'notificationSettings', 'allowDownloadMyVideos', 'whoCanComment',
+          'whoCanMessage', 'whoCanCall'
         ])
+        && validNotificationSettings(request.resource.data.notificationSettings)
+        && validPrivacyPreferences(request.resource.data)
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
         && request.resource.data.username is string
@@ -66,9 +148,23 @@ service cloud.firestore {
         && request.resource.data.isVerified == resource.data.isVerified
         && request.resource.data.usernameLowercase == resource.data.usernameLowercase
         && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName', 'bio', 'photoURL', 'coverImage', 'website', 'isPrivate', 'updatedAt'
-          ])
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'bio', 'photoURL', 'coverImage', 'website', 'isPrivate',
+              'notificationSettings', 'allowDownloadMyVideos', 'whoCanComment',
+              'whoCanMessage', 'whoCanCall', 'updatedAt'
+            ])
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['notificationSettings'])
+              || validNotificationSettings(request.resource.data.notificationSettings)
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                'allowDownloadMyVideos', 'whoCanComment', 'whoCanMessage', 'whoCanCall'
+              ])
+              || validPrivacyPreferences(request.resource.data)
+            )
+          )
           || (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['postsCount', 'updatedAt'])
             && (
@@ -195,6 +291,7 @@ service cloud.firestore {
 
         allow create: if isSignedIn()
           && canAccessParentPost(postId)
+          && canCommentOnPost(postId)
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.postId == postId
           && request.resource.data.commentId == commentId
@@ -253,23 +350,14 @@ service cloud.firestore {
         && request.resource.data.followerId != request.resource.data.followingId
         && followId == (request.resource.data.followerId + '_' + request.resource.data.followingId)
         && request.resource.data.createdAt is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
         && (
           (
-            exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-            && (
-              (
-                get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == true
-                && request.resource.data.status == 'pending'
-              )
-              || (
-                get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == false
-                && request.resource.data.status == 'active'
-              )
-            )
+            get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == true
+            && request.resource.data.status == 'pending'
           )
           || (
-            !exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
-            && request.resource.data.followingId.matches('^creator-[0-9]+$')
+            get(/databases/$(database)/documents/users/$(request.resource.data.followingId)).data.isPrivate == false
             && request.resource.data.status == 'active'
           )
         );
@@ -321,6 +409,7 @@ service cloud.firestore {
         && request.resource.data.callerId == request.auth.uid
         && request.resource.data.receiverId is string
         && request.resource.data.receiverId != request.auth.uid
+        && canCallUser(request.resource.data.receiverId)
         && request.resource.data.callType in ['voice', 'video']
         && request.resource.data.status == 'ringing'
         && request.resource.data.createdAt is string
@@ -439,6 +528,11 @@ service cloud.firestore {
         && data.participantIds[0] != data.participantIds[1]
         && exists(/databases/$(database)/documents/users/$(data.participantIds[0]))
         && exists(/databases/$(database)/documents/users/$(data.participantIds[1]))
+        && canMessageUser(
+          data.participantIds[0] == request.auth.uid
+            ? data.participantIds[1]
+            : data.participantIds[0]
+        )
         && data.createdAt is string
         && data.updatedAt is string
         && data.lastMessage is string
@@ -478,6 +572,11 @@ service cloud.firestore {
             'senderId', 'text', 'mediaType', 'mediaUrl', 'createdAt'
           ])
           && request.resource.data.senderId == request.auth.uid
+          && canMessageUser(
+            otherConversationParticipant(
+              getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data
+            )
+          )
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 2000
           && request.resource.data.mediaType in ['text', 'image', 'video', 'audio']
@@ -620,6 +719,44 @@ service cloud.firestore {
     // Collection-group reads for a user's own group membership documents only.
     match /{path=**}/members/{memberId} {
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // 10. User reports: any signed-in member may create their own report;
+    // only verified Firebase admin custom claims may read or review reports.
+    match /reports/{reportId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'targetType', 'targetId', 'reporterUid', 'reporterName',
+          'reason', 'details', 'createdAt', 'status'
+        ])
+        && request.resource.data.targetType in ['video', 'comment', 'user']
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId.size() > 0
+        && request.resource.data.targetId.size() <= 160
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.reporterName is string
+        && request.resource.data.reporterName.size() <= 100
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 120
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 1000
+        && request.resource.data.createdAt is string
+        && request.resource.data.status == 'pending';
+
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'resolution', 'resolvedBy', 'resolvedAt'
+        ])
+        && request.resource.data.status == 'dismissed'
+        && request.resource.data.resolution == 'reviewed'
+        && request.resource.data.resolvedBy == request.auth.uid
+        && request.resource.data.resolvedAt is string;
+
+      allow delete: if false;
     }
 
     // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)

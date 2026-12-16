@@ -105,7 +105,10 @@ export async function followUser(
   try {
     // 1. Fetch target user to check privacy setting
     const targetUser = await getUserProfile(targetUserId);
-    const isTargetPrivate = targetUser?.isPrivate ?? false;
+    if (!targetUser) {
+      return { status: 'none', message: 'هذا الحساب غير موجود أو لم يعد متاحاً.' };
+    }
+    const isTargetPrivate = targetUser.isPrivate;
     const initialStatus = isTargetPrivate ? 'pending' : 'active';
     const now = new Date().toISOString();
 
@@ -272,6 +275,42 @@ export async function removeFollower(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+/**
+ * Streams pending follow requests for the signed-in account.
+ * The query is scoped by followingId so Firestore rules can validate ownership.
+ */
+export function subscribeToPendingFollowRequests(
+  currentUserId: string,
+  callback: (requests: FollowRelationship[]) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  if (!db || !currentUserId) {
+    callback([]);
+    return () => undefined;
+  }
+
+  const pendingQuery = query(
+    collection(db, 'follows'),
+    where('followingId', '==', currentUserId),
+    where('status', '==', 'pending'),
+  );
+
+  return onSnapshot(
+    pendingQuery,
+    (snapshot) => callback(
+      snapshot.docs.map((document) => ({
+        ...document.data(),
+        id: document.id,
+      }) as FollowRelationship)
+    ),
+    (error) => {
+      console.warn('[Tok Fxe] Pending follow request subscription failed:', error);
+      onError?.(error);
+      callback([]);
+    },
+  );
 }
 
 /**

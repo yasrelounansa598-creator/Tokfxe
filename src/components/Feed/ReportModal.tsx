@@ -20,12 +20,14 @@ export const ReportModal: React.FC = () => {
     { id: 'other', label: 'أسباب أخرى', desc: 'مخالفات أخرى لشروط مجتمع FexTok' },
   ];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedReason) return;
-    submitReport(selectedReason, details);
-    setSelectedReason('');
-    setDetails('');
+    const saved = await submitReport(selectedReason, details);
+    if (saved) {
+      setSelectedReason('');
+      setDetails('');
+    }
   };
 
   const targetLabel =

@@ -19,18 +19,7 @@ import {
   ContentReport,
   FollowRequest,
 } from '../types';
-import {
-  INITIAL_USER,
-  INITIAL_VIDEOS,
-  INITIAL_COMMENTS,
-  INITIAL_CONVERSATIONS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_LIVE_ROOMS,
-  GIFTS_CATALOG,
-  INITIAL_CALL_LOGS,
-  INITIAL_REPORTS,
-  INITIAL_FOLLOW_REQUESTS,
-} from '../data/mockData';
+import { INITIAL_USER, GIFTS_CATALOG } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
 import { loadWallet, purchaseWalletGift, sendWalletGift } from '../services/walletService';
 import {
@@ -70,10 +59,12 @@ import {
   followUser,
   unfollowUser,
   getFollowStatus,
+  subscribeToPendingFollowRequests,
   acceptFollowRequest as acceptFsFollowRequest,
   rejectFollowRequest as rejectFsFollowRequest,
   subscribeToFollowingIds,
 } from '../services/followService';
+import type { FollowRelationship } from '../services/followService';
 import { subscribeToPublicReposts } from '../services/repostService';
 import type { RepostFeedEntry } from '../services/repostService';
 import {
@@ -83,6 +74,12 @@ import {
   subscribeToPostComments,
 } from '../services/interactionService';
 import { subscribeToGiftNotifications } from '../services/notificationService';
+import {
+  createContentReport,
+  markContentReportReviewed,
+  subscribeToModerationReports,
+  type StoredContentReport,
+} from '../services/reportService';
 import {
   subscribeToUserConversations,
   subscribeToConversationMessages,
@@ -120,7 +117,7 @@ interface AppContextType {
   addCommentReply: (videoId: string, commentId: string, text: string) => void;
   toggleCommentLike: (videoId: string, commentId: string) => void;
   addNewVideo: (video: Partial<VideoItem>) => void;
-  downloadVideo: (video: VideoItem) => void;
+  downloadVideo: (video: VideoItem) => Promise<void>;
 
   // Live Streaming Suite
   liveRooms: LiveStreamRoom[];
@@ -217,7 +214,7 @@ interface AppContextType {
   setIsReportModalOpen: (open: boolean) => void;
   reportTarget: { type: 'video' | 'comment' | 'user'; id: string } | null;
   openReportModal: (type: 'video' | 'comment' | 'user', id: string) => void;
-  submitReport: (reason: string, details?: string) => void;
+  submitReport: (reason: string, details?: string) => Promise<boolean>;
   resolveReport: (reportId: string, action: 'delete_content' | 'ban_user' | 'dismiss') => void;
   blockUser: (creator: Creator) => void;
   unblockUser: (creatorId: string) => void;
@@ -282,22 +279,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Selected other user profile to view & follow requests
   const [selectedUserProfile, setSelectedUserProfile] = useState<Creator | null>(null);
   const [isFollowRequestsModalOpen, setIsFollowRequestsModalOpen] = useState(false);
-  const [followRequests, setFollowRequests] = useState<FollowRequest[]>(() => {
-    const saved = localStorage.getItem('tokfxe_follow_requests');
-    return saved ? JSON.parse(saved) : INITIAL_FOLLOW_REQUESTS;
-  });
+  // Follow requests are loaded from the authenticated user's Firestore relationships.
+  const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
 
   useEffect(() => {
-    localStorage.setItem('tokfxe_follow_requests', JSON.stringify(followRequests));
-  }, [followRequests]);
+    let cancelled = false;
+    const uid = currentUser?.uid;
+    if (!uid || !db) {
+      setFollowRequests([]);
+      return () => { cancelled = true; };
+    }
+
+    let latestSnapshotVersion = 0;
+    const unsubscribe = subscribeToPendingFollowRequests(
+      uid,
+      (relationships: FollowRelationship[]) => {
+        const snapshotVersion = ++latestSnapshotVersion;
+        void Promise.all(relationships.map(async (relationship) => {
+          const profile = await getUserProfile(relationship.followerId);
+          if (!profile) return null;
+          return {
+            id: relationship.id || `${relationship.followerId}_${relationship.followingId}`,
+            user: {
+              id: profile.uid,
+              name: profile.displayName || profile.username,
+              username: profile.username,
+              avatar: profile.photoURL || '',
+              isVerified: profile.isVerified === true,
+              isFollowed: false,
+              followersCount: profile.followersCount || 0,
+              followingCount: profile.followingCount || 0,
+              likesCount: 0,
+              postsCount: profile.postsCount || 0,
+              bio: profile.bio || '',
+              isPrivate: profile.isPrivate === true,
+              followStatus: 'requested' as const,
+            },
+            timestamp: relationship.createdAt
+              ? new Date(relationship.createdAt).toLocaleString('ar-DZ')
+              : '',
+          } as FollowRequest;
+        })).then((hydrated) => {
+          if (!cancelled && snapshotVersion === latestSnapshotVersion) {
+            setFollowRequests(hydrated.filter((request): request is FollowRequest => request !== null));
+          }
+        }).catch((error) => {
+          console.warn('[Tok Fxe] Could not hydrate pending follow requests:', error);
+        });
+      },
+      (error) => console.warn('[Tok Fxe] Pending follow request listener error:', error),
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [currentUser?.uid]);
 
   // Calling State
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
   const [incomingCall, setIncomingCall] = useState<ActiveCallState | null>(null);
-  const [callLogs, setCallLogs] = useState<CallLogItem[]>(() => {
-    const saved = localStorage.getItem('fextok_call_logs');
-    return saved ? JSON.parse(saved) : INITIAL_CALL_LOGS;
-  });
+  // Keep call history scoped to the signed-in account on this device.
+  const [callLogsByUser, setCallLogsByUser] = useState<Record<string, CallLogItem[]>>({});
+  const callLogs = currentUser?.uid ? (callLogsByUser[currentUser.uid] || []) : [];
+  const setCallLogs = (update: React.SetStateAction<CallLogItem[]>) => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    setCallLogsByUser((previous) => {
+      const existing = previous[uid] || [];
+      const next = typeof update === 'function' ? update(existing) : update;
+      return { ...previous, [uid]: next };
+    });
+  };
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid || Object.prototype.hasOwnProperty.call(callLogsByUser, uid)) return;
+
+    let savedLogs: CallLogItem[] = [];
+    try {
+      const saved = localStorage.getItem(`tokfxe_call_logs_${uid}`);
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) {
+        savedLogs = parsed.filter((item) =>
+          item && typeof item.id === 'string'
+          && !['call-1', 'call-2', 'call-3'].includes(item.id)
+          && !String(item.userId || '').startsWith('creator-')
+        );
+      }
+    } catch {
+      savedLogs = [];
+    }
+
+    setCallLogsByUser((previous) =>
+      Object.prototype.hasOwnProperty.call(previous, uid)
+        ? previous
+        : { ...previous, [uid]: savedLogs }
+    );
+  }, [currentUser?.uid, callLogsByUser]);
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid || !Object.prototype.hasOwnProperty.call(callLogsByUser, uid)) return;
+    localStorage.setItem(`tokfxe_call_logs_${uid}`, JSON.stringify(callLogsByUser[uid]));
+  }, [currentUser?.uid, callLogsByUser]);
 
   // WebRTC Peer Connection & Stream References
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -319,16 +404,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [creatorXp, setCreatorXp] = useState<number | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [reports, setReports] = useState<ContentReport[]>(() => {
-    const saved = localStorage.getItem('fextok_reports');
-    return saved ? JSON.parse(saved) : INITIAL_REPORTS;
-  });
+  // Reports are server records; never treat browser-local reports as moderation evidence.
+  const [reports, setReports] = useState<ContentReport[]>([]);
+
+
 
   // Live Stream State
-  const [liveRooms, setLiveRooms] = useState<LiveStreamRoom[]>(() => {
-    const saved = localStorage.getItem('fextok_live_rooms');
-    return saved ? JSON.parse(saved) : INITIAL_LIVE_ROOMS;
-  });
+  // No local mock rooms: live sessions must come from the authenticated LiveKit service.
+  const [liveRooms] = useState<LiveStreamRoom[]>([]);
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveStreamRoom | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [isSetupLiveModalOpen, setIsSetupLiveModalOpen] = useState(false);
@@ -338,7 +421,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeLiveComments, setActiveLiveComments] = useState<LiveComment[]>([]);
   const [activeGiftBanner, setActiveGiftBanner] = useState<{ gift: LiveGift; senderName: string } | null>(null);
   const [userCameraStream, setUserCameraStream] = useState<MediaStream | null>(null);
-  const [broadcastStartTime, setBroadcastStartTime] = useState<number | null>(null);
   const [lastStreamSummary, setLastStreamSummary] = useState<{
     title: string;
     duration: string;
@@ -347,58 +429,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     diamonds: number;
   } | null>(null);
 
-  // User & Data State
-  const [userProfile, setUserProfile] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem('fextok_user_profile');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return {
-          ...INITIAL_USER,
-          ...parsed,
-          // Never trust persisted client-side role data.
-          isAdmin: false,
-          securitySettings: {
-            ...INITIAL_USER.securitySettings,
-            ...(parsed.securitySettings || {}),
-            activeSessions:
-              parsed.securitySettings?.activeSessions ||
-              INITIAL_USER.securitySettings.activeSessions,
-            blockedUsers: parsed.securitySettings?.blockedUsers || [],
-          },
-          notificationSettings: {
-            ...INITIAL_USER.notificationSettings,
-            ...(parsed.notificationSettings || {}),
-          },
-          replays: Array.isArray(parsed.replays) ? parsed.replays : INITIAL_USER.replays,
-        };
-      } catch {
-        return INITIAL_USER;
-      }
+  // User identity and profile fields are loaded from Firebase after authentication.
+  // Do not hydrate a stale profile from this browser after another account was removed.
+  const [userProfile, setUserProfile] = useState<UserProfile>(INITIAL_USER);
+
+  useEffect(() => {
+    if (!currentUser?.uid || !userProfile.isAdmin || !db) {
+      setReports([]);
+      return;
     }
-    return INITIAL_USER;
-  });
+
+    return subscribeToModerationReports(
+      (storedReports: StoredContentReport[]) => {
+        setReports(storedReports.map((report) => ({
+          id: report.id,
+          targetType: report.targetType,
+          targetId: report.targetId,
+          reporterName: report.reporterName,
+          reason: report.reason,
+          details: report.details,
+          timestamp: report.createdAt
+            ? new Date(report.createdAt).toLocaleString('ar-DZ')
+            : '',
+          status: report.status,
+        })));
+      },
+      (error) => console.warn('[Tok Fxe] Moderation reports subscription failed:', error),
+    );
+  }, [currentUser?.uid, userProfile.isAdmin]);
+
+  // These MP4s are bundled demonstration media, not creator uploads.
+  // Exclude them from cached, seeded, Firestore and reposted feed entries.
+  const BUNDLED_DEMO_VIDEO_FILES = [
+    'fextok_cyber_city.mp4',
+    'fextok_coffee_art.mp4',
+    'fextok_neon_dance.mp4',
+    'fextok_tech_gaming.mp4',
+  ] as const;
+
+  const isBundledDemoVideoUrl = (value: unknown): boolean => {
+    const url = String(value || '').toLowerCase().split(/[?#]/, 1)[0];
+    return BUNDLED_DEMO_VIDEO_FILES.some((file) => url.includes(file));
+  };
+
+  const BUNDLED_DEMO_VIDEO_IDS = new Set([
+    'vid-1', 'vid-2', 'vid-3', 'vid-4',
+    'post-photo-1', 'post-thought-1', 'post-followers-1', 'post-private-me',
+  ]);
+
+  const isBundledTestVideo = (video: Partial<VideoItem>): boolean => (
+    BUNDLED_DEMO_VIDEO_IDS.has(String(video.id || '')) ||
+    isBundledDemoVideoUrl(video.videoUrl) ||
+    video.creator?.username === 'fextok_tech' ||
+    video.creator?.username === 'tokfxe_tech'
+  );
 
   const [videos, setVideos] = useState<VideoItem[]>(() => {
     const saved = localStorage.getItem('fextok_videos');
-    return saved ? JSON.parse(saved) : INITIAL_VIDEOS;
+    if (!saved) return [];
+
+    try {
+      const parsed = JSON.parse(saved) as VideoItem[];
+      if (!Array.isArray(parsed)) return [];
+
+      // Purge the bundled demo regardless of its cached ID or creator metadata.
+      // Preserve every unrelated user-created post.
+      return parsed.filter((video) => !isBundledTestVideo(video));
+    } catch {
+      return [];
+    }
   });
 
   const [comments, setComments] = useState<Record<string, CommentItem[]>>(() => {
     const saved = localStorage.getItem('fextok_comments');
-    return saved ? JSON.parse(saved) : INITIAL_COMMENTS;
+    if (!saved) return {};
+    try {
+      const parsed = JSON.parse(saved) as Record<string, CommentItem[]>;
+      return Object.fromEntries(
+        Object.entries(parsed).filter(([videoId]) => !BUNDLED_DEMO_VIDEO_IDS.has(videoId))
+      );
+    } catch {
+      return {};
+    }
   });
 
   // Private conversations are account-scoped server data; never hydrate them from shared localStorage.
-  const [conversations, setConversations] = useState<Conversation[]>(INITIAL_CONVERSATIONS);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   // Gift notifications are server-created and account-scoped; keep them live across devices.
   useEffect(() => {
     if (!currentUser?.uid || !db) {
-      setNotifications(INITIAL_NOTIFICATIONS);
+      setNotifications([]);
       return;
     }
     return subscribeToGiftNotifications(
@@ -426,7 +550,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isAuthReady) return;
     setActiveConversationId(null);
-    setConversations(currentUser ? [] : INITIAL_CONVERSATIONS);
+    setConversations([]);
   }, [currentUser?.uid, isAuthReady]);
 
   // Load private conversations from Firestore for the authenticated account.
@@ -564,13 +688,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshWallet();
   }, [currentUser?.uid]);
 
-  useEffect(() => {
-    localStorage.setItem('fextok_reports', JSON.stringify(reports));
-  }, [reports]);
 
-  useEffect(() => {
-    localStorage.setItem('fextok_call_logs', JSON.stringify(callLogs));
-  }, [callLogs]);
+
+
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -585,6 +705,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthReady(true);
       setIsAuthenticated(false);
       setCurrentUser(null);
+      setUserProfile(INITIAL_USER);
       return;
     }
 
@@ -592,6 +713,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user) {
         setCurrentUser(user);
         setIsAuthenticated(true);
+
+        // Derive the admin UI affordance only from the signed Firebase custom claim.
+        // The backend independently enforces admin authorization on every admin endpoint.
+        try {
+          const tokenResult = await user.getIdTokenResult();
+          setUserProfile((prev) => ({
+            ...prev,
+            id: user.uid,
+            isAdmin: tokenResult.claims.admin === true,
+          }));
+        } catch (error) {
+          setUserProfile((prev) => ({ ...prev, id: user.uid, isAdmin: false }));
+          console.warn('[Tok Fxe] Failed to read Firebase role claims:', error);
+        }
+
         // Verify Firebase identity with Tokfxe backend (non-blocking).
         void user.getIdToken()
           .then(async (idToken) => {
@@ -646,19 +782,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
 
             if (profile) {
+              // Capture the non-null profile before using it in React's deferred state updater.
+              // This avoids TypeScript widening the mutable profile variable inside the callback.
+              const resolvedProfile = profile;
+
+              // Upgrade older Firebase profiles without overwriting any saved privacy choice.
+              const legacyPreferenceDefaults = {
+                isPrivate: resolvedProfile.isPrivate ?? false,
+                notificationSettings: resolvedProfile.notificationSettings ?? INITIAL_USER.notificationSettings,
+                allowDownloadMyVideos:
+                  resolvedProfile.allowDownloadMyVideos ?? INITIAL_USER.securitySettings.allowDownloadMyVideos,
+                whoCanComment:
+                  resolvedProfile.whoCanComment ?? INITIAL_USER.securitySettings.whoCanComment,
+                whoCanMessage:
+                  resolvedProfile.whoCanMessage ?? INITIAL_USER.securitySettings.whoCanMessage,
+                whoCanCall:
+                  resolvedProfile.whoCanCall ?? INITIAL_USER.securitySettings.whoCanCall,
+              };
+
+              const needsPreferenceMigration =
+                resolvedProfile.notificationSettings == null
+                || resolvedProfile.allowDownloadMyVideos == null
+                || resolvedProfile.whoCanComment == null
+                || resolvedProfile.whoCanMessage == null
+                || resolvedProfile.whoCanCall == null;
+
+              let profileForState = resolvedProfile;
+              if (needsPreferenceMigration) {
+                try {
+                  await updateFirestoreUserProfile(user.uid, legacyPreferenceDefaults);
+                  profileForState = { ...resolvedProfile, ...legacyPreferenceDefaults };
+                } catch (migrationError) {
+                  console.warn(
+                    '[Tok Fxe] Could not upgrade legacy privacy preferences:',
+                    migrationError
+                  );
+                }
+              }
+
               setUserProfile((prev) => ({
                 ...prev,
-                id: profile.uid,
-                name: profile.displayName || prev.name,
-                username: profile.username || prev.username,
-                email: profile.email || prev.email,
-                avatar: profile.photoURL || prev.avatar,
-                bio: profile.bio || prev.bio,
-                followersCount: profile.followersCount ?? prev.followersCount,
-                followingCount: profile.followingCount ?? prev.followingCount,
-                postsCount: profile.postsCount ?? prev.postsCount,
-                isPrivate: profile.isPrivate ?? false,
-                isVerified: profile.isVerified ?? false,
+                id: profileForState.uid,
+                name: profileForState.displayName || prev.name,
+                username: profileForState.username || prev.username,
+                email: profileForState.email || prev.email,
+                avatar: profileForState.photoURL || prev.avatar,
+                bio: profileForState.bio || prev.bio,
+                followersCount: profileForState.followersCount ?? prev.followersCount,
+                followingCount: profileForState.followingCount ?? prev.followingCount,
+                postsCount: profileForState.postsCount ?? prev.postsCount,
+                securitySettings: {
+                  ...prev.securitySettings,
+                  isPrivateAccount: profileForState.isPrivate ?? prev.securitySettings.isPrivateAccount,
+                  allowDownloadMyVideos: profileForState.allowDownloadMyVideos ?? prev.securitySettings.allowDownloadMyVideos,
+                  whoCanComment: profileForState.whoCanComment ?? prev.securitySettings.whoCanComment,
+                  whoCanMessage: profileForState.whoCanMessage ?? prev.securitySettings.whoCanMessage,
+                  whoCanCall: profileForState.whoCanCall ?? prev.securitySettings.whoCanCall,
+                },
+                notificationSettings: profileForState.notificationSettings ?? prev.notificationSettings,
+                isVerified: profileForState.isVerified ?? false,
               }));
             }
           } catch (e) {
@@ -675,6 +857,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setCurrentUser(null);
         setIsAuthenticated(false);
+        setUserProfile(INITIAL_USER);
       }
       setIsAuthReady(true);
     });
@@ -781,7 +964,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const publishFeed = () => {
       const merged = new Map<string, VideoItem>();
-      publicPosts.forEach((post) => merged.set(post.postId, toVideo(post)));
+      publicPosts
+        .filter((post) => {
+          const username = String(post.author?.username || '').toLowerCase();
+          const mediaURL = String(post.mediaURL || '').toLowerCase();
+          return username !== 'fextok_tech'
+            && username !== 'tokfxe_tech'
+            && !username.startsWith('fextok_test_')
+            && !username.startsWith('fextok_call_')
+            && !isBundledDemoVideoUrl(mediaURL);
+        })
+        .forEach((post) => merged.set(post.postId, toVideo(post)));
 
       // Each repost points to the original post. Merge attribution onto an existing
       // feed item when possible; otherwise bring the original public post into view.
@@ -814,12 +1007,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
 
-      const converted = Array.from(merged.values()).sort(
-        (a, b) => Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || ''),
-      );
+      const converted = Array.from(merged.values())
+        .filter((video) => !isBundledTestVideo(video))
+        .sort(
+          (a, b) => Date.parse(b.feedCreatedAt || '') - Date.parse(a.feedCreatedAt || ''),
+        );
       setVideos((previousVideos) => {
         const localVideos = previousVideos.filter(
-          (video) => !video.id.startsWith('post_') || video.privacy !== 'public',
+          (video) => !isBundledTestVideo(video)
+            && (!video.id.startsWith('post_') || video.privacy !== 'public'),
         );
         return [...converted, ...localVideos];
       });
@@ -1170,50 +1366,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleFollow = async (creatorId: string) => {
-    const targetVideo = videos.find((vid) => vid.creator.id === creatorId);
+    if (!currentUser?.uid || !db || !creatorId || creatorId === currentUser.uid) {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      showToast('سجّل الدخول لمتابعة الحسابات.');
+      return;
+    }
+
+    const targetVideo = videos.find((video) => video.creator.id === creatorId);
     const targetCreator = targetVideo?.creator || selectedUserProfile;
-    const isCurrentlyFollowed = targetCreator?.isFollowed;
-    const willFollow = !isCurrentlyFollowed;
+    const displayName = targetCreator?.name || creatorId;
 
-    setVideos((prev) =>
-      prev.map((vid) => {
-        if (vid.creator.id === creatorId) {
-          return {
-            ...vid,
-            creator: {
-              ...vid.creator,
-              isFollowed: willFollow,
-              followersCount: willFollow
-                ? vid.creator.followersCount + 1
-                : Math.max(0, vid.creator.followersCount - 1),
-            },
-          };
-        }
-        return vid;
-      })
-    );
+    try {
+      const currentStatus = await getFollowStatus(currentUser.uid, creatorId);
+      let nextStatus: 'none' | 'following' | 'requested' = currentStatus;
 
-    setUserProfile((prev) => ({
-      ...prev,
-      followingCount: willFollow ? prev.followingCount + 1 : Math.max(0, prev.followingCount - 1),
-    }));
-
-    showToast(
-      willFollow
-        ? `أنت الآن تتابع ${targetCreator?.name || creatorId}`
-        : `ألغيت متابعة ${targetCreator?.name || creatorId}`
-    );
-
-    if (currentUser && db && creatorId) {
-      try {
-        if (willFollow) {
-          await followUser(currentUser.uid, creatorId);
-        } else {
-          await unfollowUser(currentUser.uid, creatorId);
-        }
-      } catch (err) {
-        console.warn('[Tok Fxe] Firestore follow sync error:', err);
+      if (currentStatus === 'following') {
+        const result = await unfollowUser(currentUser.uid, creatorId);
+        nextStatus = result.status;
+      } else {
+        const result = await followUser(currentUser.uid, creatorId);
+        nextStatus = result.status;
       }
+
+      const isNowFollowing = nextStatus === 'following';
+      setVideos((previous) => previous.map((video) => {
+        if (video.creator.id !== creatorId) return video;
+        const wasFollowing = video.creator.isFollowed;
+        const countDelta = isNowFollowing && !wasFollowing
+          ? 1
+          : !isNowFollowing && wasFollowing
+            ? -1
+            : 0;
+        return {
+          ...video,
+          creator: {
+            ...video.creator,
+            isFollowed: isNowFollowing,
+            followersCount: Math.max(0, video.creator.followersCount + countDelta),
+            followStatus: nextStatus,
+          },
+        };
+      }));
+
+      setSelectedUserProfile((previous) => {
+        if (!previous || previous.id !== creatorId) return previous;
+        const wasFollowing = previous.isFollowed;
+        const countDelta = isNowFollowing && !wasFollowing
+          ? 1
+          : !isNowFollowing && wasFollowing
+            ? -1
+            : 0;
+        return {
+          ...previous,
+          isFollowed: isNowFollowing,
+          followersCount: Math.max(0, previous.followersCount + countDelta),
+          followStatus: nextStatus,
+        };
+      });
+
+      setUserProfile((previous) => {
+        const delta = isNowFollowing && currentStatus !== 'following'
+          ? 1
+          : !isNowFollowing && currentStatus === 'following'
+            ? -1
+            : 0;
+        return { ...previous, followingCount: Math.max(0, previous.followingCount + delta) };
+      });
+
+      showToast(
+        nextStatus === 'requested'
+          ? `تم إرسال طلب المتابعة إلى @${targetCreator?.username || displayName} وينتظر الموافقة.`
+          : isNowFollowing
+            ? `أصبحت تتابع ${displayName}.`
+            : `ألغيت متابعة ${displayName}.`
+      );
+    } catch (error) {
+      console.error('[Tok Fxe] Follow update was not confirmed:', error);
+      showToast('تعذر تحديث المتابعة على الخادم. لم يتم تغيير العدادات.');
     }
   };
 
@@ -1235,10 +1465,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...creator,
       isFollowed: latestVideo?.creator?.isFollowed ?? creator.isFollowed,
       followersCount: latestVideo?.creator?.followersCount ?? creator.followersCount,
-      coverImage: creator.coverImage || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80',
-      bio: creator.bio || 'صانع محتوى في مجتمع Tok Fxe 🚀✨ شاركوني رحلتي!',
-      likesCount: creator.likesCount || 420000,
-      postsCount: creator.postsCount || videos.filter((v) => v.creator.id === creator.id).length || 6,
+      coverImage: creator.coverImage || '',
+      bio: creator.bio || '',
+      likesCount: creator.likesCount ?? 0,
+      postsCount: creator.postsCount ?? videos.filter((video) => video.creator.id === creator.id).length,
     };
     setSelectedUserProfile(enrichedCreator);
 
@@ -1332,14 +1562,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const acceptFollowRequest = async (requestId: string) => {
-    const req = followRequests.find((r) => r.id === requestId);
-    if (req) {
-      setFollowRequests((prev) => prev.filter((r) => r.id !== requestId));
-      setUserProfile((prev) => ({
-        ...prev,
-        followersCount: prev.followersCount + 1,
+    const req = followRequests.find((item) => item.id === requestId);
+    if (!req) return;
+    if (!currentUser?.uid || !db || !req.user.id) {
+      showToast('سجّل الدخول لقبول طلبات المتابعة.');
+      return;
+    }
+
+    try {
+      await acceptFsFollowRequest(req.user.id, currentUser.uid);
+      setFollowRequests((previous) => previous.filter((item) => item.id !== requestId));
+      setUserProfile((previous) => ({
+        ...previous,
+        followersCount: previous.followersCount + 1,
       }));
-      const newNotif: NotificationItem = {
+      const newNotification: NotificationItem = {
         id: `notif-${Date.now()}`,
         type: 'follow',
         user: {
@@ -1351,32 +1588,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         time: 'الآن',
         isRead: false,
       };
-      setNotifications((prev) => [newNotif, ...prev]);
+      setNotifications((previous) => [newNotification, ...previous]);
       soundEffects.playFollow();
       showToast(`تم قبول طلب متابعة @${req.user.username} بنجاح ✅`);
-
-      if (currentUser && db && req.user.id) {
-        try {
-          await acceptFsFollowRequest(req.user.id, currentUser.uid);
-        } catch (err) {
-          console.warn('[Tok Fxe] Firestore acceptFollowRequest warning:', err);
-        }
-      }
+    } catch (error) {
+      console.warn('[Tok Fxe] Follow request acceptance was not confirmed:', error);
+      showToast('تعذر قبول الطلب على الخادم. لم يتم تغيير قائمة المتابعين.');
     }
   };
 
   const rejectFollowRequest = async (requestId: string) => {
-    const req = followRequests.find((r) => r.id === requestId);
-    setFollowRequests((prev) => prev.filter((r) => r.id !== requestId));
-    if (req) {
+    const req = followRequests.find((item) => item.id === requestId);
+    if (!req) return;
+    if (!currentUser?.uid || !db || !req.user.id) {
+      showToast('سجّل الدخول لإدارة طلبات المتابعة.');
+      return;
+    }
+
+    try {
+      await rejectFsFollowRequest(req.user.id, currentUser.uid);
+      setFollowRequests((previous) => previous.filter((item) => item.id !== requestId));
       showToast(`تم رفض طلب متابعة @${req.user.username}`);
-      if (currentUser && db && req.user.id) {
-        try {
-          await rejectFsFollowRequest(req.user.id, currentUser.uid);
-        } catch (err) {
-          console.warn('[Tok Fxe] Firestore rejectFollowRequest warning:', err);
-        }
-      }
+    } catch (error) {
+      console.warn('[Tok Fxe] Follow request rejection was not confirmed:', error);
+      showToast('تعذر رفض الطلب على الخادم. حاول مرة أخرى.');
     }
   };
 
@@ -1553,19 +1788,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const downloadVideo = (video: VideoItem) => {
-    if (video.allowDownload === false) {
+  const downloadVideo = async (video: VideoItem): Promise<void> => {
+    let downloadsAllowed = video.allowDownload !== false;
+
+    if (downloadsAllowed && video.creator?.id && currentUser && db) {
+      if (video.creator.id === currentUser.uid) {
+        downloadsAllowed = userProfile.securitySettings.allowDownloadMyVideos !== false;
+      } else {
+        try {
+          const ownerProfile = await getUserProfile(video.creator.id);
+          if (ownerProfile?.allowDownloadMyVideos === false) {
+            downloadsAllowed = false;
+          }
+        } catch (error) {
+          console.warn('[Tok Fxe] Could not verify the video owner download preference:', error);
+        }
+      }
+    }
+
+    if (!downloadsAllowed) {
       showToast('صاحب هذا الفيديو منع تنزيله لحماية الخصوصية 🔒');
       return;
     }
+
+    if (!video.videoUrl) {
+      showToast('لا يوجد ملف فيديو قابل للتنزيل في هذا المنشور.');
+      return;
+    }
+
+    const extension = video.videoUrl.split(/[?#]/, 1)[0].split('.').pop()?.toLowerCase();
+    const safeExtension = extension && ['mp4', 'webm', 'mov'].includes(extension)
+      ? extension
+      : 'mp4';
     const a = document.createElement('a');
     a.href = video.videoUrl;
-    a.download = `FexTok_${video.id}.mp4`;
+    a.download = `Tokfxe_${video.id}.${safeExtension}`;
     a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    showToast('جارِ تنزيل الفيديو إلى جهازك... 📥');
+    showToast('بدأ طلب تنزيل الفيديو إلى جهازك... 📥');
   };
 
   const addNewVideo = async (videoData: Partial<VideoItem>) => {
@@ -1587,12 +1850,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hashtags: videoData.hashtags || ['#TokFxe', '#جديد', '#إبداع'],
       musicTitle: videoData.musicTitle || 'الصوت الأصلي - ' + userProfile.name,
       musicAuthor: userProfile.name,
-      likesCount: 1,
+      likesCount: 0,
       commentsCount: 0,
       sharesCount: 0,
       bookmarksCount: 0,
-      viewsCount: 12,
-      isLiked: true,
+      viewsCount: 0,
+      isLiked: false,
       isBookmarked: false,
       category: videoData.category || 'trending',
       timestamp: 'الآن',
@@ -1640,53 +1903,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Live Stream Simulation Chatter
-  useEffect(() => {
-    if (!activeLiveRoom) return;
-
-    const chatPool = [
-      'ما شاء الله إضاءة البث خرافية! ✨',
-      'تحياتي من دبي يا غالي 🇦🇪❤️',
-      'فيكس توك صاير مولع الليلة 🔥',
-      'أحلى بث مباشر شفته اليوم 👏',
-      'كفو والله استمر بالإبداع 🚀',
-      'مين يدعم في تحدي الـ PK القادم؟ 🏆',
-    ];
-
-    const usersPool = [
-      { name: 'خالد المطيري', avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&auto=format&fit=crop&q=80' },
-      { name: 'منى الشامسي', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=80&auto=format&fit=crop&q=80' },
-      { name: 'سلطان الدوسري', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&auto=format&fit=crop&q=80' },
-    ];
-
-    const interval = setInterval(() => {
-      const randomUser = usersPool[Math.floor(Math.random() * usersPool.length)];
-      const randomMsg = chatPool[Math.floor(Math.random() * chatPool.length)];
-
-      const newComment: LiveComment = {
-        id: `lc-${Date.now()}-${Math.random()}`,
-        userId: `u-${Date.now()}`,
-        userName: randomUser.name,
-        userAvatar: randomUser.avatar,
-        text: randomMsg,
-        timestamp: 'الآن',
-      };
-
-      setActiveLiveComments((prev) => [...prev.slice(-40), newComment]);
-
-      setActiveLiveRoom((prev) => {
-        if (!prev) return null;
-        const delta = Math.floor(Math.random() * 5) - 2;
-        return {
-          ...prev,
-          viewersCount: Math.max(12, prev.viewersCount + delta),
-          likesCount: prev.likesCount + Math.floor(Math.random() * 8),
-        };
-      });
-    }, 3800);
-
-    return () => clearInterval(interval);
-  }, [activeLiveRoom]);
+  // Live comments and viewer metrics are server-backed; no local synthetic activity is generated.
 
   // Switch the physical camera while preserving the live microphone track.
   const switchLiveCamera = async (): Promise<void> => {
@@ -1752,166 +1969,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     coverUrl?: string;
     isPrivate?: boolean;
     type?: 'video' | 'audio';
-  }) => {
-    let stream: MediaStream | null = null;
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('MEDIA_DEVICES_UNAVAILABLE');
-      }
-
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: params.type !== 'audio'
-          ? {
-              facingMode: { ideal: 'user' },
-              width: { ideal: 720 },
-              height: { ideal: 1280 },
-            }
-          : false,
-        audio: true,
-      });
-
-      if (params.type !== 'audio' && stream.getVideoTracks().length === 0) {
-        throw new Error('VIDEO_TRACK_MISSING');
-      }
-      if (stream.getAudioTracks().length === 0) {
-        throw new Error('AUDIO_TRACK_MISSING');
-      }
-    } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      const name = error instanceof Error ? error.name : '';
-      const message =
-        name === 'NotAllowedError'
-          ? 'تعذر بدء البث: اسمح باستخدام الكاميرا والميكروفون من إعدادات المتصفح.'
-          : name === 'NotFoundError'
-            ? 'تعذر بدء البث: لم يتم العثور على الكاميرا أو الميكروفون.'
-            : name === 'NotReadableError'
-              ? 'تعذر بدء البث: الكاميرا أو الميكروفون مستخدم من تطبيق آخر.'
-              : 'تعذر بدء البث بالكاميرا الحقيقية. تحقق من الأذونات والجهاز ثم أعد المحاولة.';
-      console.error('[Tok Fxe Live] Failed to acquire broadcast media:', error);
-      showToast(message);
+  }): Promise<void> => {
+    void params;
+    if (!currentUser?.uid || !db) {
+      setIsSetupLiveModalOpen(false);
+      setIsAuthModalOpen(true);
+      showToast('سجّل الدخول أولاً لبدء البث المباشر.');
       return;
     }
 
-    setUserCameraStream(stream);
-
-    const newRoom: LiveStreamRoom = {
-      id: `live-${Date.now()}`,
-      host: {
-        id: userProfile.id,
-        name: userProfile.name,
-        username: userProfile.username,
-        avatar: userProfile.avatar,
-        isVerified: userProfile.isVerified,
-        isFollowed: true,
-        followersCount: userProfile.followersCount,
-        isLive: true,
-      },
-      title: params.title || 'بث مباشر جديد على FexTok 🚀',
-      coverUrl: params.coverUrl || userProfile.avatar,
-      category: params.category || 'سوالف ومواهب',
-      type: params.type || 'video',
-      viewersCount: 142,
-      likesCount: 520,
-      diamondsCount: 45,
-      isCoHost: false,
-      startedAt: 'الآن',
-      isPrivate: params.isPrivate || false,
-    };
-
-    setLiveRooms((prev) => [newRoom, ...prev]);
-    setActiveLiveRoom(newRoom);
-    setIsBroadcasting(true);
-    setBroadcastStartTime(Date.now());
-    setUserProfile((prev) => ({ ...prev, isLive: true }));
-    setIsSetupLiveModalOpen(false);
-
-    setActiveLiveComments([
-      {
-        id: 'lc-welcome',
-        userId: 'system',
-        userName: 'نظام FexTok',
-        userAvatar: '/src/assets/images/fextok_creator_avatar_1793478768692.jpg',
-        text: 'أهلاً بكم في البث المباشر! يرجى الالتزام بإرشادات مجتمع فيكس توك والاحترام المتبادل 🛡️',
-        isHost: true,
-        timestamp: 'الآن',
-      },
-    ]);
-
-    showToast('أنت الآن على الهواء مباشرة! 🔴');
+    showToast(
+      'واجهة البث لم تُربط بعميل LiveKit بعد. لم يتم فتح الكاميرا أو إنشاء بث وهمي.'
+    );
   };
 
-  const endBroadcasting = () => {
-    const now = Date.now();
-    const durationMs = broadcastStartTime ? now - broadcastStartTime : 120000;
-    const minutes = Math.floor(durationMs / 60000);
-    const seconds = Math.floor((durationMs % 60000) / 1000);
-    const durationStr = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
-
-    setLastStreamSummary({
-      title: activeLiveRoom?.title || 'بث مباشر',
-      duration: durationStr,
-      peakViewers: activeLiveRoom ? activeLiveRoom.viewersCount + 180 : 340,
-      likes: activeLiveRoom ? activeLiveRoom.likesCount : 1200,
-      diamonds: activeLiveRoom ? activeLiveRoom.diamondsCount : 85,
-    });
-
-    setIsEndStreamModalOpen(true);
-  };
-
-  const confirmEndStreamAndSave = (saveReplay: boolean) => {
-    if (userCameraStream) {
-      userCameraStream.getTracks().forEach((track) => track.stop());
-      setUserCameraStream(null);
-    }
-
-    if (saveReplay && lastStreamSummary) {
-      const newReplay: import('../types').StreamReplay = {
-        id: `replay-${Date.now()}`,
-        title: lastStreamSummary.title,
-        coverUrl: userProfile.avatar,
-        videoUrl: '/videos/fextok_cyber_city.mp4',
-        duration: lastStreamSummary.duration,
-        date: 'اليوم',
-        viewsCount: lastStreamSummary.peakViewers * 4,
-        likesCount: lastStreamSummary.likes,
-        diamondsEarned: lastStreamSummary.diamonds,
-      };
-
-      setUserProfile((prev) => ({
-        ...prev,
-        isLive: false,
-        replays: [newReplay, ...(prev.replays || [])],
-      }));
-      showToast('تم حفظ تسجيل البث المباشر في ملفك الشخصي 📼');
-    } else {
-      setUserProfile((prev) => ({ ...prev, isLive: false }));
-    }
-
-    if (activeLiveRoom) {
-      setLiveRooms((prev) => prev.filter((r) => r.id !== activeLiveRoom.id));
-    }
-
-    setIsBroadcasting(false);
+  const endBroadcasting = (): void => {
+    userCameraStream?.getTracks().forEach((track) => track.stop());
+    setUserCameraStream(null);
+    setLastStreamSummary(null);
     setActiveLiveRoom(null);
+    setActiveLiveComments([]);
+    setIsBroadcasting(false);
+    setUserProfile((prev) => ({ ...prev, isLive: false }));
     setIsEndStreamModalOpen(false);
-    showToast('تم إنهاء البث المباشر بنجاح');
   };
 
-  const joinLiveRoom = (roomId: string) => {
-    const room = liveRooms.find((r) => r.id === roomId);
-    if (room) {
-      setActiveLiveRoom(room);
-      setActiveLiveComments([
-        {
-          id: `lc-join-${Date.now()}`,
-          userId: userProfile.id,
-          userName: userProfile.name,
-          userAvatar: userProfile.avatar,
-          text: `انضم ${userProfile.name} إلى البث المباشر 👋`,
-          timestamp: 'الآن',
-        },
-      ]);
-    }
+  const confirmEndStreamAndSave = (saveReplay: boolean): void => {
+    endBroadcasting();
+    showToast(
+      saveReplay
+        ? 'لم يُحفظ تسجيل؛ خدمة تسجيل وإعادة بث LiveKit لم تُفعّل بعد.'
+        : 'تم إغلاق معاينة البث.'
+    );
+  };
+
+  const joinLiveRoom = (_roomId: string): void => {
+    showToast(
+      'مشاهدة البث تتطلب اتصال LiveKit من التطبيق. لم يتم تشغيل فيديو تجريبي بدلاً منه.'
+    );
   };
 
   const leaveLiveRoom = () => {
@@ -2087,10 +2182,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const whoCanCall = userProfile?.securitySettings?.whoCanCall ?? 'friends';
-    if (whoCanCall === 'no_one') {
-      showToast('المكالمات معطلة في إعدادات الخصوصية لديك ⚙️');
+    let recipientProfile: Awaited<ReturnType<typeof getUserProfile>> = null;
+    try {
+      recipientProfile = await getUserProfile(partner.id);
+    } catch (error) {
+      console.warn('[Tok Fxe] Could not load call recipient privacy settings:', error);
+    }
+    if (!recipientProfile) {
+      showToast('تعذر التحقق من إعدادات خصوصية المستلم. لم تبدأ المكالمة.');
       return;
+    }
+
+    const recipientCallPolicy = recipientProfile.whoCanCall ?? 'friends';
+    if (recipientCallPolicy === 'no_one') {
+      showToast('هذا العضو لا يستقبل المكالمات حالياً.');
+      return;
+    }
+    if (recipientCallPolicy === 'friends') {
+      try {
+        const [outgoingStatus, incomingStatus] = await Promise.all([
+          getFollowStatus(currentUser.uid, partner.id),
+          getFollowStatus(partner.id, currentUser.uid),
+        ]);
+        if (outgoingStatus !== 'following' || incomingStatus !== 'following') {
+          showToast('يمكن الاتصال بهذا العضو من الأصدقاء المتبادلين فقط.');
+          return;
+        }
+      } catch (error) {
+        console.warn('[Tok Fxe] Could not verify mutual follow for call:', error);
+        showToast('تعذر التحقق من صلة المتابعة. لم تبدأ المكالمة.');
+        return;
+      }
     }
 
     const callId = `call_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -2468,6 +2590,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
+      const partnerProfile = await getUserProfile(partner.id);
+      if (!partnerProfile) {
+        showToast('هذا الحساب غير موجود أو لم يعد متاحاً.');
+        return false;
+      }
+
+      const messagePolicy = partnerProfile.whoCanMessage ?? 'everyone';
+      if (messagePolicy === 'no_one') {
+        showToast('هذا العضو لا يستقبل الرسائل الخاصة.');
+        return false;
+      }
+      if (messagePolicy === 'friends') {
+        const [outgoingStatus, incomingStatus] = await Promise.all([
+          getFollowStatus(currentUser.uid, partner.id),
+          getFollowStatus(partner.id, currentUser.uid),
+        ]);
+        if (outgoingStatus !== 'following' || incomingStatus !== 'following') {
+          showToast('يمكن مراسلة هذا العضو من الأصدقاء المتبادلين فقط.');
+          return false;
+        }
+      }
+
       const conversationId = await ensureFirestoreConversation(currentUser.uid, partner.id);
       setConversations((previous) => {
         if (previous.some((item) => item.id === conversationId)) return previous;
@@ -2533,48 +2677,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsReportModalOpen(true);
   };
 
-  const submitReport = (reason: string, details?: string) => {
-    if (!reportTarget) return;
-    const newRep: ContentReport = {
-      id: `rep-${Date.now()}`,
-      targetType: reportTarget.type,
-      targetId: reportTarget.id,
-      reporterName: userProfile.name,
-      reason,
-      details,
-      timestamp: 'الآن',
-      status: 'pending',
-    };
-    setReports((prev) => [newRep, ...prev]);
-    setIsReportModalOpen(false);
-    setReportTarget(null);
-    showToast('تم استلام بلاغك وسيقوم فريق الإشراف بمراجعته فوراً 🛡️');
-  };
-
-  const resolveReport = (reportId: string, action: 'delete_content' | 'ban_user' | 'dismiss') => {
-    const rep = reports.find((r) => r.id === reportId);
-    if (!rep) return;
-
-    if (action === 'delete_content') {
-      if (rep.targetType === 'video') {
-        setVideos((prev) => prev.filter((v) => v.id !== rep.targetId));
-      } else if (rep.targetType === 'comment') {
-        setComments((prev) => {
-          const updated: Record<string, CommentItem[]> = {};
-          Object.keys(prev).forEach((vId) => {
-            updated[vId] = prev[vId].filter((c) => c.id !== rep.targetId);
-          });
-          return updated;
-        });
-      }
-      showToast('تمت إزالة المحتوى المخالف بنجاح ✅');
-    } else if (action === 'ban_user') {
-      showToast('تم تعليق وحظر المستخدم المخالف بنجاح 🚫');
-    } else {
-      showToast('تم حفظ البلاغ كبلاغ غير مخالف');
+  const submitReport = async (reason: string, details?: string): Promise<boolean> => {
+    if (!reportTarget) return false;
+    if (!currentUser?.uid || !db) {
+      showToast('سجّل الدخول لإرسال بلاغ إلى فريق الإشراف.');
+      return false;
     }
 
-    setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status: 'resolved' } : r)));
+    try {
+      await createContentReport({
+        targetType: reportTarget.type,
+        targetId: reportTarget.id,
+        reporterUid: currentUser.uid,
+        reporterName: userProfile.name,
+        reason,
+        details,
+      });
+      setIsReportModalOpen(false);
+      setReportTarget(null);
+      showToast('تم إرسال البلاغ إلى فريق الإشراف بنجاح.');
+      return true;
+    } catch (error) {
+      console.warn('[Tok Fxe] Could not submit content report:', error);
+      showToast('تعذر إرسال البلاغ إلى الخادم. لم يتم حفظه.');
+      return false;
+    }
+  };
+
+  const resolveReport = async (
+    reportId: string,
+    action: 'delete_content' | 'ban_user' | 'dismiss'
+  ): Promise<void> => {
+    if (!currentUser?.uid || !userProfile.isAdmin) {
+      showToast('مراجعة البلاغات متاحة للإدارة فقط.');
+      return;
+    }
+    if (action !== 'dismiss') {
+      showToast('الحذف الإداري والحظر النهائي يحتاجان إلى خدمة خادم مستقلة. لم يتم تنفيذ الإجراء.');
+      return;
+    }
+
+    try {
+      await markContentReportReviewed(reportId, currentUser.uid);
+      showToast('تم تسجيل البلاغ كمُراجع. لم يتم حذف محتوى أو حظر حساب.');
+    } catch (error) {
+      console.warn('[Tok Fxe] Could not mark report as reviewed:', error);
+      showToast('تعذر تحديث حالة البلاغ على الخادم.');
+    }
   };
 
   const blockUser = (creator: Creator) => {
@@ -2612,20 +2761,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateProfile = (profile: Partial<UserProfile>) => {
-    setUserProfile((prev) => {
-      const updated = { ...prev, ...profile };
-      if (currentUser && db) {
-        updateFirestoreUserProfile(currentUser.uid, {
-          displayName: updated.name,
-          bio: updated.bio,
-          photoURL: updated.avatar,
-          coverImage: updated.coverImage,
-          website: updated.website,
-        }).catch((err) => console.warn('[Tok Fxe] Firestore updateProfile warning:', err));
-      }
-      return updated;
-    });
-    showToast('تم تحديث الملف الشخصي وحفظه');
+    const updated: UserProfile = { ...userProfile, ...profile };
+    setUserProfile(updated);
+
+    if (currentUser && db) {
+      void updateFirestoreUserProfile(currentUser.uid, {
+        displayName: updated.name,
+        bio: updated.bio,
+        photoURL: updated.avatar,
+        coverImage: updated.coverImage,
+        website: updated.website,
+        isPrivate: updated.securitySettings.isPrivateAccount,
+        notificationSettings: updated.notificationSettings,
+        allowDownloadMyVideos: updated.securitySettings.allowDownloadMyVideos,
+        whoCanComment: updated.securitySettings.whoCanComment,
+        whoCanMessage: updated.securitySettings.whoCanMessage,
+        whoCanCall: updated.securitySettings.whoCanCall,
+      }).catch((error) => {
+        console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
+        showToast('لم يتم تأكيد حفظ الإعدادات على الخادم. تحقق من الاتصال وحاول مرة أخرى.');
+      });
+    } else {
+      showToast('تم تحديث إعدادات المعاينة. سجّل الدخول لحفظها في حسابك.');
+      return;
+    }
+
+    showToast('تم إرسال تحديث الملف الشخصي إلى الخادم.');
   };
 
   const toggleMute = () => {
