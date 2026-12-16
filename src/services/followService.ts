@@ -22,6 +22,11 @@ export interface FollowRelationship {
 
 type FollowAction = 'follow' | 'unfollow' | 'accept' | 'reject' | 'removeFollower';
 
+const apiBaseUrl = (): string => {
+  const value = import.meta.env.VITE_TOKFXE_API_URL?.trim();
+  return value ? value.replace(/\\/+$/, '') : '';
+};
+
 async function performFollowAction(
   action: FollowAction,
   targetId: string
@@ -29,7 +34,7 @@ async function performFollowAction(
   const user = auth?.currentUser;
   if (!user) throw new Error('يجب تسجيل الدخول لتنفيذ هذه العملية.');
   const idToken = await user.getIdToken();
-  const response = await fetch('/api/follows', {
+  const response = await fetch(`${apiBaseUrl()}/api/follows`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${idToken}`,
