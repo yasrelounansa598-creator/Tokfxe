@@ -12,7 +12,8 @@
     "migrate:dev": "tsx src/db/migrate.ts",
     "migrate:private-user-data": "node dist/scripts/migrate-private-user-data.js",
     "migrate:private-user-data:dev": "tsx src/scripts/migrate-private-user-data.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
