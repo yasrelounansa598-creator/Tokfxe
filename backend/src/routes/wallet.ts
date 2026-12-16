@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getPool } from '../db/pool.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
 const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
@@ -27,7 +28,8 @@ function currentUser(res:import('express').Response):AuthenticatedUser{return re
 function level(xp:number):number{return Math.min(50,Math.floor(Math.sqrt(Math.max(0,xp)/100))+1);}
 
 export function createWalletRouter(auth:Auth):Router{
- const router=Router(); router.use(requireAuth(auth));
+ const router=Router();
+ router.use(requireAuth(auth),userRateLimit({scope:'wallet-api',maxRequests:120,windowMs:60_000}));
  router.get('/',async(_req,res)=>{try{
   const user=currentUser(res),pool=getPool();
   await pool.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
@@ -67,7 +69,7 @@ export function createWalletRouter(auth:Auth):Router{
   const sx=Number(r.rows[0].supporter_xp??0),cx=Number(r.rows[0].creator_xp??0),sl=level(sx),cl=level(cx);
   res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl});
  }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات المستخدم.'}});}});
- router.post('/inventory/purchase',async(req,res)=>{
+ router.post('/inventory/purchase',userRateLimit({scope:'wallet-purchase',maxRequests:10,windowMs:60_000}),async(req,res)=>{
   const p=purchaseSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_PURCHASE',message:'بيانات شراء الهدية غير صحيحة.'}});return;}
   const user=currentUser(res),{giftId,quantity,idempotencyKey}=p.data,gift=GIFTS[giftId],client=await getPool().connect();
   try{await client.query('BEGIN');
@@ -84,7 +86,7 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('COMMIT');res.status(201).json({purchased:true,giftId,quantity:String(inv.rows[0].quantity),coinsSpent:cost,coinBalance:String(deb.rows[0].coin_balance)});
   }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_PURCHASE_FAILED',message:'تعذر شراء الهدية. لم يتم تأكيد الخصم.'}});}finally{client.release();}
  });
- router.post('/inventory/send',async(req,res)=>{
+ router.post('/inventory/send',userRateLimit({scope:'wallet-send',maxRequests:20,windowMs:60_000}),async(req,res)=>{
   const p=sendSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_SEND',message:'بيانات إرسال الهدية غير صحيحة.'}});return;}
   const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
   const client=await getPool().connect();
