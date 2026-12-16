@@ -7,7 +7,7 @@ The follow workflow uses the authenticated Tokfxe backend for every relationship
 - Clients can read follow relationships and pending requests for which they are participants.
 - Clients cannot create, update, or delete documents in `follows` directly.
 - `POST /api/follows` verifies the Firebase ID token and derives the actor UID from that token.
-- The route is rate-limited to 30 actions per minute per client IP.
+- The route is rate-limited to 30 actions per minute per authenticated account.
 - Follow/unfollow, request acceptance/rejection, and follower removal run in a Firestore Admin SDK transaction.
 - Active relationship changes update both user counters in the same transaction. Pending requests do not change counters.
 
