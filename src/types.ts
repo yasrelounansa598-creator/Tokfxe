@@ -290,6 +290,7 @@ export interface PKBattleState {
 
 export interface LiveStreamRoom {
   id: string;
+  streamUid?: string;
   host: Creator;
   title: string;
   coverUrl: string;
