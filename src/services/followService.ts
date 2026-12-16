@@ -172,6 +172,41 @@ export async function removeFollower(
   await performFollowAction('removeFollower', followerId);
 }
 
+/**
+ * Streams pending follow requests addressed to the signed-in account.
+ * Firestore rules allow participants to read their own relationship records;
+ * relationship mutations remain exclusively on the authenticated backend.
+ */
+export function subscribeToPendingFollowRequests(
+  currentUserId: string,
+  callback: (relationships: FollowRelationship[]) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  if (!db || !currentUserId || currentUserId !== auth?.currentUser?.uid) {
+    callback([]);
+    return () => undefined;
+  }
+
+  const pendingQuery = query(
+    collection(db, 'follows'),
+    where('followingId', '==', currentUserId),
+    where('status', '==', 'pending'),
+  );
+
+  return onSnapshot(
+    pendingQuery,
+    (snapshot) => callback(snapshot.docs.map((document) => ({
+      ...document.data(),
+      id: document.id,
+    }) as FollowRelationship)),
+    (error) => {
+      console.warn('[Tok Fxe] Pending follow request subscription failed:', error);
+      onError?.(error);
+      callback([]);
+    },
+  );
+}
+
 export async function getPendingFollowRequests(
   currentUserId: string
 ): Promise<FollowRelationship[]> {
