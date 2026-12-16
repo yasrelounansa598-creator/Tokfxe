@@ -57,6 +57,9 @@ jobs:
       - name: Type-check backend
         run: npm run build --prefix backend
 
+      - name: Run backend unit tests
+        run: npm test --prefix backend
+
       - name: Apply all PostgreSQL migrations to a clean test database
         env:
           POSTGRES_HOST: localhost
