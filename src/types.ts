@@ -1,4 +1,4 @@
-export type TabType = 'feed' | 'explore' | 'create' | 'inbox' | 'profile' | 'auth';
+export type TabType = 'feed' | 'explore' | 'groups' | 'create' | 'inbox' | 'profile' | 'auth';
 
 export type FeedSubTab = 'foryou' | 'following' | 'friends' | 'live';
 

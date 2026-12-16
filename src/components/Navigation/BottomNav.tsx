@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Compass, MessageSquare, User, Plus } from 'lucide-react';
+import { Home, Compass, Users, MessageSquare, User, Plus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TabType } from '../../types';
 
@@ -19,6 +19,7 @@ export const BottomNav: React.FC = () => {
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'feed', label: 'الرئيسية', icon: <Home className="w-5 h-5 transition-transform" /> },
     { id: 'explore', label: 'استكشف', icon: <Compass className="w-5 h-5 transition-transform" /> },
+    { id: 'groups', label: 'المجموعات', icon: <Users className="w-5 h-5 transition-transform" /> },
     { id: 'create', label: 'إنشاء', icon: null },
     {
       id: 'inbox',

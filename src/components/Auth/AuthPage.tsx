@@ -22,12 +22,14 @@ interface AuthPageProps {
   initialMode?: 'login' | 'signup' | 'forgot';
   onSuccess?: () => void;
   showGuestButton?: boolean;
+  onTermsClick?: () => void;
 }
 
 export const AuthPage: React.FC<AuthPageProps> = ({
   initialMode = 'login',
   onSuccess,
   showGuestButton = true,
+  onTermsClick,
 }) => {
   const {
     loginUser,
@@ -562,8 +564,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   required
                 />
                 <span className="text-[11px] leading-relaxed text-slate-400">
-                  أوافق على <span className="text-white font-bold hover:underline">شروط الاستخدام</span> و{' '}
-                  <span className="text-white font-bold hover:underline">سياسة الخصوصية</span> الخاصة بمنصة Tok Fxe.
+                  أوافق على <button type="button" onClick={onTermsClick} className="text-violet-200 font-bold underline underline-offset-2">شروط الاستخدام وسياسة الخصوصية</button> الخاصة بمنصة Tok Fxe.
                 </span>
               </label>
             )}
