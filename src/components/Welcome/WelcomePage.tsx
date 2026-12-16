@@ -12,6 +12,7 @@ interface WelcomePageProps {
 const features = [
   { icon: Video, title: 'فيديوهات ومنشورات', description: 'اكتشف محتوى المجتمع وشارك لحظاتك وأفكارك.' },
   { icon: Radio, title: 'البث المباشر', description: 'تابع البثوث المتاحة وشارك صانعي المحتوى مباشرة.' },
+  { icon: Users, title: 'مجموعات عامة', description: 'انضم إلى مجتمعات النقاش وتبادل الرسائل مع الأعضاء.' },
   { icon: MessageCircle, title: 'التواصل', description: 'تواصل مع الأصدقاء عبر الرسائل والمكالمات.' },
   { icon: Wallet, title: 'المحفظة والهدايا', description: 'تابع رصيدك وسجل معاملاتك وهدايا البث.' },
 ];
