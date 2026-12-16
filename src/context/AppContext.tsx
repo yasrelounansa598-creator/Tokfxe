@@ -425,6 +425,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveStreamRoom | null>(null);
   const [liveKitRoom, setLiveKitRoom] = useState<Room | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
+  const [broadcastStartTime, setBroadcastStartTime] = useState<number | null>(null);
   const [isSetupLiveModalOpen, setIsSetupLiveModalOpen] = useState(false);
   const [isEndStreamModalOpen, setIsEndStreamModalOpen] = useState(false);
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
