@@ -34,6 +34,7 @@ import { loadWallet, purchaseWalletGift, sendWalletGift } from '../services/wall
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  deleteUser,
   signOut,
   onAuthStateChanged,
   updateProfile as updateFirebaseProfile,
@@ -1354,17 +1355,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // ignore profile update error
         }
 
-        // Atomically create Firestore User profile and reserve username
-        if (db) {
+        // Atomically create the public profile and owner-only private account record.
+        if (!db) {
+          await deleteUser(cred.user);
+          const err = 'تعذر الاتصال بقاعدة البيانات. لم يتم إنشاء الملف الشخصي، أعد المحاولة.';
+          showToast(err);
+          return { success: false, error: err };
+        }
+
+        const profileResult = await createUserProfileWithUniqueUsername(cred.user.uid, {
+          displayName: name.trim(),
+          username: cleanUser,
+          email: cred.user.email || email.trim(),
+        });
+
+        if (!profileResult.success) {
+          // Roll back the just-created Auth account so the user can safely retry registration.
           try {
-            await createUserProfileWithUniqueUsername(cred.user.uid, {
-              displayName: name.trim(),
-              username: cleanUser,
-              email: cred.user.email || email.trim(),
-            });
-          } catch (e) {
-            console.warn('[Tok Fxe] Failed to create Firestore user document:', e);
+            await deleteUser(cred.user);
+          } catch (rollbackError) {
+            console.error('[Tok Fxe] Auth rollback failed after profile creation error:', rollbackError);
           }
+          const err = profileResult.error || 'تعذر حفظ الملف الشخصي. لم يكتمل إنشاء الحساب.';
+          showToast(err);
+          return { success: false, error: err };
         }
       }
 
