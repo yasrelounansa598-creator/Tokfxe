@@ -35,6 +35,10 @@ export interface FirestorePost {
   thumbnailURL?: string;
   photos?: string[];
   musicTitle?: string;
+  musicUrl?: string;
+  musicAuthor?: string;
+  musicVolume?: number;
+  originalAudioVolume?: number;
   hashtags?: string[];
   visibility: PostVisibility;
   createdAt: string;
@@ -56,6 +60,10 @@ export async function createFirestorePost(postData: {
   thumbnailURL?: string;
   photos?: string[];
   musicTitle?: string;
+  musicUrl?: string;
+  musicAuthor?: string;
+  musicVolume?: number;
+  originalAudioVolume?: number;
   hashtags?: string[];
   visibility: PostVisibility;
 }): Promise<FirestorePost> {
@@ -77,6 +85,10 @@ export async function createFirestorePost(postData: {
     thumbnailURL: postData.thumbnailURL || '',
     photos: postData.photos || [],
     musicTitle: postData.musicTitle || 'الصوت الأصلي - Tok Fxe',
+    musicUrl: postData.musicUrl || '',
+    musicAuthor: postData.musicAuthor || '',
+    musicVolume: Math.max(0, Math.min(1, postData.musicVolume ?? 1)),
+    originalAudioVolume: Math.max(0, Math.min(1, postData.originalAudioVolume ?? 1)),
     hashtags: postData.hashtags || ['#TokFxe'],
     visibility: postData.visibility,
     createdAt: now,
