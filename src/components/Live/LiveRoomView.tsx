@@ -328,10 +328,10 @@ export const LiveRoomView: React.FC = () => {
             <div className="relative">
               <div className="mb-2 flex items-center justify-center gap-2 text-[10px] font-black tracking-[0.22em] text-white/80">
                 <Sparkles className="h-4 w-4 animate-spin" />
-                {activeGiftBanner.gift.entranceEffect === 'cosmic' ? 'TOKFXE • COSMIC DROP' : activeGiftBanner.gift.entranceEffect === 'mythic' ? 'TOKFXE • MYTHIC GIFT' : activeGiftBanner.gift.entranceEffect === 'legendary' ? 'TOKFXE • LEGENDARY' : activeGiftBanner.gift.entranceEffect === 'premium' ? 'TOKFXE • PREMIUM GIFT' : 'TOKFXE • LIVE GIFT'}
+                {activeGiftBanner.gift.diamonds >= 9999 ? 'TOKFXE • COSMIC DROP' : activeGiftBanner.gift.diamonds >= 4999 ? 'TOKFXE • MYTHIC GIFT' : activeGiftBanner.gift.diamonds >= 999 ? 'TOKFXE • LEGENDARY' : activeGiftBanner.gift.diamonds >= 99 ? 'TOKFXE • PREMIUM GIFT' : 'TOKFXE • LIVE GIFT'}
                 <Sparkles className="h-4 w-4 animate-spin" />
               </div>
-              <div className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-white/35 bg-black/15 text-7xl shadow-[0_0_35px_rgba(255,255,255,0.3)] ${activeGiftBanner.gift.entranceEffect === 'simple' ? 'animate-bounce' : activeGiftBanner.gift.entranceEffect === 'sparkle' ? 'animate-pulse' : activeGiftBanner.gift.entranceEffect === 'cosmic' ? 'animate-ping' : 'animate-bounce'}`}>
+              <div className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-white/35 bg-black/15 text-7xl shadow-[0_0_35px_rgba(255,255,255,0.3)] ${activeGiftBanner.gift.diamonds >= 9999 ? 'animate-ping' : activeGiftBanner.gift.diamonds >= 99 ? 'animate-pulse' : 'animate-bounce'}`}>
                 {activeGiftBanner.gift.icon}
               </div>
               <p className="mt-3 text-sm font-black">{activeGiftBanner.senderName}</p>
@@ -340,7 +340,7 @@ export const LiveRoomView: React.FC = () => {
                 {activeGiftBanner.gift.diamonds.toLocaleString('ar-DZ')} عملة • وصلت لصاحب البث
               </p>
               <p className="mt-3 text-[9px] font-bold tracking-[0.18em] text-white/75">
-                {activeGiftBanner.gift.entranceEffect === 'cosmic' ? '✦ ✧ ✦ GALACTIC ENTRANCE ✦ ✧ ✦' : activeGiftBanner.gift.entranceEffect === 'mythic' ? '✦ MYTHIC ARRIVAL ✦' : activeGiftBanner.gift.entranceEffect === 'legendary' ? '✦ LEGENDARY ARRIVAL ✦' : '✦ A GIFT FOR THE LIVE ✦'}
+                {activeGiftBanner.gift.diamonds >= 9999 ? '✦ ✧ ✦ GALACTIC ENTRANCE ✦ ✧ ✦' : activeGiftBanner.gift.diamonds >= 4999 ? '✦ MYTHIC ARRIVAL ✦' : activeGiftBanner.gift.diamonds >= 999 ? '✦ LEGENDARY ARRIVAL ✦' : '✦ A GIFT FOR THE LIVE ✦'}
               </p>
             </div>
           </div>
