@@ -38,6 +38,8 @@ export const CreateModal: React.FC = () => {
   const [uploadedMediaUrl, setUploadedMediaUrl] = useState<string | null>(null);
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
   const [selectedMediaFiles, setSelectedMediaFiles] = useState<File[]>([]);
+  const [selectedMusicFile, setSelectedMusicFile] = useState<File | null>(null);
+  const [selectedMusicTitle, setSelectedMusicTitle] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraFacingMode, setCameraFacingMode] =
@@ -46,6 +48,7 @@ export const CreateModal: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const musicInputRef = useRef<HTMLInputElement>(null);
   const cameraPreviewRef = useRef<HTMLVideoElement>(null);
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const recordIntervalRef = useRef<number | null>(null);
@@ -428,6 +431,24 @@ export const CreateModal: React.FC = () => {
     }
   };
 
+  const handleMusicUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) {
+      showToast('اختر ملفاً صوتياً مثل MP3 أو M4A أو WAV.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      showToast('حجم الموسيقى يجب ألا يتجاوز 20 ميغابايت.');
+      event.target.value = '';
+      return;
+    }
+    setSelectedMusicFile(file);
+    setSelectedMusicTitle(file.name.replace(/\\.[^.]+$/, ''));
+    showToast('تم اختيار الموسيقى. ستُرفق بالمحتوى عند النشر.');
+  };
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     stopPhotoCamera();
     const files = e.target.files;
@@ -477,13 +498,18 @@ export const CreateModal: React.FC = () => {
           ? (await Promise.all(selectedMediaFiles.map((file) => uploadMediaToStorage(file, 'photos', currentUser.uid))))
               .map((result) => result.downloadUrl)
           : uploadedPhotos;
+        const musicUrl = currentUser && selectedMusicFile
+          ? (await uploadMediaToStorage(selectedMusicFile, 'audio', currentUser.uid)).downloadUrl
+          : '';
 
         addNewVideo({
         caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
         mediaType: 'image',
         posterUrl: photoUrls[0],
         photos: photoUrls,
-        musicTitle: 'أجواء تصوير احترافي - Tok Fxe',
+        musicTitle: selectedMusicTitle || 'أجواء تصوير احترافي - Tok Fxe',
+        musicUrl,
+        musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
         hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
         privacy,
         });
@@ -502,11 +528,16 @@ export const CreateModal: React.FC = () => {
       const videoUrl = currentUser && selectedMediaFiles[0]
         ? (await uploadMediaToStorage(selectedMediaFiles[0], 'videos', currentUser.uid)).downloadUrl
         : uploadedMediaUrl || '/videos/fextok_cyber_city.mp4';
+      const musicUrl = currentUser && selectedMusicFile
+        ? (await uploadMediaToStorage(selectedMusicFile, 'audio', currentUser.uid)).downloadUrl
+        : '';
       addNewVideo({
       caption: caption || 'تحدي جديد مع Tok Fxe 🚀✨ #TokFxe',
       videoUrl,
       posterUrl: '/posters/fextok_cyber_city.jpg',
-      musicTitle: 'الصوت الأصلي - أحدث صوت ترند',
+      musicTitle: selectedMusicTitle || 'الصوت الأصلي - أحدث صوت ترند',
+      musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
+      musicUrl,
       mediaType: 'video',
       hashtags: ['#TokFxe', '#ترند', '#إبداع'],
       privacy,
@@ -836,6 +867,20 @@ export const CreateModal: React.FC = () => {
             onChange={handlePhotoUpload}
             className="hidden"
           />
+        </div>
+      )}
+
+      {createMode !== 'thought' && (
+        <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-[#090d17] px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-sm font-bold text-white"><Music2 className="h-4 w-4 text-[#00F2FE]" /> إضافة موسيقى</div>
+            <p className="truncate text-[11px] text-slate-400">{selectedMusicTitle || 'اختر صوتاً من هاتفك لإضافته إلى الفيديو أو الصور'}</p>
+          </div>
+          <input ref={musicInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" onChange={handleMusicUpload} className="hidden" />
+          <button type="button" onClick={() => musicInputRef.current?.click()} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/20">
+            <Upload className="h-4 w-4" /> اختيار موسيقى
+          </button>
+          {selectedMusicFile && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
         </div>
       )}
 
