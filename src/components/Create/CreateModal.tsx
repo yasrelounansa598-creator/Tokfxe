@@ -22,7 +22,7 @@ import { uploadMediaToStorage } from '../../services/storageService';
 import exploreBanner from '../../assets/images/fextok_explore_banner_1793478781984.jpg';
 
 export const CreateModal: React.FC = () => {
-  const { setCurrentTab, addNewVideo, showToast, currentUser } = useApp();
+  const { setCurrentTab, addNewVideo, showToast, currentUser, videos } = useApp();
 
   const [createMode, setCreateMode] = useState<'video' | 'photo' | 'thought'>('video');
   const [isRecording, setIsRecording] = useState(false);
@@ -40,6 +40,8 @@ export const CreateModal: React.FC = () => {
   const [selectedMediaFiles, setSelectedMediaFiles] = useState<File[]>([]);
   const [selectedMusicFile, setSelectedMusicFile] = useState<File | null>(null);
   const [selectedMusicTitle, setSelectedMusicTitle] = useState('');
+  const [selectedMusicUrl, setSelectedMusicUrl] = useState('');
+  const [isMusicLibraryOpen, setIsMusicLibraryOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraFacingMode, setCameraFacingMode] =
@@ -445,6 +447,7 @@ export const CreateModal: React.FC = () => {
       return;
     }
     setSelectedMusicFile(file);
+    setSelectedMusicUrl('');
     setSelectedMusicTitle(file.name.replace(/\\.[^.]+$/, ''));
     showToast('تم اختيار الموسيقى. ستُرفق بالمحتوى عند النشر.');
   };
@@ -500,7 +503,7 @@ export const CreateModal: React.FC = () => {
           : uploadedPhotos;
         const musicUrl = currentUser && selectedMusicFile
           ? (await uploadMediaToStorage(selectedMusicFile, 'audio', currentUser.uid)).downloadUrl
-          : '';
+          : selectedMusicUrl;
 
         addNewVideo({
         caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
@@ -530,7 +533,7 @@ export const CreateModal: React.FC = () => {
         : uploadedMediaUrl || '/videos/fextok_cyber_city.mp4';
       const musicUrl = currentUser && selectedMusicFile
         ? (await uploadMediaToStorage(selectedMusicFile, 'audio', currentUser.uid)).downloadUrl
-        : '';
+        : selectedMusicUrl;
       addNewVideo({
       caption: caption || 'تحدي جديد مع Tok Fxe 🚀✨ #TokFxe',
       videoUrl,
@@ -877,10 +880,29 @@ export const CreateModal: React.FC = () => {
             <p className="truncate text-[11px] text-slate-400">{selectedMusicTitle || 'اختر صوتاً من هاتفك لإضافته إلى الفيديو أو الصور'}</p>
           </div>
           <input ref={musicInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" onChange={handleMusicUpload} className="hidden" />
-          <button type="button" onClick={() => musicInputRef.current?.click()} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/20">
-            <Upload className="h-4 w-4" /> اختيار موسيقى
+          <button type="button" onClick={() => setIsMusicLibraryOpen(true)} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-cyan-500/15 px-3 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25">
+            <Music2 className="h-4 w-4" /> المكتبة
           </button>
-          {selectedMusicFile && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
+          <button type="button" onClick={() => musicInputRef.current?.click()} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20">
+            <Upload className="h-4 w-4" /> الهاتف
+          </button>
+          {(selectedMusicFile || selectedMusicUrl) && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedMusicUrl(''); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
+        </div>
+      )}
+
+      {isMusicLibraryOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="مكتبة الموسيقى">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/15 bg-[#101522] text-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة أصوات Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">الأصوات المرفقة بمقاطع منشورة داخل التطبيق</p></div><button onClick={() => setIsMusicLibraryOpen(false)} className="rounded-full bg-white/10 p-2"><X className="h-4 w-4" /></button></div>
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto p-3">
+              {videos.filter((item) => Boolean(item.musicUrl)).map((item) => (
+                <button key={item.id} onClick={() => { setSelectedMusicFile(null); setSelectedMusicUrl(item.musicUrl || ''); setSelectedMusicTitle(item.musicTitle); setIsMusicLibraryOpen(false); showToast('تم اختيار الصوت من مكتبة Tok Fxe.'); }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-right hover:bg-white/10">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-400/15"><Music2 className="h-5 w-5 text-cyan-300" /></span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="mt-1 block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4 text-cyan-300" />
+                </button>
+              ))}
+              {videos.every((item) => !item.musicUrl) && <div className="py-8 text-center text-xs leading-6 text-slate-400">لا توجد أصوات مضافة إلى المكتبة بعد. اختر موسيقى من هاتفك، وعند نشرها ستصبح متاحة هنا للاستخدام مرة أخرى.</div>}
+            </div>
+          </div>
         </div>
       )}
 
