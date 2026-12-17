@@ -19,6 +19,7 @@ import {
   MonitorUp,
   BarChart3,
   Play,
+  Music2,
 } from 'lucide-react';
 import { Track } from 'livekit-client';
 import { useApp } from '../../context/AppContext';
@@ -590,6 +591,20 @@ export const LiveRoomView: React.FC = () => {
           </button>
         )}
 
+        {/* Live music soundtrack controls (host only) */}
+        {isBroadcasting && (
+          <>
+            <input ref={liveMusicInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" onChange={(event) => void startLiveMusic(event)} className="hidden" />
+            <button
+              onClick={() => isLiveMusicPlaying ? void stopLiveMusic() : liveMusicInputRef.current?.click()}
+              className={`w-10 h-10 rounded-full border flex items-center justify-center text-white active:scale-95 ${isLiveMusicPlaying ? 'bg-[#FE2C55] border-[#FE2C55]' : 'bg-white/10 border-white/20'}`}
+              title={isLiveMusicPlaying ? 'إيقاف موسيقى البث' : 'إضافة موسيقى من الهاتف إلى البث'}
+            >
+              <Music2 className="w-4 h-4 text-cyan-200" />
+            </button>
+          </>
+        )}
+
         {/* Camera Flip Button (Host only) */}
         {isBroadcasting && (userCameraStream?.getVideoTracks().length ?? 0) > 0 && (
           <button
@@ -639,6 +654,17 @@ export const LiveRoomView: React.FC = () => {
           <Share2 className="w-4 h-4" />
         </button>
       </div>
+
+      {isBroadcasting && isLiveMusicPlaying && (
+        <div className="absolute bottom-20 left-3 right-3 z-40 flex items-center gap-3 rounded-2xl border border-cyan-300/20 bg-[#0b1220]/90 px-3 py-2 text-white backdrop-blur-xl">
+          <Music2 className="h-4 w-4 shrink-0 text-cyan-300" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[11px] font-bold">{liveMusicTitle}</p>
+            <input aria-label="مستوى صوت الموسيقى" type="range" min="0" max="1" step="0.05" value={liveMusicVolume} onChange={(event) => setLiveMusicVolume(Number(event.target.value))} className="mt-1 w-full accent-cyan-400" />
+          </div>
+          <button onClick={() => void stopLiveMusic()} className="rounded-lg bg-white/10 px-2 py-1 text-[10px]">إيقاف</button>
+        </div>
+      )}
 
       {activePoll && (
         <div className="absolute z-40 top-24 left-4 right-4 rounded-2xl border border-white/20 bg-[#101522]/95 p-4 text-white shadow-2xl">
