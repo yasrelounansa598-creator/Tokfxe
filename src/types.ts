@@ -188,6 +188,7 @@ export interface LiveGift {
   diamonds: number;
   color: string;
   bannerGradient: string;
+  entranceEffect: 'simple' | 'sparkle' | 'premium' | 'legendary' | 'mythic' | 'cosmic';
 }
 
 export interface WalletTransaction {
