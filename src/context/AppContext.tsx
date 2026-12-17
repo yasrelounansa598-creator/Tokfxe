@@ -2244,22 +2244,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         audio: audioConstraints,
       });
 
-      // Some Android browsers ignore ideal facingMode and open the rear lens.
-      // If labels identify a front camera, explicitly select its deviceId.
+      // Verify the camera that Android actually opened. If facingMode was
+      // ignored, select a device explicitly using the requested lens label.
       if (params.type !== 'audio') {
+        const desiredFacing = params.facingMode || 'user';
         const activeTrack = stream.getVideoTracks()[0];
         const actualFacing = activeTrack?.getSettings().facingMode;
-        if (actualFacing && actualFacing !== 'user') {
+        if (actualFacing && actualFacing !== desiredFacing) {
           const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-          const frontCamera = devices.find((device) =>
-            device.kind === 'videoinput' && /front|user|fac(e|ing)/i.test(device.label),
+          const desiredLabel = desiredFacing === 'user'
+            ? /front|user|fac(e|ing)/i
+            : /back|rear|environment|world/i;
+          const desiredCamera = devices.find((device) =>
+            device.kind === 'videoinput' && desiredLabel.test(device.label),
           );
-          if (frontCamera?.deviceId) {
+          if (desiredCamera?.deviceId) {
             stream.getTracks().forEach((track) => track.stop());
-            await new Promise((resolve) => window.setTimeout(resolve, 250));
+            await new Promise((resolve) => window.setTimeout(resolve, 350));
             stream = await navigator.mediaDevices.getUserMedia({
               video: {
-                deviceId: { exact: frontCamera.deviceId },
+                deviceId: { exact: desiredCamera.deviceId },
                 width: { ideal: 640 },
                 height: { ideal: 480 },
                 frameRate: { ideal: 24, max: 30 },
