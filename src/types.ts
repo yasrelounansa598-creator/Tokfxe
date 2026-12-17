@@ -71,6 +71,9 @@ export interface VideoItem {
   hashtags: string[];
   musicTitle: string;
   musicAuthor: string;
+  musicUrl?: string;
+  musicVolume?: number;
+  originalAudioVolume?: number;
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
