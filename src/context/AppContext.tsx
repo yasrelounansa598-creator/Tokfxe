@@ -83,7 +83,7 @@ import {
   addPostComment,
   subscribeToPostComments,
 } from '../services/interactionService';
-import { subscribeToGiftNotifications } from '../services/notificationService';
+import { markGiftNotificationAsRead, subscribeToGiftNotifications } from '../services/notificationService';
 import {
   createContentReport,
   markContentReportReviewed,
@@ -3176,7 +3176,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markNotificationAsRead = (id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    const notification = notifications.find((item) => item.id === id);
+    setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, isRead: true } : item)));
+
+    if (id.startsWith('gift-remote-') && currentUser?.uid) {
+      void markGiftNotificationAsRead(id, currentUser.uid).catch((error) => {
+        console.warn('[Tok Fxe] Failed to persist notification read state:', error);
+        setNotifications((prev) => prev.map((item) => (
+          item.id === id ? { ...item, isRead: notification?.isRead ?? false } : item
+        )));
+        showToast('تعذر حفظ حالة قراءة الإشعار. حاول مجدداً.');
+      });
+    }
   };
 
   const updateProfile = (profile: Partial<UserProfile>) => {
