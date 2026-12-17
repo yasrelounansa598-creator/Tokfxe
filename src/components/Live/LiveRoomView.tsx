@@ -57,15 +57,97 @@ export const LiveRoomView: React.FC = () => {
   const hostVideoRef = useRef<HTMLVideoElement>(null);
   const guestVideoRef = useRef<HTMLVideoElement>(null);
   const commentsEndRef = useRef<HTMLDivElement>(null);
+  const liveMusicInputRef = useRef<HTMLInputElement>(null);
+  const liveMusicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const liveMusicContextRef = useRef<AudioContext | null>(null);
+  const liveMusicTrackRef = useRef<MediaStreamTrack | null>(null);
 
   const [chatText, setChatText] = useState('');
   const [floatingHearts, setFloatingHearts] = useState<FloatingHeartItem[]>([]);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+  const [liveMusicTitle, setLiveMusicTitle] = useState('');
+  const [isLiveMusicPlaying, setIsLiveMusicPlaying] = useState(false);
+  const [liveMusicVolume, setLiveMusicVolume] = useState(0.35);
   const [screenShareStream, setScreenShareStream] = useState<MediaStream | null>(null);
   const [isPollComposerOpen, setIsPollComposerOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState(['نعم', 'لا']);
   const [activePoll, setActivePoll] = useState<{ id: string; question: string; options: string[]; votes: number[]; voterIds: string[] } | null>(null);
+
+  const stopLiveMusic = async () => {
+    const track = liveMusicTrackRef.current;
+    if (track && liveKitRoom) await liveKitRoom.localParticipant.unpublishTrack(track).catch(() => undefined);
+    track?.stop();
+    liveMusicTrackRef.current = null;
+    liveMusicAudioRef.current?.pause();
+    if (liveMusicAudioRef.current) {
+      liveMusicAudioRef.current.src = '';
+      liveMusicAudioRef.current = null;
+    }
+    await liveMusicContextRef.current?.close().catch(() => undefined);
+    liveMusicContextRef.current = null;
+    setIsLiveMusicPlaying(false);
+    setLiveMusicTitle('');
+  };
+
+  const startLiveMusic = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) { showToast('اختر ملفاً صوتياً صالحاً.'); return; }
+    if (!liveKitRoom || !isBroadcasting) { showToast('الموسيقى المباشرة متاحة لصاحب البث فقط.'); return; }
+    if (file.size > 20 * 1024 * 1024) { showToast('حجم ملف الموسيقى يجب ألا يتجاوز 20 ميغابايت.'); return; }
+
+    try {
+      await stopLiveMusic();
+      const audio = new Audio(URL.createObjectURL(file));
+      audio.loop = true;
+      audio.preload = 'auto';
+      const context = new AudioContext();
+      const source = context.createMediaElementSource(audio);
+      const gain = context.createGain();
+      gain.gain.value = liveMusicVolume;
+      const destination = context.createMediaStreamDestination();
+      source.connect(gain);
+      gain.connect(context.destination);
+      gain.connect(destination);
+      await context.resume();
+      await audio.play();
+      const track = destination.stream.getAudioTracks()[0];
+      if (!track) throw new Error('MUSIC_AUDIO_TRACK_MISSING');
+      await liveKitRoom.localParticipant.publishTrack(track, {
+        source: Track.Source.Unknown,
+        name: 'tokfxe-live-music',
+      });
+      liveMusicAudioRef.current = audio;
+      liveMusicContextRef.current = context;
+      liveMusicTrackRef.current = track;
+      setLiveMusicTitle(file.name.replace(/\\.[^.]+$/, ''));
+      setIsLiveMusicPlaying(true);
+      showToast('بدأ بث الموسيقى للمشاهدين.');
+    } catch (error) {
+      console.error('[Tok Fxe Live Music] Failed to publish soundtrack:', error);
+      await stopLiveMusic();
+      showToast('تعذر تشغيل الموسيقى في البث. تحقق من دعم المتصفح واتصال LiveKit.');
+    }
+  };
+
+  useEffect(() => {
+    if (liveMusicAudioRef.current && liveMusicContextRef.current) {
+      const audio = liveMusicAudioRef.current;
+      // The music stream is already routed through Web Audio; update gain by
+      // changing the connected media element's volume as a safe mobile fallback.
+      audio.volume = Math.max(0, Math.min(1, liveMusicVolume));
+    }
+  }, [liveMusicVolume]);
+
+  useEffect(() => () => {
+    const track = liveMusicTrackRef.current;
+    if (track && liveKitRoom) void liveKitRoom.localParticipant.unpublishTrack(track).catch(() => undefined);
+    track?.stop();
+    liveMusicAudioRef.current?.pause();
+    void liveMusicContextRef.current?.close().catch(() => undefined);
+  }, [liveKitRoom]);
 
   // Bind the actual camera stream to the host preview.
   useEffect(() => {
