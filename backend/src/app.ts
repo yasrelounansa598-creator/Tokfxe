@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import cors from 'cors';
 import express, { type Express } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { AppEnv } from './config/env.js';
 import { initializeFirebaseAdmin } from './config/firebase.js';
