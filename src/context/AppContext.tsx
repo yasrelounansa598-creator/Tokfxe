@@ -563,7 +563,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     liveKitRoom.on(RoomEvent.DataReceived, handleGiftData);
-    return () => liveKitRoom.off(RoomEvent.DataReceived, handleGiftData);
+    return () => { liveKitRoom.off(RoomEvent.DataReceived, handleGiftData); };
   }, [liveKitRoom, activeLiveRoom?.streamUid, activeLiveRoom?.host.id]);
 
   // Keep the active room's comments synchronized with the backend.
