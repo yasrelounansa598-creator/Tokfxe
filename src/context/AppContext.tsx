@@ -2185,6 +2185,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('المتصفح لا يدعم الوصول إلى الكاميرا والميكروفون.');
       }
 
+      const audioConstraints: MediaTrackConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      };
       stream = await navigator.mediaDevices.getUserMedia({
         video: params.type !== 'audio'
           ? {
@@ -2194,12 +2199,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               frameRate: { ideal: 24, max: 30 },
             }
           : false,
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: audioConstraints,
       });
+
+      // Some Android browsers ignore ideal facingMode and open the rear lens.
+      // If labels identify a front camera, explicitly select its deviceId.
+      if (params.type !== 'audio') {
+        const activeTrack = stream.getVideoTracks()[0];
+        const actualFacing = activeTrack?.getSettings().facingMode;
+        if (actualFacing && actualFacing !== 'user') {
+          const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+          const frontCamera = devices.find((device) =>
+            device.kind === 'videoinput' && /front|user|fac(e|ing)/i.test(device.label),
+          );
+          if (frontCamera?.deviceId) {
+            stream.getTracks().forEach((track) => track.stop());
+            await new Promise((resolve) => window.setTimeout(resolve, 250));
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                deviceId: { exact: frontCamera.deviceId },
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+                frameRate: { ideal: 24, max: 30 },
+              },
+              audio: audioConstraints,
+            });
+          }
+        }
+      }
 
       if (params.type !== 'audio' && stream.getVideoTracks().length === 0) {
         throw new Error('لم يتم العثور على مسار فيديو من الكاميرا.');
