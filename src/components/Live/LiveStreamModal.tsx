@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Radio, Sparkles, Image, ShieldCheck, MessageSquare, Camera } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { uploadMediaToStorage } from '../../services/storageService';
 
 export const LiveStreamModal: React.FC = () => {
-  const { isSetupLiveModalOpen, setIsSetupLiveModalOpen, startBroadcasting, userProfile, showToast } = useApp();
+  const { isSetupLiveModalOpen, setIsSetupLiveModalOpen, startBroadcasting, userProfile, currentUser, showToast } = useApp();
 
   const [title, setTitle] = useState('سهرة وسوالف مع المتابعين وتحديات نيون 🌟');
   const [category, setCategory] = useState('سوالف ومواهب');
@@ -125,15 +126,37 @@ export const LiveStreamModal: React.FC = () => {
     'تقنية وتصميم',
   ];
 
+  const handleClose = () => {
+    stopCoverCamera();
+    setIsSetupLiveModalOpen(false);
+  };
+
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    await startBroadcasting({
-      title,
-      category,
-      coverUrl: coverUrl || userProfile.avatar,
-    });
-    setIsLoading(false);
+    stopCoverCamera();
+    try {
+      let persistentCoverUrl = coverUrl || userProfile.avatar;
+      if (persistentCoverUrl.startsWith('data:image/') && currentUser?.uid) {
+        const imageBlob = await fetch(persistentCoverUrl).then((response) => response.blob());
+        const uploaded = await uploadMediaToStorage(
+          new File([imageBlob], `live-cover-${Date.now()}.jpg`, { type: 'image/jpeg' }),
+          'photos',
+          currentUser.uid,
+        );
+        persistentCoverUrl = uploaded.downloadUrl;
+      }
+      await startBroadcasting({
+        title,
+        category,
+        coverUrl: persistentCoverUrl,
+      });
+    } catch (error) {
+      console.error('[Tok Fxe Live] Cover upload failed:', error);
+      showToast(error instanceof Error ? error.message : 'تعذر حفظ صورة غلاف البث.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -142,7 +165,7 @@ export const LiveStreamModal: React.FC = () => {
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
           <button
-            onClick={() => setIsSetupLiveModalOpen(false)}
+            onClick={handleClose}
             className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white"
           >
             <X className="w-5 h-5" />
