@@ -42,6 +42,8 @@ export const CreateModal: React.FC = () => {
   const [selectedMusicTitle, setSelectedMusicTitle] = useState('');
   const [selectedMusicUrl, setSelectedMusicUrl] = useState('');
   const [isMusicLibraryOpen, setIsMusicLibraryOpen] = useState(false);
+  const [musicVolume, setMusicVolume] = useState(0.8);
+  const [originalAudioVolume, setOriginalAudioVolume] = useState(0.35);
   const [isUploading, setIsUploading] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraFacingMode, setCameraFacingMode] =
@@ -512,6 +514,8 @@ export const CreateModal: React.FC = () => {
         photos: photoUrls,
         musicTitle: selectedMusicTitle || 'أجواء تصوير احترافي - Tok Fxe',
         musicUrl,
+        musicVolume,
+        originalAudioVolume,
         musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
         hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
         privacy,
@@ -541,6 +545,8 @@ export const CreateModal: React.FC = () => {
       musicTitle: selectedMusicTitle || 'الصوت الأصلي - أحدث صوت ترند',
       musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
       musicUrl,
+      musicVolume,
+      originalAudioVolume,
       mediaType: 'video',
       hashtags: ['#TokFxe', '#ترند', '#إبداع'],
       privacy,
@@ -887,6 +893,10 @@ export const CreateModal: React.FC = () => {
             <Upload className="h-4 w-4" /> الهاتف
           </button>
           {(selectedMusicFile || selectedMusicUrl) && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedMusicUrl(''); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
+          {(selectedMusicFile || selectedMusicUrl) && <div className="grid w-full grid-cols-2 gap-3 pt-2 text-[10px] text-slate-300">
+            <label className="flex flex-col gap-1">مستوى الموسيقى <input type="range" min="0" max="1" step="0.05" value={musicVolume} onChange={(event) => setMusicVolume(Number(event.target.value))} className="w-full accent-cyan-400" /></label>
+            <label className="flex flex-col gap-1">صوت الفيديو الأصلي <input type="range" min="0" max="1" step="0.05" value={originalAudioVolume} onChange={(event) => setOriginalAudioVolume(Number(event.target.value))} className="w-full accent-rose-400" /></label>
+          </div>}
         </div>
       )}
 
