@@ -7,10 +7,11 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
 import { matchesGiftPurchase, matchesGiftSend } from '../utils/giftIdempotency.js';
+import { broadcastLiveRoomEvent } from '../utils/liveKitHelper.js';
 
 const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
 const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
-const sendSchema=z.object({giftId:z.enum(ids),receiverUid:z.string().trim().min(1).max(128),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
+const sendSchema=z.object({giftId:z.enum(ids),receiverUid:z.string().trim().min(1).max(128),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid(),streamUid:z.string().trim().min(1).max(64).optional()});
 const receiverProfileSchema=z.object({
  username:z.string().trim().min(3).max(30).regex(/^[a-zA-Z0-9._]+$/),
  displayName:z.string().trim().min(1).max(100),
@@ -96,7 +97,7 @@ export function createWalletRouter(auth:Auth):Router{
  });
  router.post('/inventory/send',walletApiRateLimit,sendRateLimit,async(req,res)=>{
   const p=sendSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_SEND',message:'بيانات إرسال الهدية غير صحيحة.'}});return;}
-  const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
+  const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey,streamUid}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
   const client=await getPool().connect();
   try{await client.query('BEGIN');
    const receiverExists=await client.query('SELECT id FROM users WHERE firebase_uid=$1',[receiverUid]);
@@ -131,6 +132,18 @@ export function createWalletRouter(auth:Auth):Router{
     if(!matchesGiftSend(dup.rows[0],giftId,quantity,rr.id)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب إرسال هدية مختلف.'}});return;}
     const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;
    }
+   let liveStreamInfo:{id:number;roomName:string;diamondsCount:number;commentRow:Record<string,unknown>|null}|null=null;
+   if(streamUid){
+    const streamRes=await client.query("SELECT id,host_id,room_name,status,allow_gifts FROM live_streams WHERE stream_uid=$1 FOR UPDATE",[streamUid]);
+    if(!streamRes.rowCount||streamRes.rows[0].status!=='live'){await client.query('ROLLBACK');res.status(404).json({error:{code:'STREAM_NOT_LIVE',message:'البث المباشر غير نشط حالياً.'}});return;}
+    if(!streamRes.rows[0].allow_gifts){await client.query('ROLLBACK');res.status(403).json({error:{code:'GIFTS_DISABLED',message:'المضيف أوقف الهدايا في هذا البث.'}});return;}
+    const isHostReceiver=Number(streamRes.rows[0].host_id)===Number(rr.id);
+    if(!isHostReceiver){
+     const guestCheck=await client.query("SELECT 1 FROM live_stream_guests WHERE stream_id=$1 AND user_id=$2 AND status='accepted'",[streamRes.rows[0].id,rr.id]);
+     if(!guestCheck.rowCount){await client.query('ROLLBACK');res.status(400).json({error:{code:'INVALID_STREAM_RECEIVER',message:'المستلم ليس مضيفاً أو ضيفاً في هذا البث.'}});return;}
+    }
+    liveStreamInfo={id:Number(streamRes.rows[0].id),roomName:String(streamRes.rows[0].room_name),diamondsCount:0,commentRow:null};
+   }
    const stock=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2 FOR UPDATE',[sr.id,giftId]);
    if(!stock.rowCount||Number(stock.rows[0].quantity)<quantity){await client.query('ROLLBACK');res.status(409).json({error:{code:'INSUFFICIENT_GIFT_STOCK',message:'لا تملك عدداً كافياً من هذه الهدية في مخزونك.'}});return;}
    await client.query('UPDATE gift_inventory SET quantity=quantity-$1,updated_at=NOW() WHERE user_id=$2 AND gift_id=$3',[quantity,sr.id,giftId]);
@@ -147,8 +160,39 @@ export function createWalletRouter(auth:Auth):Router{
     await client.query('UPDATE creator_progress SET creator_xp=creator_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,rr.id]);
    }
    await client.query("INSERT INTO gift_inventory_transactions(user_id,counterparty_user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key) VALUES($1,$2,$3,$4,'sent',0,$5),($2,$1,$3,$4,'received',0,NULL)",[sr.id,rr.id,giftId,quantity,idempotencyKey]);
+   if(liveStreamInfo){
+    const diamondsDelta=GIFTS[giftId].coins*quantity;
+    const updatedStream=await client.query('UPDATE live_streams SET diamonds_count=diamonds_count+$1 WHERE id=$2 RETURNING diamonds_count',[diamondsDelta,liveStreamInfo.id]);
+    liveStreamInfo.diamondsCount=Number(updatedStream.rows[0]?.diamonds_count??0);
+    const giftText=`أرسل ${GIFTS[giftId].name} × ${quantity}`;
+    const giftComment=await client.query(
+     'INSERT INTO live_stream_comments(stream_id,user_id,text,is_gift,gift_id) VALUES($1,$2,$3,TRUE,$4) RETURNING id,text,created_at,is_pinned,is_gift,gift_id',
+     [liveStreamInfo.id,sr.id,giftText,giftId],
+    );
+    liveStreamInfo.commentRow={
+     ...giftComment.rows[0],
+     user_uid:sender.uid,
+     username:sr.username,
+     display_name:sr.display_name||sr.username,
+     photo_url:sr.photo_url||null,
+     is_host:false,
+    };
+   }
    const left=Number(stock.rows[0].quantity)-quantity,pr=await client.query('SELECT supporter_xp,creator_xp FROM creator_progress WHERE user_id=$1',[sr.id]);
    await client.query('COMMIT');
+   if(liveStreamInfo&&streamUid){
+    await broadcastLiveRoomEvent(liveStreamInfo.roomName,'tokfxe_gift',{
+     streamUid,
+     giftId,
+     quantity,
+     senderUid:sender.uid,
+     senderName:sr.display_name||sr.username,
+     senderAvatar:sr.photo_url||'',
+     receiverUid,
+     diamondsCount:liveStreamInfo.diamondsCount,
+     comment:liveStreamInfo.commentRow,
+    });
+   }
    let notificationCreated=false;
    try{
     await getFirestore().collection('notifications').add({
@@ -167,7 +211,7 @@ export function createWalletRouter(auth:Auth):Router{
     });
     notificationCreated=true;
    }catch{/* Gift transfer is committed; a notification failure must not undo or misreport it. */}
-   res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp),progressAwarded,xpAwarded:progressAwarded?xp:0,notificationCreated});
+   res.status(201).json({sent:true,giftId,quantity,remainingQuantity:String(left),supporterXp:String(pr.rows[0].supporter_xp),progressAwarded,xpAwarded:progressAwarded?xp:0,notificationCreated,streamDiamondsCount:liveStreamInfo?.diamondsCount});
   }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_SEND_FAILED',message:'تعذر نقل الهدية. لم يتم تأكيد العملية.'}});}finally{client.release();}
  });
  return router;

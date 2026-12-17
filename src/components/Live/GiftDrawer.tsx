@@ -13,8 +13,9 @@ export const GiftDrawer: React.FC = () => {
   const {
     isGiftDrawerOpen, setIsGiftDrawerOpen, sendLiveGift, buyGift, walletBalance,
     walletInventory, supporterLevel, creatorLevel, walletLoading, refreshWallet,
-    currentUser,
+    currentUser, activeLiveRoom,
   } = useApp();
+  const giftsDisabledInRoom = activeLiveRoom?.settings?.allowGifts === false;
   const [selectedGift, setSelectedGift] = useState<LiveGift>(GIFTS_CATALOG[0]);
   const [activeTab, setActiveTab] = useState<GiftTab>('inventory');
 
@@ -157,8 +158,8 @@ export const GiftDrawer: React.FC = () => {
               {!currentUser ? 'سجّل الدخول للشراء' : walletBalance !== null && walletBalance < selectedGift.diamonds ? 'رصيد العملات غير كافٍ' : 'اقتناء الهدية وحفظها'}
             </button>
           ) : (
-            <button type="button" onClick={() => void sendLiveGift(selectedGift.id)} disabled={!currentUser || walletLoading || selectedCount < 1} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-cyan-300 to-violet-300 px-5 py-3.5 text-xs font-black text-slate-950 shadow-[0_10px_35px_rgba(34,211,238,0.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35">
-              <Send className="h-4 w-4 rotate-180" /> إرسال الهدية إلى صاحب البث
+            <button type="button" onClick={() => void sendLiveGift(selectedGift.id)} disabled={!currentUser || walletLoading || selectedCount < 1 || giftsDisabledInRoom} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-cyan-300 to-violet-300 px-5 py-3.5 text-xs font-black text-slate-950 shadow-[0_10px_35px_rgba(34,211,238,0.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35">
+              <Send className="h-4 w-4 rotate-180" /> {giftsDisabledInRoom ? 'الهدايا متوقفة في هذا البث' : 'إرسال الهدية إلى صاحب البث'}
             </button>
           )}
           <p className="mt-2 text-center text-[9px] leading-5 text-slate-500">الهدايا رقمية ومحفوظة داخل Tokfxe. لا تتحول إلى نقود ولا توجد رهانات أو جوائز حظ.</p>

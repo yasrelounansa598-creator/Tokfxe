@@ -154,34 +154,37 @@ export async function loadWallet(user: User): Promise<WalletSnapshot> {
 export interface GiftInventoryActionResult {
   coinBalance?: number;
   remainingQuantity?: number;
+  streamDiamondsCount?: number;
 }
 
 async function postInventoryAction(
   user: User,
-  path: string,
+  action: 'purchase' | 'send',
   body: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  await syncWalletUser(user);
+): Promise<GiftInventoryActionResult> {
   const token = await user.getIdToken();
-  const response = await fetch(`${apiBaseUrl()}/api/wallet/inventory/${path}`, {
+  const response = await fetch(`${apiBaseUrl()}/api/wallet/inventory/${action}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }),
+    body: JSON.stringify(body),
   });
+
   const payload = await response.json().catch(() => null) as
     | { error?: { message?: string } }
-    | Record<string, unknown>
+    | GiftInventoryActionResult
     | null;
+
   if (!response.ok) {
     const errorPayload = payload as { error?: { message?: string } } | null;
-    throw new Error(errorPayload?.error?.message || 'تعذر تنفيذ عملية مخزون الهدايا.');
+    throw new Error(errorPayload?.error?.message || 'تعذر تنفيذ عملية الهدية على الخادم.');
   }
-  if (!payload) throw new Error('استجابة مخزون الهدايا غير صالحة.');
-  return payload as Record<string, unknown>;
+
+  if (!payload) throw new Error('استجابة خادم الهدايا غير صالحة.');
+  return payload as GiftInventoryActionResult;
 }
 
 export async function purchaseWalletGift(user: User, giftId: string, quantity = 1): Promise<GiftInventoryActionResult> {
@@ -196,9 +199,19 @@ export async function sendWalletGift(
   giftId: string,
   receiverUid: string,
   quantity = 1,
+  streamUid?: string,
 ): Promise<GiftInventoryActionResult> {
-  const payload = await postInventoryAction(user, 'send', { giftId, receiverUid, quantity });
+  const payload = await postInventoryAction(user, 'send', {
+    giftId,
+    receiverUid,
+    quantity,
+    ...(streamUid ? { streamUid } : {}),
+  });
   const remainingQuantity = Number(payload.remainingQuantity);
   if (!Number.isSafeInteger(remainingQuantity) || remainingQuantity < 0) throw new Error('كمية الهدية المتبقية غير صالحة.');
-  return { remainingQuantity };
+  const streamDiamondsCount =
+    payload.streamDiamondsCount !== undefined && Number.isSafeInteger(Number(payload.streamDiamondsCount))
+      ? Number(payload.streamDiamondsCount)
+      : undefined;
+  return { remainingQuantity, streamDiamondsCount };
 }

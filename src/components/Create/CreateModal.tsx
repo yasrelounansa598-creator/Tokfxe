@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   X,
   Camera,
@@ -16,21 +16,41 @@ import {
   Globe,
   Users,
   Layers,
+  ZoomIn,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
 import exploreBanner from '../../assets/images/fextok_explore_banner_1793478781984.jpg';
+
+type VideoQualityPreset = '480p' | '720p' | '1080p';
+
+const QUALITY_DIMENSIONS: Record<VideoQualityPreset, { width: number; height: number; bitrate: number }> = {
+  '480p': { width: 854, height: 480, bitrate: 1_200_000 },
+  '720p': { width: 1280, height: 720, bitrate: 2_500_000 },
+  '1080p': { width: 1920, height: 1080, bitrate: 4_500_000 },
+};
+
+interface ExtendedCapabilities extends MediaTrackCapabilities {
+  torch?: boolean;
+  zoom?: { min: number; max: number; step?: number };
+}
 
 export const CreateModal: React.FC = () => {
   const { setCurrentTab, addNewVideo, showToast, currentUser } = useApp();
 
   const [createMode, setCreateMode] = useState<'video' | 'photo' | 'thought'>('video');
   const [isRecording, setIsRecording] = useState(false);
+  const [isPreparingRecorder, setIsPreparingRecorder] = useState(false);
   const [recordProgress, setRecordProgress] = useState(0);
   const [timerDuration, setTimerDuration] = useState<number>(15);
   const [activeSpeed, setActiveSpeed] = useState<string>('1x');
-  const [activeFilter, setActiveFilter] = useState<string>('neon');
+  const [activeFilter, setActiveFilter] = useState<string>('none');
+  const [videoQuality, setVideoQuality] = useState<VideoQualityPreset>('720p');
   const [flashOn, setFlashOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [zoomRange, setZoomRange] = useState<{ min: number; max: number; step: number } | null>(null);
+  const [zoomValue, setZoomValue] = useState<number>(1);
   const [caption, setCaption] = useState('');
   const [thoughtText, setThoughtText] = useState('');
   const [privacy, setPrivacy] = useState<'public' | 'followers' | 'private'>('public');
@@ -43,6 +63,7 @@ export const CreateModal: React.FC = () => {
   const [cameraFacingMode, setCameraFacingMode] =
     useState<'user' | 'environment'>('environment');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isInitializingCamera, setIsInitializingCamera] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -52,59 +73,339 @@ export const CreateModal: React.FC = () => {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const previewUrlRef = useRef<string | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const permissionRequestedRef = useRef(false);
 
-  const stopPhotoCamera = () => {
-    cameraStream?.getTracks().forEach((track) => track.stop());
-    setCameraStream(null);
-  };
-
-  const startPhotoCamera = async (
-    facingMode: 'user' | 'environment' = cameraFacingMode
-  ): Promise<void> => {
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      const message = 'الكاميرا تتطلب اتصالاً آمناً HTTPS ومتصفحاً يدعم الوصول إلى الكاميرا.';
-      setCameraError(message);
-      showToast(message);
+  const syncTrackCapabilities = useCallback((stream: MediaStream | null) => {
+    const videoTrack = stream?.getVideoTracks()[0];
+    if (!videoTrack || typeof videoTrack.getCapabilities !== 'function') {
+      setTorchSupported(false);
+      setFlashOn(false);
+      setZoomRange(null);
+      setZoomValue(1);
       return;
     }
 
-    // Release the previous camera before requesting another one.
-    cameraStream?.getTracks().forEach((track) => track.stop());
-    setCameraStream(null);
-
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const caps = videoTrack.getCapabilities() as ExtendedCapabilities;
+      setTorchSupported(Boolean(caps.torch));
+      setFlashOn(false);
+      if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > caps.zoom.min) {
+        setZoomRange({
+          min: caps.zoom.min,
+          max: caps.zoom.max,
+          step: caps.zoom.step || 0.1,
+        });
+        const settings = videoTrack.getSettings() as MediaTrackSettings & { zoom?: number };
+        setZoomValue(settings.zoom ?? caps.zoom.min ?? 1);
+      } else {
+        setZoomRange(null);
+        setZoomValue(1);
+      }
+    } catch {
+      setTorchSupported(false);
+      setFlashOn(false);
+      setZoomRange(null);
+      setZoomValue(1);
+    }
+  }, []);
+
+  const stopAllCameraTracks = useCallback(() => {
+    if (recordIntervalRef.current !== null) {
+      window.clearInterval(recordIntervalRef.current);
+      recordIntervalRef.current = null;
+    }
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.onstop = null;
+      try {
+        recorder.stop();
+      } catch {
+        // Tracks are explicitly stopped below.
+      }
+      mediaRecorderRef.current = null;
+    }
+
+    const stream = cameraStreamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+    }
+    if (cameraPreviewRef.current) {
+      cameraPreviewRef.current.pause();
+      cameraPreviewRef.current.srcObject = null;
+    }
+
+    setCameraStream(null);
+    setFlashOn(false);
+    setTorchSupported(false);
+    setZoomRange(null);
+    setIsRecording(false);
+    setIsPreparingRecorder(false);
+  }, []);
+
+  const startCameraPreview = useCallback(
+    async (
+      facingMode: 'user' | 'environment' = cameraFacingMode,
+      quality: VideoQualityPreset = videoQuality,
+      includeAudio = true,
+    ): Promise<MediaStream | null> => {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        const message = 'الكاميرا تتطلب اتصالاً آمناً HTTPS ومتصفحاً يدعم الوصول إلى الكاميرا.';
+        setCameraError(message);
+        return null;
+      }
+
+      const existing = cameraStreamRef.current;
+      const existingVideo = existing?.getVideoTracks()[0];
+      const existingAudio = existing?.getAudioTracks()[0];
+      const dim = QUALITY_DIMENSIONS[quality];
+
+      // Reuse active stream if facing mode matches and audio requirement is already met.
+      if (
+        existing &&
+        existingVideo &&
+        existingVideo.readyState === 'live' &&
+        (!includeAudio || (existingAudio && existingAudio.readyState === 'live'))
+      ) {
+        const currentFacing = existingVideo.getSettings().facingMode;
+        if (!currentFacing || currentFacing === facingMode) {
+          return existing;
+        }
+      }
+
+      setIsInitializingCamera(true);
+      try {
+        // Keep existing audio track when only flipping/changing video camera to avoid re-prompting mic permission.
+        const reusableAudioTrack =
+          existingAudio && existingAudio.readyState === 'live' ? existingAudio : null;
+
+        let newStream: MediaStream;
+        try {
+          newStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: facingMode },
+              width: { ideal: dim.width },
+              height: { ideal: dim.height },
+            },
+            audio:
+              includeAudio && !reusableAudioTrack
+                ? {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                  }
+                : false,
+          });
+        } catch (err) {
+          // If microphone permission failed or mic is busy, gracefully retry video-only preview once.
+          if (includeAudio && !reusableAudioTrack && !permissionRequestedRef.current) {
+            newStream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: { ideal: facingMode },
+                width: { ideal: dim.width },
+                height: { ideal: dim.height },
+              },
+              audio: false,
+            });
+            showToast('تم تشغيل الكاميرا بدون ميكروفون. اسمح بالميكروفون لتسجيل الصوت.');
+          } else {
+            throw err;
+          }
+        }
+
+        permissionRequestedRef.current = true;
+        const newVideoTrack = newStream.getVideoTracks()[0];
+        if (!newVideoTrack) {
+          newStream.getTracks().forEach((t) => t.stop());
+          throw new Error('NO_VIDEO_TRACK');
+        }
+
+        if (reusableAudioTrack) {
+          newStream.addTrack(reusableAudioTrack);
+        }
+
+        // Stop only old video tracks (or old audio tracks if we acquired a fresh audio track).
+        if (existing) {
+          existing.getTracks().forEach((track) => {
+            if (track !== reusableAudioTrack) track.stop();
+          });
+        }
+
+        cameraStreamRef.current = newStream;
+        setCameraStream(newStream);
+        setCameraFacingMode(facingMode);
+        setCameraError(null);
+        syncTrackCapabilities(newStream);
+        return newStream;
+      } catch (error) {
+        const name = error instanceof Error ? error.name : '';
+        const message =
+          name === 'NotAllowedError'
+            ? 'تم رفض إذن الكاميرا أو الميكروفون. اسمح للمتصفح باستخدامهما من إعدادات الموقع.'
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+              ? 'لم يتم العثور على كاميرا مناسبة في هذا الجهاز.'
+              : name === 'NotReadableError'
+                ? 'الكاميرا مشغولة بتطبيق آخر. أغلق التطبيقات التي تستخدمها ثم أعد المحاولة.'
+                : name === 'SecurityError'
+                  ? 'المتصفح منع الكاميرا. تحقق من HTTPS وأذونات الموقع.'
+                  : 'تعذر تشغيل الكاميرا. تحقق من الأذونات وأن الكاميرا غير مستخدمة.';
+        console.error('[Tok Fxe Camera] Preview start failed:', error);
+        setCameraError(message);
+        return null;
+      } finally {
+        setIsInitializingCamera(false);
+      }
+    },
+    [cameraFacingMode, videoQuality, showToast, syncTrackCapabilities],
+  );
+
+  // Start live camera preview immediately when entering video/photo create mode (requesting permissions once).
+  useEffect(() => {
+    if (createMode === 'thought' || isReadyToPost) {
+      return;
+    }
+
+    if (!cameraStreamRef.current) {
+      void startCameraPreview('environment', videoQuality, true);
+    }
+  }, [createMode, isReadyToPost, startCameraPreview, videoQuality]);
+
+  // Bind cameraStreamRef to video preview element safely.
+  useEffect(() => {
+    const video = cameraPreviewRef.current;
+    if (!video || !cameraStream) return;
+
+    video.srcObject = cameraStream;
+    void video.play().catch((error) => {
+      console.warn('[Tok Fxe Camera] Preview playback failed:', error);
+    });
+
+    return () => {
+      video.pause();
+      video.srcObject = null;
+    };
+  }, [cameraStream, createMode, isReadyToPost]);
+
+  // Guaranteed cleanup on unmount.
+  useEffect(() => {
+    return () => {
+      stopAllCameraTracks();
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+      }
+    };
+  }, [stopAllCameraTracks]);
+
+  const handleFlipCamera = async () => {
+    if (isRecording) {
+      showToast('أوقف التسجيل أولاً قبل تبديل الكاميرا.');
+      return;
+    }
+    const nextFacing = cameraFacingMode === 'environment' ? 'user' : 'environment';
+    const currentVideo = cameraStreamRef.current?.getVideoTracks()[0];
+    const currentAudio = cameraStreamRef.current?.getAudioTracks()[0];
+
+    setIsInitializingCamera(true);
+    try {
+      const dim = QUALITY_DIMENSIONS[videoQuality];
+      const nextStream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          facingMode: { exact: nextFacing },
+          width: { ideal: dim.width },
+          height: { ideal: dim.height },
         },
         audio: false,
-      });
+      }).catch(() =>
+        navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: nextFacing },
+            width: { ideal: dim.width },
+            height: { ideal: dim.height },
+          },
+          audio: false,
+        }),
+      );
 
-      if (!stream.getVideoTracks().length) {
-        stream.getTracks().forEach((track) => track.stop());
+      const newVideoTrack = nextStream.getVideoTracks()[0];
+      if (!newVideoTrack) {
+        nextStream.getTracks().forEach((t) => t.stop());
         throw new Error('NO_VIDEO_TRACK');
       }
 
-      setCameraFacingMode(facingMode);
+      if (currentAudio && currentAudio.readyState === 'live') {
+        nextStream.addTrack(currentAudio);
+      }
+      currentVideo?.stop();
+
+      cameraStreamRef.current = nextStream;
+      setCameraStream(nextStream);
+      setCameraFacingMode(nextFacing);
       setCameraError(null);
-      setCameraStream(stream);
-    } catch (error) {
-      const name = error instanceof Error ? error.name : '';
-      const message =
-        name === 'NotAllowedError'
-          ? 'تم رفض إذن الكاميرا. اسمح للمتصفح باستخدام الكاميرا من إعدادات الموقع.'
-          : name === 'NotFoundError' || name === 'OverconstrainedError'
-            ? 'لم يتم العثور على كاميرا مناسبة في هذا الجهاز.'
-            : name === 'NotReadableError'
-              ? 'الكاميرا مشغولة بتطبيق آخر. أغلق التطبيقات التي تستخدمها ثم أعد المحاولة.'
-              : name === 'SecurityError'
-                ? 'المتصفح منع الكاميرا. تحقق من HTTPS وأذونات الموقع.'
-                : 'تعذر تشغيل الكاميرا. تحقق من الأذونات وأن الكاميرا غير مستخدمة.';
-      console.error('[Tok Fxe Camera] Capture camera failed:', error);
-      setCameraError(message);
-      showToast(message);
+      syncTrackCapabilities(nextStream);
+      showToast(nextFacing === 'environment' ? 'الكاميرا الخلفية نشطة' : 'الكاميرا الأمامية نشطة');
+    } catch {
+      showToast('تعذر التبديل إلى الكاميرا الأخرى على هذا الجهاز.');
+    } finally {
+      setIsInitializingCamera(false);
+    }
+  };
+
+  const handleToggleFlash = async () => {
+    const videoTrack = cameraStreamRef.current?.getVideoTracks()[0];
+    if (!videoTrack || !torchSupported) {
+      showToast('الفلاش غير مدعوم على هذه الكاميرا.');
+      return;
+    }
+
+    const nextFlash = !flashOn;
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ torch: nextFlash } as MediaTrackConstraintSet],
+      });
+      setFlashOn(nextFlash);
+      showToast(nextFlash ? 'تم تشغيل الفلاش ⚡' : 'تم إطفاء الفلاش');
+    } catch {
+      setFlashOn(false);
+      setTorchSupported(false);
+      showToast('جهازك لا يدعم التحكم في الفلاش عبر المتصفح.');
+    }
+  };
+
+  const handleChangeQuality = async (nextQuality: VideoQualityPreset) => {
+    if (isRecording) {
+      showToast('لا يمكن تغيير الجودة أثناء التسجيل.');
+      return;
+    }
+    setVideoQuality(nextQuality);
+    const videoTrack = cameraStreamRef.current?.getVideoTracks()[0];
+    if (!videoTrack) return;
+
+    const dim = QUALITY_DIMENSIONS[nextQuality];
+    try {
+      await videoTrack.applyConstraints({
+        width: { ideal: dim.width },
+        height: { ideal: dim.height },
+      });
+      syncTrackCapabilities(cameraStreamRef.current);
+      showToast(`جودة الفيديو: ${nextQuality}`);
+    } catch {
+      showToast(`تم ضبط الجودة المستهدفة إلى ${nextQuality}`);
+    }
+  };
+
+  const handleZoomChange = async (nextZoom: number) => {
+    const videoTrack = cameraStreamRef.current?.getVideoTracks()[0];
+    if (!videoTrack || !zoomRange) return;
+    const clamped = Math.min(zoomRange.max, Math.max(zoomRange.min, nextZoom));
+    setZoomValue(clamped);
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ zoom: clamped } as MediaTrackConstraintSet],
+      });
+    } catch {
+      // Ignore transient hardware zoom constraints errors
     }
   };
 
@@ -126,26 +427,35 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
+    if (cameraFacingMode === 'user') {
+      context.translate(canvas.width, 0);
+      context.scale(-1, 1);
+    }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        showToast('تعذر حفظ الصورة الملتقطة.');
-        return;
-      }
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          showToast('تعذر حفظ الصورة الملتقطة.');
+          return;
+        }
 
-      const photoFile = new File([blob], `tokfxe-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
-      const photoUrl = URL.createObjectURL(photoFile);
-      setSelectedMediaFiles([photoFile]);
-      setUploadedPhotos([photoUrl]);
-      setUploadedMediaUrl(photoUrl);
-      setIsReadyToPost(true);
-      stopPhotoCamera();
-      showToast('تم التقاط الصورة بنجاح. راجعها قبل النشر.');
-    }, 'image/jpeg', 0.92);
+        const photoFile = new File([blob], `tokfxe-${Date.now()}.jpg`, {
+          type: blob.type || 'image/jpeg',
+        });
+        const photoUrl = URL.createObjectURL(photoFile);
+        setSelectedMediaFiles([photoFile]);
+        setUploadedPhotos([photoUrl]);
+        setUploadedMediaUrl(photoUrl);
+        setIsReadyToPost(true);
+        stopAllCameraTracks();
+        showToast('تم التقاط الصورة بنجاح. راجعها قبل النشر.');
+      },
+      'image/jpeg',
+      0.92,
+    );
   };
 
-  // Filter styles
   const filterStyles: Record<string, string> = {
     none: 'filter-none',
     neon: 'contrast-125 saturate-150 hue-rotate-15',
@@ -167,10 +477,11 @@ export const CreateModal: React.FC = () => {
     }
 
     setIsRecording(false);
+    setIsPreparingRecorder(false);
   };
 
   const startRecording = async (): Promise<void> => {
-    if (isRecording || mediaRecorderRef.current?.state === 'recording') return;
+    if (isRecording || isPreparingRecorder || mediaRecorderRef.current?.state === 'recording') return;
 
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       const message = 'تسجيل الفيديو يتطلب HTTPS ومتصفحاً يدعم الكاميرا والميكروفون.';
@@ -184,20 +495,17 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    let stream: MediaStream | null = null;
+    setIsPreparingRecorder(true);
 
     try {
-      stopPhotoCamera();
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: cameraFacingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: true,
-      });
+      // Reuse active MediaStream without re-requesting permissions unnecessarily.
+      let stream = cameraStreamRef.current;
+      const hasLiveVideo = Boolean(stream?.getVideoTracks().some((t) => t.readyState === 'live'));
+      if (!stream || !hasLiveVideo) {
+        stream = await startCameraPreview(cameraFacingMode, videoQuality, true);
+      }
 
-      if (!stream.getVideoTracks().length) {
+      if (!stream || !stream.getVideoTracks().length) {
         throw new Error('VIDEO_TRACK_MISSING');
       }
 
@@ -208,23 +516,40 @@ export const CreateModal: React.FC = () => {
         'video/mp4',
       ].find((mimeType) => MediaRecorder.isTypeSupported(mimeType));
 
+      const bitrate = QUALITY_DIMENSIONS[videoQuality].bitrate;
       const recorder = new MediaRecorder(
         stream,
         supportedMimeType
-          ? { mimeType: supportedMimeType, videoBitsPerSecond: 2_000_000 }
+          ? { mimeType: supportedMimeType, videoBitsPerSecond: bitrate }
           : undefined,
       );
 
       mediaRecorderRef.current = recorder;
       recordedChunksRef.current = [];
-      setCameraStream(stream);
       setCameraError(null);
 
       recorder.ondataavailable = (event: BlobEvent) => {
         if (event.data.size > 0) recordedChunksRef.current.push(event.data);
       };
 
+      recorder.onstart = () => {
+        // Show "جارٍ التسجيل" ONLY once MediaRecorder actually starts recording.
+        setIsPreparingRecorder(false);
+        setIsRecording(true);
+        setRecordProgress(0);
+
+        const startedAt = Date.now();
+        const durationMs = timerDuration * 1000;
+        recordIntervalRef.current = window.setInterval(() => {
+          const progress = Math.min(100, ((Date.now() - startedAt) / durationMs) * 100);
+          setRecordProgress(progress);
+          if (progress >= 100) stopRecording();
+        }, 100);
+      };
+
       recorder.onerror = () => {
+        setIsPreparingRecorder(false);
+        setIsRecording(false);
         showToast('حدث خطأ أثناء تسجيل الفيديو. حاول مرة أخرى أو حمّل ملفاً من جهازك.');
         if (recorder.state !== 'inactive') recorder.stop();
       };
@@ -240,10 +565,9 @@ export const CreateModal: React.FC = () => {
           recordIntervalRef.current = null;
         }
 
-        stream?.getTracks().forEach((track) => track.stop());
-        setCameraStream(null);
         mediaRecorderRef.current = null;
         setIsRecording(false);
+        setIsPreparingRecorder(false);
 
         if (blob.size < 512) {
           showToast('لم يتم التقاط فيديو صالح. تحقق من أذونات الكاميرا ثم أعد المحاولة.');
@@ -260,6 +584,7 @@ export const CreateModal: React.FC = () => {
         if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = previewUrl;
 
+        stopAllCameraTracks();
         setSelectedMediaFiles([file]);
         setUploadedPhotos([]);
         setUploadedMediaUrl(previewUrl);
@@ -269,21 +594,10 @@ export const CreateModal: React.FC = () => {
       };
 
       recorder.start(1000);
-      setIsRecording(true);
-      setRecordProgress(0);
-
-      const startedAt = Date.now();
-      const durationMs = timerDuration * 1000;
-      recordIntervalRef.current = window.setInterval(() => {
-        const progress = Math.min(100, ((Date.now() - startedAt) / durationMs) * 100);
-        setRecordProgress(progress);
-        if (progress >= 100) stopRecording();
-      }, 100);
     } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      mediaRecorderRef.current = null;
-      setCameraStream(null);
+      setIsPreparingRecorder(false);
       setIsRecording(false);
+      mediaRecorderRef.current = null;
 
       const name = error instanceof Error ? error.name : '';
       const message =
@@ -302,18 +616,19 @@ export const CreateModal: React.FC = () => {
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      stopAllCameraTracks();
       const url = URL.createObjectURL(file);
       setSelectedMediaFiles([file]);
       setUploadedMediaUrl(url);
       setIsReadyToPost(true);
-      showToast(`تم رفع ملف: ${file.name}`);
+      showToast(`تم اختيار فيديو: ${file.name}`);
     }
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    stopPhotoCamera();
     const files = e.target.files;
     if (files && files.length > 0) {
+      stopAllCameraTracks();
       const selectedFiles = Array.from(files);
       const urls = selectedFiles.map((file) => URL.createObjectURL(file));
       setSelectedMediaFiles(selectedFiles);
@@ -361,13 +676,13 @@ export const CreateModal: React.FC = () => {
           : uploadedPhotos;
 
         addNewVideo({
-        caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
-        mediaType: 'image',
-        posterUrl: photoUrls[0],
-        photos: photoUrls,
-        musicTitle: 'أجواء تصوير احترافي - Tok Fxe',
-        hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
-        privacy,
+          caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
+          mediaType: 'image',
+          posterUrl: photoUrls[0],
+          photos: photoUrls,
+          musicTitle: 'أجواء تصوير احترافي - Tok Fxe',
+          hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
+          privacy,
         });
       } catch (error) {
         console.error('[Tok Fxe] Photo upload failed:', error);
@@ -378,20 +693,25 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    // Video Post
     setIsUploading(true);
     try {
-      const videoUrl = currentUser && selectedMediaFiles[0]
-        ? (await uploadMediaToStorage(selectedMediaFiles[0], 'videos', currentUser.uid)).downloadUrl
-        : uploadedMediaUrl || '/videos/fextok_cyber_city.mp4';
+      const videoUrl =
+        currentUser && selectedMediaFiles[0]
+          ? (await uploadMediaToStorage(selectedMediaFiles[0], 'videos', currentUser.uid)).downloadUrl
+          : uploadedMediaUrl || '';
+      if (!videoUrl) {
+        showToast('سجّل فيديو أو اختر ملفاً قبل النشر.');
+        setIsUploading(false);
+        return;
+      }
       addNewVideo({
-      caption: caption || 'تحدي جديد مع Tok Fxe 🚀✨ #TokFxe',
-      videoUrl,
-      posterUrl: '/posters/fextok_cyber_city.jpg',
-      musicTitle: 'الصوت الأصلي - أحدث صوت ترند',
-      mediaType: 'video',
-      hashtags: ['#TokFxe', '#ترند', '#إبداع'],
-      privacy,
+        caption: caption || 'مقطع جديد على Tok Fxe 🚀✨ #TokFxe',
+        videoUrl,
+        posterUrl: '/posters/fextok_cyber_city.jpg',
+        musicTitle: 'الصوت الأصلي - Tok Fxe',
+        mediaType: 'video',
+        hashtags: ['#TokFxe', '#ترند', '#إبداع'],
+        privacy,
       });
     } catch (error) {
       console.error('[Tok Fxe] Video upload failed:', error);
@@ -401,53 +721,16 @@ export const CreateModal: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    return () => {
-      if (recordIntervalRef.current !== null) {
-        window.clearInterval(recordIntervalRef.current);
-      }
-      const recorder = mediaRecorderRef.current;
-      if (recorder && recorder.state !== 'inactive') {
-        recorder.onstop = null;
-        try {
-          recorder.stop();
-        } catch {
-          // The stream is stopped below even if the recorder already ended.
-        }
-        recorder.stream.getTracks().forEach((track) => track.stop());
-      }
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    const video = cameraPreviewRef.current;
-    if (!video || !cameraStream) return;
-
-    video.srcObject = cameraStream;
-    void video.play().catch((error) => {
-      console.warn('[Tok Fxe Camera] Preview playback failed:', error);
-      setCameraError('تعذر عرض معاينة الكاميرا. أعد تشغيل الكاميرا.');
-    });
-
-    return () => {
-      video.pause();
-      video.srcObject = null;
-    };
-  }, [cameraStream]);
-
-  useEffect(() => {
-    return () => {
-      cameraStream?.getTracks().forEach((track) => track.stop());
-    };
-  }, [cameraStream]);
+  const handleCloseCreate = () => {
+    stopAllCameraTracks();
+    setCurrentTab('feed');
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col justify-between w-full h-full overflow-hidden select-none">
-      {/* Viewfinder Canvas / Camera Simulation or Mode UI */}
+      {/* Viewfinder Canvas */}
       <div className={`relative w-full h-full overflow-hidden flex items-center justify-center ${filterStyles[activeFilter]}`}>
         {createMode === 'thought' ? (
-          /* Text Post Canvas */
           <div className="w-full h-full bg-gradient-to-br from-[#07090E] via-[#0E131F] to-[#1F293D] p-6 flex flex-col items-center justify-center text-center">
             <div className="max-w-xs w-full p-6 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-md shadow-2xl space-y-4">
               <span className="text-xs text-[#00F2FE] font-bold block">مشاركة خاطرة أو فكرة ✍️</span>
@@ -463,32 +746,6 @@ export const CreateModal: React.FC = () => {
               />
             </div>
           </div>
-        ) : createMode === 'photo' && cameraStream ? (
-          <div className="relative w-full h-full bg-black">
-            <video
-              ref={cameraPreviewRef}
-              autoPlay
-              playsInline
-              muted
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
-              <span className="text-emerald-400">●</span> الكاميرا تعمل
-            </div>
-          </div>
-        ) : createMode === 'video' && isRecording && cameraStream ? (
-          <div className="relative w-full h-full bg-black">
-            <video
-              ref={cameraPreviewRef}
-              autoPlay
-              playsInline
-              muted
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute top-16 right-4 rounded-full bg-red-600/90 px-3 py-1 text-xs font-bold text-white">
-              ● جارٍ التسجيل
-            </div>
-          </div>
         ) : uploadedMediaUrl ? (
           createMode === 'video' ? (
             <video
@@ -497,7 +754,7 @@ export const CreateModal: React.FC = () => {
               autoPlay
               loop
               playsInline
-              muted
+              controls
               className="w-full h-full object-cover"
             />
           ) : (
@@ -515,29 +772,45 @@ export const CreateModal: React.FC = () => {
               )}
             </div>
           )
+        ) : cameraStream ? (
+          <div className="relative w-full h-full bg-black">
+            <video
+              ref={cameraPreviewRef}
+              autoPlay
+              playsInline
+              muted
+              className={`w-full h-full object-cover ${cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''}`}
+            />
+            {isRecording ? (
+              <div className="absolute top-16 right-4 rounded-full bg-red-600/90 px-3 py-1 text-xs font-bold text-white flex items-center gap-1.5 shadow-lg">
+                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                <span>جارٍ التسجيل</span>
+              </div>
+            ) : (
+              <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
+                <span className="text-emerald-400">●</span>{' '}
+                {cameraFacingMode === 'environment' ? 'الكاميرا الخلفية' : 'الكاميرا الأمامية'} · {videoQuality}
+              </div>
+            )}
+          </div>
         ) : (
-          <div className="relative w-full h-full bg-radial from-[#121829] via-[#07090E] to-black flex items-center justify-center">
-            {/* Viewfinder Grid Guidelines */}
-            <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none opacity-20">
-              <div className="border-r border-b border-white" />
-              <div className="border-r border-b border-white" />
-              <div className="border-b border-white" />
-              <div className="border-r border-b border-white" />
-              <div className="border-r border-b border-white" />
-              <div className="border-b border-white" />
-              <div className="border-r border-b border-white" />
-              <div className="border-r border-b border-white" />
-              <div />
+          <div className="relative w-full h-full bg-radial from-[#121829] via-[#07090E] to-black flex flex-col items-center justify-center px-6 text-center">
+            <div className="relative w-40 h-40 rounded-full border-2 border-dashed border-[#00F2FE]/40 flex items-center justify-center mb-4">
+              <Film className="w-12 h-12 text-slate-400/70" />
             </div>
-
-            {/* Glowing neon camera reticle */}
-            <div className={`relative w-48 h-48 rounded-full border-2 border-dashed ${isRecording ? 'border-[#FE2C55] animate-pulse' : 'border-[#00F2FE]/40'} flex items-center justify-center`}>
-              <Film className="w-12 h-12 text-slate-500/50" />
-            </div>
-            {createMode === 'photo' && (
-              <p className="mt-5 max-w-xs px-5 text-center text-xs text-slate-300">
-                {cameraError || 'شغّل الكاميرا لالتقاط صورة، أو اختر صورة من جهازك.'}
-              </p>
+            <p className="max-w-xs text-xs text-slate-300 leading-relaxed">
+              {isInitializingCamera
+                ? 'جارٍ تشغيل معاينة الكاميرا...'
+                : cameraError || 'اضغط لتشغيل الكاميرا أو اختر ملفاً من جهازك.'}
+            </p>
+            {!isInitializingCamera && (
+              <button
+                type="button"
+                onClick={() => void startCameraPreview(cameraFacingMode, videoQuality, true)}
+                className="mt-4 px-4 py-2 rounded-xl bg-neon-gradient text-white text-xs font-bold"
+              >
+                إعادة محاولة تشغيل الكاميرا
+              </button>
             )}
           </div>
         )}
@@ -545,80 +818,139 @@ export const CreateModal: React.FC = () => {
         {/* Top Header Overlay */}
         <div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between z-20 bg-gradient-to-b from-black/80 to-transparent">
           <button
-            onClick={() => setCurrentTab('feed')}
+            type="button"
+            onClick={handleCloseCreate}
             className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-white/20 cursor-pointer"
+            aria-label="إغلاق الكاميرا"
           >
             <X className="w-5 h-5" />
           </button>
 
-          {/* Sound Picker Pill */}
-          <button
-            onClick={() => showToast('اختيار نغمات وأصوات Tok Fxe')}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-xs text-white font-bold hover:border-[#00F2FE] transition-colors cursor-pointer"
-          >
-            <Music2 className="w-3.5 h-3.5 text-[#00F2FE]" />
-            <span>إضافة صوت وموسيقى</span>
-          </button>
+          {/* Quality Selector Pill in Video Mode */}
+          {createMode === 'video' && !isReadyToPost && (
+            <div className="flex items-center gap-1 bg-black/55 backdrop-blur-md border border-white/15 rounded-full p-1">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#00F2FE] mr-1.5" />
+              {(['480p', '720p', '1080p'] as VideoQualityPreset[]).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  disabled={isRecording}
+                  onClick={() => void handleChangeQuality(q)}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors ${
+                    videoQuality === q
+                      ? 'bg-[#00F2FE] text-[#07090E]'
+                      : 'text-slate-300 hover:text-white'
+                  } disabled:opacity-40`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {createMode !== 'video' && (
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-xs text-white font-bold">
+              <Music2 className="w-3.5 h-3.5 text-[#00F2FE]" />
+              <span>إنشاء محتوى Tok Fxe</span>
+            </div>
+          )}
 
           <div className="w-9" />
         </div>
 
-        {/* Right Camera Tools Rail (in video mode) */}
-        {createMode === 'video' && (
-          <div className="absolute top-16 left-4 z-20 flex flex-col gap-4 bg-black/30 backdrop-blur-md p-2 rounded-2xl border border-white/10">
+        {/* Camera Tools Rail (Video & Photo preview) */}
+        {(createMode === 'video' || createMode === 'photo') && !isReadyToPost && (
+          <div className="absolute top-16 left-4 z-20 flex flex-col gap-3 bg-black/40 backdrop-blur-md p-2 rounded-2xl border border-white/10">
             <button
-              onClick={() => {
-                setFlashOn(!flashOn);
-                showToast(flashOn ? 'إطفاء الفلاش' : 'تشغيل الفلاش ⚡');
-              }}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${flashOn ? 'text-[#00F2FE]' : 'text-white'} cursor-pointer`}
-              title="فلاش"
+              type="button"
+              onClick={() => void handleToggleFlash()}
+              disabled={!torchSupported}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                !torchSupported
+                  ? 'text-slate-500 opacity-45 cursor-not-allowed'
+                  : flashOn
+                    ? 'text-[#00F2FE] bg-[#00F2FE]/15'
+                    : 'text-white hover:text-[#00F2FE] cursor-pointer'
+              }`}
+              title={torchSupported ? 'فلاش (Torch)' : 'الفلاش غير مدعوم على هذا الجهاز'}
             >
               <Zap className="w-4 h-4" />
             </button>
 
             <button
-              onClick={() => showToast('تبديل الكاميرا (أمامية / خلفية)')}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-[#00F2FE] cursor-pointer"
-              title="تبديل الكاميرا"
+              type="button"
+              onClick={() => void handleFlipCamera()}
+              disabled={isRecording || isInitializingCamera}
+              className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-[#00F2FE] cursor-pointer disabled:opacity-40"
+              title="تبديل الكاميرا (أمامية / خلفية)"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${isInitializingCamera ? 'animate-spin' : ''}`} />
             </button>
 
-            <button
-              onClick={() => {
-                const nextTimer = timerDuration === 15 ? 60 : timerDuration === 60 ? 180 : 15;
-                setTimerDuration(nextTimer);
-                showToast(`مدة الفيديو: ${nextTimer} ثانية`);
-              }}
-              className="w-9 h-9 rounded-full flex flex-col items-center justify-center text-white cursor-pointer"
-              title="مدة الفيديو"
-            >
-              <Clock className="w-4 h-4" />
-              <span className="text-[9px] font-mono mt-0.5">{timerDuration}s</span>
-            </button>
+            {createMode === 'video' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isRecording) return;
+                    const nextTimer = timerDuration === 15 ? 60 : timerDuration === 60 ? 180 : 15;
+                    setTimerDuration(nextTimer);
+                    showToast(`الحد الأقصى للتسجيل: ${nextTimer} ثانية`);
+                  }}
+                  disabled={isRecording}
+                  className="w-9 h-9 rounded-full flex flex-col items-center justify-center text-white cursor-pointer disabled:opacity-40"
+                  title="مدة الفيديو"
+                >
+                  <Clock className="w-4 h-4" />
+                  <span className="text-[9px] font-mono mt-0.5">{timerDuration}s</span>
+                </button>
 
-            <button
-              onClick={() => {
-                const filters = ['none', 'neon', 'sunset', 'cyber', 'mono'];
-                const nextIdx = (filters.indexOf(activeFilter) + 1) % filters.length;
-                setActiveFilter(filters[nextIdx]);
-                showToast(`فلتر: ${filters[nextIdx]}`);
-              }}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-[#FE2C55] cursor-pointer"
-              title="الفلاتر والمؤثرات"
-            >
-              <Sparkles className="w-4 h-4" />
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const filters = ['none', 'neon', 'sunset', 'cyber', 'mono'];
+                    const nextIdx = (filters.indexOf(activeFilter) + 1) % filters.length;
+                    setActiveFilter(filters[nextIdx]);
+                    showToast(`فلتر المعاينة: ${filters[nextIdx]}`);
+                  }}
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-[#FE2C55] cursor-pointer"
+                  title="الفلاتر"
+                >
+                  <Sparkles className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Hardware Zoom Slider (only when device camera supports zoom) */}
+        {zoomRange && !isReadyToPost && createMode !== 'thought' && (
+          <div className="absolute bottom-36 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-black/55 backdrop-blur-md rounded-full px-3 py-1.5 border border-white/15">
+            <ZoomIn className="w-3.5 h-3.5 text-[#00F2FE]" />
+            <input
+              type="range"
+              min={zoomRange.min}
+              max={zoomRange.max}
+              step={zoomRange.step}
+              value={zoomValue}
+              onChange={(e) => void handleZoomChange(Number(e.target.value))}
+              className="w-28 accent-[#00F2FE]"
+              aria-label="التقريب"
+            />
+            <span className="text-[10px] font-mono text-white min-w-[28px]">
+              {zoomValue.toFixed(1)}x
+            </span>
           </div>
         )}
 
         {/* Speed Selector (in video mode) */}
-        {createMode === 'video' && (
-          <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 flex items-center bg-black/40 backdrop-blur-md rounded-full p-1 border border-white/10">
+        {createMode === 'video' && !isReadyToPost && (
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center bg-black/40 backdrop-blur-md rounded-full p-1 border border-white/10">
             {['0.5x', '1x', '2x'].map((spd) => (
               <button
                 key={spd}
+                type="button"
+                disabled={isRecording}
                 onClick={() => setActiveSpeed(spd)}
                 className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                   activeSpeed === spd
@@ -632,7 +964,7 @@ export const CreateModal: React.FC = () => {
           </div>
         )}
 
-        {/* Progress Bar during recording */}
+        {/* Progress Bar during actual recording */}
         {isRecording && (
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-slate-800 z-30">
             <div
@@ -647,6 +979,7 @@ export const CreateModal: React.FC = () => {
       {!isReadyToPost && !isRecording && (
         <div className="bg-[#07090E]/90 border-t border-white/10 py-2 flex items-center justify-center gap-4 z-20">
           <button
+            type="button"
             onClick={() => {
               setCreateMode('video');
               setSelectedMediaFiles([]);
@@ -664,8 +997,8 @@ export const CreateModal: React.FC = () => {
           </button>
 
           <button
+            type="button"
             onClick={() => {
-              stopPhotoCamera();
               setCreateMode('photo');
               setUploadedMediaUrl(null);
               setUploadedPhotos([]);
@@ -683,7 +1016,9 @@ export const CreateModal: React.FC = () => {
           </button>
 
           <button
+            type="button"
             onClick={() => {
+              stopAllCameraTracks();
               setCreateMode('thought');
               setSelectedMediaFiles([]);
               setUploadedPhotos([]);
@@ -715,10 +1050,11 @@ export const CreateModal: React.FC = () => {
         {!isReadyToPost ? (
           createMode === 'video' ? (
             <div className="flex items-center justify-around">
-              {/* Upload from device */}
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex flex-col items-center gap-1 text-slate-300 hover:text-white min-h-[44px] cursor-pointer"
+                disabled={isRecording}
+                className="flex flex-col items-center gap-1 text-slate-300 hover:text-white min-h-[44px] cursor-pointer disabled:opacity-40"
               >
                 <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
                   <Upload className="w-5 h-5 text-[#00F2FE]" />
@@ -733,13 +1069,15 @@ export const CreateModal: React.FC = () => {
                 />
               </button>
 
-              {/* Big Record Button */}
               <button
+                type="button"
+                disabled={isPreparingRecorder || isInitializingCamera}
                 onClick={() => {
                   if (isRecording) stopRecording();
                   else void startRecording();
                 }}
-                className="relative group p-1 min-h-[64px] min-w-[64px] flex items-center justify-center focus:outline-none cursor-pointer"
+                className="relative group p-1 min-h-[64px] min-w-[64px] flex items-center justify-center focus:outline-none cursor-pointer disabled:opacity-50"
+                aria-label={isRecording ? 'إيقاف التسجيل' : 'بدء التسجيل'}
               >
                 <div className="w-18 h-18 rounded-full border-4 border-white/40 flex items-center justify-center p-1">
                   <div
@@ -752,15 +1090,16 @@ export const CreateModal: React.FC = () => {
                 </div>
               </button>
 
-              {/* Effects Shortcut */}
               <button
-                onClick={() => showToast('المؤثرات الذكية قيد التشغيل ✨')}
-                className="flex flex-col items-center gap-1 text-slate-300 hover:text-white min-h-[44px] cursor-pointer"
+                type="button"
+                onClick={() => void handleFlipCamera()}
+                disabled={isRecording || isInitializingCamera}
+                className="flex flex-col items-center gap-1 text-slate-300 hover:text-white min-h-[44px] cursor-pointer disabled:opacity-40"
               >
                 <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
-                  <Sparkles className="w-5 h-5 text-[#FE2C55]" />
+                  <RefreshCw className="w-5 h-5 text-[#FE2C55]" />
                 </div>
-                <span className="text-[11px]">مؤثرات</span>
+                <span className="text-[11px]">قلب الكاميرا</span>
               </button>
             </div>
           ) : createMode === 'photo' ? (
@@ -768,6 +1107,7 @@ export const CreateModal: React.FC = () => {
               {cameraStream ? (
                 <>
                   <button
+                    type="button"
                     onClick={capturePhoto}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-[#FE2C55] px-4 py-3 text-xs font-bold text-white"
                   >
@@ -775,31 +1115,34 @@ export const CreateModal: React.FC = () => {
                     التقاط الصورة
                   </button>
                   <button
-                    onClick={() => void startPhotoCamera(
-                      cameraFacingMode === 'environment' ? 'user' : 'environment'
-                    )}
+                    type="button"
+                    onClick={() => void handleFlipCamera()}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
                   >
                     <RefreshCw className="h-4 w-4" />
                     تبديل الكاميرا
                   </button>
                   <button
-                    onClick={stopPhotoCamera}
-                    className="min-h-11 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
                   >
-                    إيقاف الكاميرا
+                    <Upload className="h-4 w-4" />
+                    من المعرض
                   </button>
                 </>
               ) : (
                 <>
                   <button
-                    onClick={() => void startPhotoCamera()}
+                    type="button"
+                    onClick={() => void startCameraPreview(cameraFacingMode, videoQuality, true)}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-[#FE2C55] px-4 py-3 text-xs font-bold text-white"
                   >
                     <Camera className="h-4 w-4" />
                     تشغيل الكاميرا
                   </button>
                   <button
+                    type="button"
                     onClick={() => photoInputRef.current?.click()}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
                   >
@@ -817,7 +1160,6 @@ export const CreateModal: React.FC = () => {
             </div>
           )
         ) : (
-          /* Post Confirmation Form with Privacy Controls */
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -825,17 +1167,13 @@ export const CreateModal: React.FC = () => {
                 <h4 className="text-xs font-bold text-white">إعدادات النشر والخصوصية</h4>
               </div>
 
-              {/* Privacy Selector */}
               <div className="flex items-center gap-1 bg-white/5 rounded-xl p-1 border border-white/10">
                 <button
                   type="button"
                   onClick={() => setPrivacy('public')}
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                    privacy === 'public'
-                      ? 'bg-[#00F2FE] text-[#07090E]'
-                      : 'text-slate-400 hover:text-white'
+                    privacy === 'public' ? 'bg-[#00F2FE] text-[#07090E]' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="عام"
                 >
                   <Globe className="w-3 h-3" />
                   <span>عام</span>
@@ -845,11 +1183,8 @@ export const CreateModal: React.FC = () => {
                   type="button"
                   onClick={() => setPrivacy('followers')}
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                    privacy === 'followers'
-                      ? 'bg-[#7928CA] text-white'
-                      : 'text-slate-400 hover:text-white'
+                    privacy === 'followers' ? 'bg-[#7928CA] text-white' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="المتابعون فقط"
                 >
                   <Users className="w-3 h-3" />
                   <span>المتابعون</span>
@@ -859,11 +1194,8 @@ export const CreateModal: React.FC = () => {
                   type="button"
                   onClick={() => setPrivacy('private')}
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                    privacy === 'private'
-                      ? 'bg-amber-500 text-black'
-                      : 'text-slate-400 hover:text-white'
+                    privacy === 'private' ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="خاص بي فقط"
                 >
                   <Lock className="w-3 h-3" />
                   <span>خاص</span>
@@ -883,16 +1215,22 @@ export const CreateModal: React.FC = () => {
 
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={() => {
                   setIsReadyToPost(false);
                   setUploadedMediaUrl(null);
                   setUploadedPhotos([]);
+                  setSelectedMediaFiles([]);
+                  if (createMode !== 'thought') {
+                    void startCameraPreview(cameraFacingMode, videoQuality, true);
+                  }
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-white/10 text-slate-300 text-xs font-bold hover:bg-white/15 cursor-pointer"
               >
                 إلغاء وإعادة
               </button>
               <button
+                type="button"
                 onClick={() => void handlePost()}
                 disabled={isUploading}
                 className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#00F2FE] via-[#7928CA] to-[#FE2C55] text-white text-xs font-bold shadow-neon-glow active:scale-98 cursor-pointer"

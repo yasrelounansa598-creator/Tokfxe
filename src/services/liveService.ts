@@ -1,16 +1,27 @@
 import type { User } from 'firebase/auth';
+import type { LiveGuestEntry, LivePoll, LiveStreamSettings, PlayTogetherMode } from '../types';
 
 export interface LiveStreamRecord {
   stream_uid: string;
   title: string;
   category: string;
+  cover_url?: string;
   viewers_count: number | string;
   likes_count: number | string;
+  diamonds_count?: number | string;
   started_at: string;
   username: string;
   display_name: string;
   photo_url: string | null;
   host_uid: string;
+  allow_comments?: boolean;
+  comments_followers_only?: boolean;
+  slow_mode_seconds?: number;
+  allow_gifts?: boolean;
+  allow_guest_requests?: boolean;
+  allow_polls?: boolean;
+  allow_screen_share?: boolean;
+  play_together_mode?: PlayTogetherMode;
 }
 
 export interface LiveStreamAccess {
@@ -18,16 +29,43 @@ export interface LiveStreamAccess {
   roomName: string;
   serverUrl: string;
   token: string;
-  role: 'host' | 'viewer';
+  role: 'host' | 'guest' | 'viewer';
+  settings?: LiveStreamSettings;
 }
 
 export interface LiveCommentRecord {
   id: string | number;
   text: string;
   created_at: string;
+  user_uid?: string;
   username: string;
   display_name: string;
   photo_url: string | null;
+  is_host?: boolean;
+  is_pinned?: boolean;
+  is_gift?: boolean;
+  gift_id?: string | null;
+}
+
+export interface LiveStreamStateSnapshot {
+  stream: {
+    streamUid: string;
+    title: string;
+    category: string;
+    coverUrl: string;
+    status: 'live' | 'ended';
+    viewersCount: number;
+    likesCount: number;
+    diamondsCount: number;
+    hostUid: string;
+    hostUsername: string;
+    hostDisplayName: string;
+    hostPhotoUrl: string | null;
+    settings: LiveStreamSettings;
+  };
+  activePoll: LivePoll | null;
+  guests: LiveGuestEntry[];
+  pinnedComment: LiveCommentRecord | null;
 }
 
 const apiBaseUrl = (): string => {
@@ -38,7 +76,7 @@ const apiBaseUrl = (): string => {
 async function authenticatedRequest<T>(
   user: User,
   path: string,
-  method: 'GET' | 'POST' = 'GET',
+  method: 'GET' | 'POST' | 'PATCH' = 'GET',
   body?: unknown,
 ): Promise<T> {
   const idToken = await user.getIdToken();
@@ -52,16 +90,14 @@ async function authenticatedRequest<T>(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-  const payload = await response.json().catch(() => null) as
+  const payload = (await response.json().catch(() => null)) as
     | { error?: string | { message?: string; code?: string } }
     | T
     | null;
 
   if (!response.ok) {
     const errorValue = (payload as { error?: string | { message?: string } } | null)?.error;
-    const message = typeof errorValue === 'string'
-      ? errorValue
-      : errorValue?.message;
+    const message = typeof errorValue === 'string' ? errorValue : errorValue?.message;
     throw new Error(message || `تعذر الاتصال بخادم البث (HTTP ${response.status}).`);
   }
 
@@ -83,10 +119,46 @@ export async function fetchActiveLiveStreams(user: User): Promise<LiveStreamReco
 
 export async function createLiveStream(
   user: User,
-  input: { title: string; category: string; isPrivate: boolean },
+  input: {
+    title: string;
+    category: string;
+    coverUrl?: string;
+    isPrivate: boolean;
+    settings?: Partial<LiveStreamSettings>;
+  },
 ): Promise<LiveStreamAccess> {
   await syncLiveAccount(user);
-  return authenticatedRequest<LiveStreamAccess>(user, '/api/live/streams', 'POST', input);
+  return authenticatedRequest<LiveStreamAccess>(user, '/api/live/streams', 'POST', {
+    title: input.title,
+    category: input.category,
+    coverUrl: input.coverUrl ?? '',
+    isPrivate: input.isPrivate,
+    ...(input.settings ?? {}),
+  });
+}
+
+export async function fetchLiveStreamState(
+  user: User,
+  streamUid: string,
+): Promise<LiveStreamStateSnapshot> {
+  return authenticatedRequest<LiveStreamStateSnapshot>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/state`,
+  );
+}
+
+export async function updateLiveStreamSettings(
+  user: User,
+  streamUid: string,
+  settings: Partial<LiveStreamSettings>,
+): Promise<LiveStreamSettings> {
+  const res = await authenticatedRequest<{ settings: LiveStreamSettings }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/settings`,
+    'PATCH',
+    settings,
+  );
+  return res.settings;
 }
 
 export async function getLiveStreamAccess(
@@ -126,11 +198,165 @@ export async function createLiveComment(
   user: User,
   streamUid: string,
   text: string,
-): Promise<void> {
-  await authenticatedRequest<{ comment: { id: string | number } }>(
+): Promise<LiveCommentRecord> {
+  const result = await authenticatedRequest<{ comment: LiveCommentRecord }>(
     user,
     `/api/live/streams/${encodeURIComponent(streamUid)}/comments`,
     'POST',
     { text },
+  );
+  return result.comment;
+}
+
+export async function pinLiveComment(
+  user: User,
+  streamUid: string,
+  commentId: string,
+): Promise<LiveCommentRecord | null> {
+  const result = await authenticatedRequest<{ pinnedComment: LiveCommentRecord | null }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/comments/${encodeURIComponent(commentId)}/pin`,
+    'POST',
+    {},
+  );
+  return result.pinnedComment;
+}
+
+export async function sendLiveStreamLike(
+  user: User,
+  streamUid: string,
+  count = 1,
+): Promise<number> {
+  const result = await authenticatedRequest<{ likesCount: number }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/like`,
+    'POST',
+    { count },
+  );
+  return result.likesCount;
+}
+
+export async function createLivePoll(
+  user: User,
+  streamUid: string,
+  input: { question: string; options: string[]; durationSeconds?: number },
+): Promise<LivePoll> {
+  const result = await authenticatedRequest<{ poll: LivePoll }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/polls`,
+    'POST',
+    input,
+  );
+  return result.poll;
+}
+
+export async function voteLivePoll(
+  user: User,
+  streamUid: string,
+  pollUid: string,
+  optionId: string,
+): Promise<LivePoll> {
+  const result = await authenticatedRequest<{ poll: LivePoll }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/polls/${encodeURIComponent(pollUid)}/vote`,
+    'POST',
+    { optionId },
+  );
+  return result.poll;
+}
+
+export async function closeLivePoll(
+  user: User,
+  streamUid: string,
+  pollUid: string,
+): Promise<LivePoll> {
+  const result = await authenticatedRequest<{ poll: LivePoll }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/polls/${encodeURIComponent(pollUid)}/close`,
+    'POST',
+    {},
+  );
+  return result.poll;
+}
+
+export async function requestToJoinLiveAsGuest(
+  user: User,
+  streamUid: string,
+): Promise<LiveGuestEntry[]> {
+  const result = await authenticatedRequest<{ guests: LiveGuestEntry[] }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/guests/request`,
+    'POST',
+    {},
+  );
+  return result.guests;
+}
+
+export async function inviteUserToLiveAsGuest(
+  user: User,
+  streamUid: string,
+  targetUid: string,
+): Promise<LiveGuestEntry[]> {
+  const result = await authenticatedRequest<{ guests: LiveGuestEntry[] }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/guests/invite`,
+    'POST',
+    { targetUid },
+  );
+  return result.guests;
+}
+
+export async function acceptLiveGuest(
+  user: User,
+  streamUid: string,
+  targetUid: string,
+): Promise<LiveGuestEntry[]> {
+  const result = await authenticatedRequest<{ guests: LiveGuestEntry[] }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/guests/${encodeURIComponent(targetUid)}/accept`,
+    'POST',
+    {},
+  );
+  return result.guests;
+}
+
+export async function removeLiveGuest(
+  user: User,
+  streamUid: string,
+  targetUid: string,
+): Promise<LiveGuestEntry[]> {
+  const result = await authenticatedRequest<{ guests: LiveGuestEntry[] }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/guests/${encodeURIComponent(targetUid)}/remove`,
+    'POST',
+    {},
+  );
+  return result.guests;
+}
+
+export async function banUserFromLiveStream(
+  user: User,
+  streamUid: string,
+  targetUid: string,
+  reason?: string,
+): Promise<void> {
+  await authenticatedRequest<{ banned: boolean }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/bans`,
+    'POST',
+    { targetUid, reason },
+  );
+}
+
+export async function reportLiveStreamTarget(
+  user: User,
+  streamUid: string,
+  input: { targetUid?: string; commentId?: number; reason: string; details?: string },
+): Promise<void> {
+  await authenticatedRequest<{ reported: boolean }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/reports`,
+    'POST',
+    input,
   );
 }

@@ -18,17 +18,35 @@ import {
   ActiveCallState,
   ContentReport,
   FollowRequest,
+  LivePoll,
+  LiveGuestEntry,
+  LiveViewerEntry,
+  LiveStreamSettings,
 } from '../types';
 import { INITIAL_USER, GIFTS_CATALOG } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
-import { Room, RoomEvent, Track } from 'livekit-client';
+import { Room, RoomEvent, Track, type RemoteParticipant, type Participant } from 'livekit-client';
 import {
+  acceptLiveGuest,
+  banUserFromLiveStream,
+  closeLivePoll,
   closeLiveStream,
   createLiveComment,
+  createLivePoll,
   createLiveStream,
   fetchActiveLiveStreams,
   fetchLiveComments,
+  fetchLiveStreamState,
   getLiveStreamAccess,
+  inviteUserToLiveAsGuest,
+  pinLiveComment,
+  removeLiveGuest,
+  reportLiveStreamTarget,
+  requestToJoinLiveAsGuest,
+  sendLiveStreamLike,
+  updateLiveStreamSettings,
+  voteLivePoll,
+  type LiveCommentRecord,
 } from '../services/liveService';
 import { loadWallet, purchaseWalletGift, sendWalletGift } from '../services/walletService';
 import {
@@ -142,7 +160,15 @@ interface AppContextType {
   isInviteGuestDrawerOpen: boolean;
   setIsInviteGuestDrawerOpen: (open: boolean) => void;
   activeLiveComments: LiveComment[];
-  activeGiftBanner: { gift: LiveGift; senderName: string } | null;
+  pinnedLiveComment: LiveComment | null;
+  activeLivePoll: LivePoll | null;
+  liveGuests: LiveGuestEntry[];
+  liveViewers: LiveViewerEntry[];
+  liveConnectionState: 'connected' | 'reconnecting' | 'disconnected';
+  isScreenSharing: boolean;
+  isLiveMicMuted: boolean;
+  isLiveCameraOff: boolean;
+  activeGiftBanner: { gift: LiveGift; senderName: string; senderAvatar?: string; quantity?: number } | null;
   userCameraStream: MediaStream | null;
   liveKitRoom: Room | null;
   lastStreamSummary: {
@@ -153,15 +179,38 @@ interface AppContextType {
     diamonds: number;
   } | null;
 
-  startBroadcasting: (params: { title: string; category: string; coverUrl?: string; isPrivate?: boolean; type?: 'video' | 'audio' }) => Promise<void>;
+  startBroadcasting: (params: {
+    title: string;
+    category: string;
+    coverUrl?: string;
+    isPrivate?: boolean;
+    type?: 'video' | 'audio';
+    facingMode?: 'user' | 'environment';
+    previewStream?: MediaStream | null;
+    settings?: Partial<LiveStreamSettings>;
+  }) => Promise<void>;
   switchLiveCamera: () => Promise<void>;
+  toggleLiveMic: () => Promise<void>;
+  toggleLiveCamera: () => Promise<void>;
+  toggleScreenShare: () => Promise<void>;
   endBroadcasting: () => void;
   confirmEndStreamAndSave: (saveReplay: boolean) => Promise<void>;
   joinLiveRoom: (roomId: string) => Promise<void>;
   leaveLiveRoom: () => Promise<void>;
-  sendLiveComment: (text: string) => void;
-  sendLiveGift: (giftId: string) => Promise<void>;
+  sendLiveComment: (text: string) => Promise<void>;
+  sendLiveGift: (giftId: string, receiverUid?: string) => Promise<void>;
   sendLiveHeart: () => void;
+  pinCommentInLive: (commentId: string) => Promise<void>;
+  createPollInLive: (input: { question: string; options: string[]; durationSeconds?: number }) => Promise<boolean>;
+  voteInLivePoll: (pollUid: string, optionId: string) => Promise<void>;
+  closePollInLive: (pollUid: string) => Promise<void>;
+  requestGuestSlot: () => Promise<void>;
+  inviteGuestSlot: (targetUid: string) => Promise<void>;
+  acceptGuestSlot: (targetUid: string) => Promise<void>;
+  removeGuestSlot: (targetUid: string) => Promise<void>;
+  banUserInLive: (targetUid: string, reason?: string) => Promise<void>;
+  reportTargetInLive: (input: { targetUid?: string; commentId?: number; reason: string; details?: string }) => Promise<boolean>;
+  updateLiveSettingsInRoom: (settings: Partial<LiveStreamSettings>) => Promise<void>;
   inviteCoHost: (creator: Creator) => void;
   endCoHost: () => void;
 
@@ -432,7 +481,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
   const [isInviteGuestDrawerOpen, setIsInviteGuestDrawerOpen] = useState(false);
   const [activeLiveComments, setActiveLiveComments] = useState<LiveComment[]>([]);
-  const [activeGiftBanner, setActiveGiftBanner] = useState<{ gift: LiveGift; senderName: string } | null>(null);
+  const [pinnedLiveComment, setPinnedLiveComment] = useState<LiveComment | null>(null);
+  const [activeLivePoll, setActiveLivePoll] = useState<LivePoll | null>(null);
+  const [liveGuests, setLiveGuests] = useState<LiveGuestEntry[]>([]);
+  const [liveViewers, setLiveViewers] = useState<LiveViewerEntry[]>([]);
+  const [liveConnectionState, setLiveConnectionState] = useState<'connected' | 'reconnecting' | 'disconnected'>('disconnected');
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isLiveMicMuted, setIsLiveMicMuted] = useState(false);
+  const [isLiveCameraOff, setIsLiveCameraOff] = useState(false);
+  const [activeGiftBanner, setActiveGiftBanner] = useState<{
+    gift: LiveGift;
+    senderName: string;
+    senderAvatar?: string;
+    quantity?: number;
+  } | null>(null);
   const [userCameraStream, setUserCameraStream] = useState<MediaStream | null>(null);
   const [lastStreamSummary, setLastStreamSummary] = useState<{
     title: string;
@@ -441,6 +503,196 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     likes: number;
     diamonds: number;
   } | null>(null);
+
+  const liveKitRoomRef = useRef<Room | null>(null);
+  const userCameraStreamRef = useRef<MediaStream | null>(null);
+  const activeStreamUidRef = useRef<string | null>(null);
+  const isBroadcastingRef = useRef(false);
+  const intentionalLiveDisconnectRef = useRef(false);
+  const giftBannerTimerRef = useRef<number | null>(null);
+  const pendingLikeBatchRef = useRef<{ streamUid: string; count: number; timer: number | null }>({
+    streamUid: '',
+    count: 0,
+    timer: null,
+  });
+  const deepLinkedLiveRef = useRef<string | null>(null);
+  const peakViewersRef = useRef<number>(1);
+  const liveListenersCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    liveKitRoomRef.current = liveKitRoom;
+  }, [liveKitRoom]);
+
+  useEffect(() => {
+    userCameraStreamRef.current = userCameraStream;
+  }, [userCameraStream]);
+
+  useEffect(() => {
+    activeStreamUidRef.current = activeLiveRoom?.streamUid ?? null;
+  }, [activeLiveRoom?.streamUid]);
+
+  useEffect(() => {
+    isBroadcastingRef.current = isBroadcasting;
+  }, [isBroadcasting]);
+
+  const DEFAULT_LIVE_SETTINGS: LiveStreamSettings = {
+    allowComments: true,
+    commentsFollowersOnly: false,
+    slowModeSeconds: 0,
+    allowGifts: true,
+    allowGuestRequests: true,
+    allowPolls: true,
+    allowScreenShare: true,
+    playTogetherMode: 'none',
+  };
+
+  const mapLiveCommentRecord = (record: LiveCommentRecord): LiveComment => {
+    const giftInfo = record.gift_id
+      ? GIFTS_CATALOG.find((g) => g.id === record.gift_id)
+      : undefined;
+    const createdDate = new Date(record.created_at);
+    return {
+      id: String(record.id),
+      userId: record.user_uid || record.username,
+      userName: record.display_name || record.username,
+      userAvatar: record.photo_url || defaultPostPoster,
+      text: record.text,
+      isHost: Boolean(record.is_host),
+      isPinned: Boolean(record.is_pinned),
+      isGift: Boolean(record.is_gift),
+      giftId: record.gift_id ?? null,
+      giftInfo,
+      timestamp: Number.isNaN(createdDate.getTime())
+        ? 'الآن'
+        : createdDate.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' }),
+    };
+  };
+
+  const parseParticipantEntry = (participant: Participant, isLocal: boolean): LiveViewerEntry => {
+    let parsed: {
+      uid?: string;
+      username?: string;
+      displayName?: string;
+      photoUrl?: string;
+      role?: 'host' | 'guest' | 'viewer';
+    } = {};
+    if (participant.metadata) {
+      try {
+        parsed = JSON.parse(participant.metadata) as typeof parsed;
+      } catch {
+        parsed = {};
+      }
+    }
+    return {
+      identity: participant.identity,
+      uid: parsed.uid || participant.identity.replace(/^u_/, ''),
+      name: parsed.displayName || participant.name || parsed.username || 'مشاهد',
+      username: parsed.username || participant.name || participant.identity,
+      photoUrl: parsed.photoUrl || defaultPostPoster,
+      role: parsed.role === 'host' || parsed.role === 'guest' ? parsed.role : 'viewer',
+      isLocal,
+    };
+  };
+
+  const syncCoHostFromGuests = (guests: LiveGuestEntry[]) => {
+    const accepted = guests.find((g) => g.status === 'accepted');
+    setActiveLiveRoom((prev) => {
+      if (!prev) return null;
+      if (!accepted) {
+        if (!prev.isCoHost && !prev.coHost) return prev;
+        return { ...prev, isCoHost: false, coHost: undefined };
+      }
+      return {
+        ...prev,
+        isCoHost: true,
+        coHost: {
+          id: accepted.uid,
+          name: accepted.displayName || accepted.username,
+          username: accepted.username,
+          avatar: accepted.photoUrl || defaultPostPoster,
+          isVerified: false,
+          isFollowed: false,
+          followersCount: 0,
+          isLive: true,
+        },
+      };
+    });
+  };
+
+  const showGiftBannerNotification = (
+    gift: LiveGift,
+    senderName: string,
+    senderAvatar?: string,
+    quantity = 1,
+  ) => {
+    if (giftBannerTimerRef.current) {
+      window.clearTimeout(giftBannerTimerRef.current);
+    }
+    setActiveGiftBanner({ gift, senderName, senderAvatar, quantity });
+    giftBannerTimerRef.current = window.setTimeout(() => {
+      setActiveGiftBanner(null);
+      giftBannerTimerRef.current = null;
+    }, 3800);
+  };
+
+  const stopAllLiveLocalMedia = async (roomToClean?: Room | null) => {
+    const activeRoom = roomToClean ?? liveKitRoomRef.current;
+    if (activeRoom) {
+      try {
+        activeRoom.localParticipant.trackPublications.forEach((pub) => {
+          pub.track?.stop();
+        });
+      } catch {
+        // ignore track stop failures during teardown
+      }
+    }
+    if (userCameraStreamRef.current) {
+      userCameraStreamRef.current.getTracks().forEach((track) => track.stop());
+      userCameraStreamRef.current = null;
+      setUserCameraStream(null);
+    }
+    setIsScreenSharing(false);
+    setIsLiveMicMuted(false);
+    setIsLiveCameraOff(false);
+  };
+
+  const resetLiveSessionState = () => {
+    if (liveListenersCleanupRef.current) {
+      liveListenersCleanupRef.current();
+      liveListenersCleanupRef.current = null;
+    }
+    if (pendingLikeBatchRef.current.timer) {
+      window.clearTimeout(pendingLikeBatchRef.current.timer);
+      pendingLikeBatchRef.current = { streamUid: '', count: 0, timer: null };
+    }
+    setLiveKitRoom(null);
+    setActiveLiveRoom(null);
+    setActiveLiveComments([]);
+    setPinnedLiveComment(null);
+    setActiveLivePoll(null);
+    setLiveGuests([]);
+    setLiveViewers([]);
+    setIsBroadcasting(false);
+    setBroadcastStartTime(null);
+    setIsGiftDrawerOpen(false);
+    setIsInviteGuestDrawerOpen(false);
+    setLiveConnectionState('disconnected');
+    setUserProfile((previous) => (previous.isLive ? { ...previous, isLive: false } : previous));
+  };
+
+  // Cleanup camera/mic/LiveKit room cleanly if tab closes
+  useEffect(() => {
+    const handleUnload = () => {
+      intentionalLiveDisconnectRef.current = true;
+      userCameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+      void liveKitRoomRef.current?.disconnect();
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      handleUnload();
+    };
+  }, []);
 
   // Load only real active live streams from Tokfxe's authenticated API.
   useEffect(() => {
@@ -471,17 +723,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               isLive: true,
             },
             title: record.title,
-            coverUrl: avatar,
+            coverUrl: record.cover_url || avatar,
             category: record.category || 'سوالف ومواهب',
             type: 'video',
             viewersCount: Math.max(1, Number(record.viewers_count) || 1),
             likesCount: Math.max(0, Number(record.likes_count) || 0),
-            diamondsCount: 0,
+            diamondsCount: Math.max(0, Number(record.diamonds_count) || 0),
             isCoHost: false,
             startedAt: Number.isNaN(startedAt.getTime())
               ? 'مباشر الآن'
               : startedAt.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' }),
             isPrivate: false,
+            settings: {
+              allowComments: record.allow_comments ?? true,
+              commentsFollowersOnly: record.comments_followers_only ?? false,
+              slowModeSeconds: Number(record.slow_mode_seconds) || 0,
+              allowGifts: record.allow_gifts ?? true,
+              allowGuestRequests: record.allow_guest_requests ?? true,
+              allowPolls: record.allow_polls ?? true,
+              allowScreenShare: record.allow_screen_share ?? true,
+              playTogetherMode: record.play_together_mode || 'none',
+            },
           };
         });
         setLiveRooms(rooms);
@@ -500,65 +762,295 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser, isAuthReady]);
 
-  // Derive viewer counts from LiveKit participants rather than fabricated counters.
-  useEffect(() => {
-    const streamUid = activeLiveRoom?.streamUid;
-    if (!liveKitRoom || !streamUid) return;
+  // Synchronize authoritative room state (poll, guests, pinned comment, settings, comments)
+  const syncLiveRoomAuthoritativeState = async (streamUid: string) => {
+    if (!currentUser) return;
+    try {
+      const [snapshot, commentsRes] = await Promise.all([
+        fetchLiveStreamState(currentUser, streamUid),
+        fetchLiveComments(currentUser, streamUid),
+      ]);
+      if (activeStreamUidRef.current !== streamUid) return;
+      if (snapshot.stream.status === 'ended') {
+        showToast('انتهى هذا البث المباشر.');
+        intentionalLiveDisconnectRef.current = true;
+        await stopAllLiveLocalMedia();
+        await liveKitRoomRef.current?.disconnect().catch(() => undefined);
+        resetLiveSessionState();
+        return;
+      }
 
-    const refreshViewerCount = () => {
-      const viewersCount = liveKitRoom.remoteParticipants.size + 1;
-      setActiveLiveRoom((previous) => previous && previous.streamUid === streamUid
-        ? { ...previous, viewersCount }
-        : previous);
-      setLiveRooms((previous) => previous.map((item) =>
-        item.streamUid === streamUid ? { ...item, viewersCount } : item,
-      ));
-    };
+      setActiveLivePoll(snapshot.activePoll);
+      setLiveGuests(snapshot.guests);
+      syncCoHostFromGuests(snapshot.guests);
+      setPinnedLiveComment(snapshot.pinnedComment ? mapLiveCommentRecord(snapshot.pinnedComment) : null);
+      setActiveLiveComments(commentsRes.map(mapLiveCommentRecord));
+      setActiveLiveRoom((prev) =>
+        prev && prev.streamUid === streamUid
+          ? {
+              ...prev,
+              likesCount: Math.max(prev.likesCount, snapshot.stream.likesCount),
+              diamondsCount: Math.max(prev.diamondsCount, snapshot.stream.diamondsCount),
+              settings: snapshot.stream.settings,
+            }
+          : prev,
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
+      if (msg.includes('حظرك')) {
+        showToast(msg);
+        intentionalLiveDisconnectRef.current = true;
+        await stopAllLiveLocalMedia();
+        await liveKitRoomRef.current?.disconnect().catch(() => undefined);
+        resetLiveSessionState();
+      } else {
+        console.warn('[Tok Fxe Live] State sync notice:', error);
+      }
+    }
+  };
 
-    liveKitRoom.on(RoomEvent.ParticipantConnected, refreshViewerCount);
-    liveKitRoom.on(RoomEvent.ParticipantDisconnected, refreshViewerCount);
-    refreshViewerCount();
-
-    return () => {
-      liveKitRoom.off(RoomEvent.ParticipantConnected, refreshViewerCount);
-      liveKitRoom.off(RoomEvent.ParticipantDisconnected, refreshViewerCount);
-    };
-  }, [liveKitRoom, activeLiveRoom?.streamUid]);
-
-  // Keep the active room's comments synchronized with the backend.
+  // Fallback polling for stream state & comments (keeps poll/comments fresh even if a DataPacket is missed)
   useEffect(() => {
     if (!currentUser || !activeLiveRoom?.streamUid) return;
+    const streamUid = activeLiveRoom.streamUid;
+    void syncLiveRoomAuthoritativeState(streamUid);
+    const timer = window.setInterval(() => void syncLiveRoomAuthoritativeState(streamUid), 6000);
+    return () => window.clearInterval(timer);
+  }, [currentUser?.uid, activeLiveRoom?.streamUid]);
 
-    let cancelled = false;
-    const refreshComments = async () => {
-      try {
-        const records = await fetchLiveComments(currentUser, activeLiveRoom.streamUid!);
-        if (cancelled) return;
-        setActiveLiveComments(records.map((record) => ({
-          id: String(record.id),
-          userId: record.username,
-          userName: record.display_name || record.username,
-          userAvatar: record.photo_url || defaultPostPoster,
-          text: record.text,
-          timestamp: new Date(record.created_at).toLocaleTimeString('ar-DZ', {
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-        })));
-      } catch (error) {
-        if (!cancelled) {
-          console.warn('[Tok Fxe Live] Failed to refresh live comments:', error);
+  // Helper to attach LiveKit room events (participants, permissions, DataReceived, reconnect/disconnect)
+  const attachLiveKitListeners = (room: Room, streamUid: string, isHostUser: boolean) => {
+    if (liveListenersCleanupRef.current) {
+      liveListenersCleanupRef.current();
+    }
+
+    const syncParticipants = () => {
+      const list: LiveViewerEntry[] = [
+        parseParticipantEntry(room.localParticipant, true),
+        ...Array.from(room.remoteParticipants.values()).map((rp) => parseParticipantEntry(rp, false)),
+      ];
+      setLiveViewers(list);
+      const viewersCount = Math.max(1, list.length);
+      peakViewersRef.current = Math.max(peakViewersRef.current, viewersCount);
+      setActiveLiveRoom((prev) => (prev && prev.streamUid === streamUid ? { ...prev, viewersCount } : prev));
+      setLiveRooms((prev) => prev.map((item) => (item.streamUid === streamUid ? { ...item, viewersCount } : item)));
+    };
+
+    const handlePermissionsChanged = async (_prev: unknown, participant: Participant) => {
+      if (!participant.isLocal || isHostUser) return;
+      const canPublish = Boolean(participant.permissions?.canPublish);
+      if (canPublish && !userCameraStreamRef.current) {
+        try {
+          if (!navigator.mediaDevices?.getUserMedia) return;
+          const guestStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          userCameraStreamRef.current = guestStream;
+          setUserCameraStream(guestStream);
+          await Promise.all(
+            guestStream.getTracks().map((track) =>
+              room.localParticipant.publishTrack(track, {
+                source: track.kind === 'video' ? Track.Source.Camera : Track.Source.Microphone,
+              }),
+            ),
+          );
+          showToast('تم تفعيل الكاميرا والميكروفون الخاصين بك كضيف في البث! 🎙️');
+        } catch (err) {
+          console.warn('[Tok Fxe Live] Guest media publish failed:', err);
+          showToast('تم قبولك كضيف، لكن تعذر تشغيل الكاميرا/الميكروفون. تحقق من الأذونات.');
         }
+      } else if (!canPublish && userCameraStreamRef.current) {
+        await stopAllLiveLocalMedia(room);
+        showToast('تمت إزالتك من منصة الضيوف.');
+      }
+      syncParticipants();
+    };
+
+    const handleDataReceived = (
+      payload: Uint8Array,
+      participant?: RemoteParticipant,
+      _kind?: unknown,
+      topic?: string,
+    ) => {
+      // Security: Never accept forged client-originated LiveKit data packets for authoritative events.
+      // RoomServiceClient.sendData() from the server always arrives with participant === undefined.
+      if (participant !== undefined) return;
+      try {
+        const decoded = JSON.parse(new TextDecoder().decode(payload)) as Record<string, unknown>;
+        if (decoded.streamUid && decoded.streamUid !== streamUid) return;
+
+        switch (topic) {
+          case 'tokfxe_comment': {
+            const record = decoded.comment as LiveCommentRecord | undefined;
+            if (!record) break;
+            const mapped = mapLiveCommentRecord(record);
+            setActiveLiveComments((prev) => {
+              const filtered = prev.filter(
+                (item) =>
+                  item.id !== mapped.id &&
+                  !(item.id.startsWith('local-') && item.userId === mapped.userId && item.text === mapped.text),
+              );
+              return [...filtered, mapped];
+            });
+            break;
+          }
+          case 'tokfxe_comment_pin': {
+            const raw = decoded.pinnedComment as LiveCommentRecord | null | undefined;
+            const mapped = raw ? mapLiveCommentRecord(raw) : null;
+            setPinnedLiveComment(mapped);
+            setActiveLiveComments((prev) =>
+              prev.map((c) => ({ ...c, isPinned: mapped ? c.id === mapped.id : false })),
+            );
+            break;
+          }
+          case 'tokfxe_like': {
+            const likesCount = Number(decoded.likesCount);
+            if (Number.isFinite(likesCount)) {
+              setActiveLiveRoom((prev) =>
+                prev && prev.streamUid === streamUid
+                  ? { ...prev, likesCount: Math.max(prev.likesCount, likesCount) }
+                  : prev,
+              );
+            }
+            break;
+          }
+          case 'tokfxe_poll': {
+            const incomingPoll = decoded.poll as LivePoll | undefined;
+            if (!incomingPoll) break;
+            setActiveLivePoll((prev) => {
+              const myVote =
+                incomingPoll.myVoteOptionId ??
+                (prev && prev.pollUid === incomingPoll.pollUid ? prev.myVoteOptionId : null);
+              return { ...incomingPoll, myVoteOptionId: myVote };
+            });
+            break;
+          }
+          case 'tokfxe_guest': {
+            const guests = (decoded.guests as LiveGuestEntry[]) || [];
+            setLiveGuests(guests);
+            syncCoHostFromGuests(guests);
+            break;
+          }
+          case 'tokfxe_settings': {
+            const settings = decoded.settings as LiveStreamSettings | undefined;
+            if (!settings) break;
+            setActiveLiveRoom((prev) =>
+              prev && prev.streamUid === streamUid ? { ...prev, settings } : prev,
+            );
+            break;
+          }
+          case 'tokfxe_gift': {
+            const giftId = String(decoded.giftId || '');
+            const gift = GIFTS_CATALOG.find((g) => g.id === giftId);
+            const senderName = String(decoded.senderName || 'مشاهد');
+            const senderAvatar = decoded.senderAvatar ? String(decoded.senderAvatar) : undefined;
+            const quantity = Number(decoded.quantity) || 1;
+            const diamondsCount = Number(decoded.diamondsCount);
+            if (gift) {
+              showGiftBannerNotification(gift, senderName, senderAvatar, quantity);
+              soundEffects.playLikePop();
+            }
+            if (Number.isFinite(diamondsCount)) {
+              setActiveLiveRoom((prev) =>
+                prev && prev.streamUid === streamUid
+                  ? { ...prev, diamondsCount: Math.max(prev.diamondsCount, diamondsCount) }
+                  : prev,
+              );
+            }
+            if (decoded.comment) {
+              const mapped = mapLiveCommentRecord(decoded.comment as LiveCommentRecord);
+              setActiveLiveComments((prev) =>
+                prev.some((c) => c.id === mapped.id) ? prev : [...prev, mapped],
+              );
+            }
+            if (decoded.receiverUid === currentUser?.uid) {
+              void refreshWallet();
+            }
+            break;
+          }
+          case 'tokfxe_ban': {
+            if (decoded.bannedUid && decoded.bannedUid === currentUser?.uid) {
+              showToast('تم حظرك من هذا البث المباشر من قِبل المضيف.');
+              intentionalLiveDisconnectRef.current = true;
+              void stopAllLiveLocalMedia(room).then(() => room.disconnect().catch(() => undefined));
+              resetLiveSessionState();
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      } catch (err) {
+        console.warn('[Tok Fxe Live] DataReceived parse error:', err);
       }
     };
 
-    void refreshComments();
-    const timer = window.setInterval(() => void refreshComments(), 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+    const handleReconnecting = () => {
+      setLiveConnectionState('reconnecting');
+      showToast('انقطع الاتصال مؤقتاً... جارِ إعادة الاتصال بالبث 🔄');
     };
-  }, [currentUser, activeLiveRoom?.streamUid]);
+
+    const handleReconnected = () => {
+      setLiveConnectionState('connected');
+      showToast('تمت استعادة الاتصال بالبث المباشر بنجاح ✅');
+      syncParticipants();
+      void syncLiveRoomAuthoritativeState(streamUid);
+    };
+
+    const handleDisconnected = () => {
+      if (intentionalLiveDisconnectRef.current) {
+        intentionalLiveDisconnectRef.current = false;
+        return;
+      }
+      setLiveConnectionState('disconnected');
+      void stopAllLiveLocalMedia(room);
+      resetLiveSessionState();
+      showToast('انقطع الاتصال بالبث أو انتهت الجلسة من الخادم.');
+    };
+
+    const handleLocalTrackUnpublished = (publication: { source?: Track.Source }) => {
+      if (publication.source === Track.Source.ScreenShare) {
+        setIsScreenSharing(false);
+      }
+    };
+
+    const handleMediaDevicesError = (err: Error) => {
+      console.warn('[Tok Fxe Live] MediaDevicesError:', err);
+      showToast('تعذر الوصول إلى الكاميرا أو الميكروفون أثناء البث.');
+    };
+
+    room.on(RoomEvent.ParticipantConnected, syncParticipants);
+    room.on(RoomEvent.ParticipantDisconnected, syncParticipants);
+    room.on(RoomEvent.ParticipantMetadataChanged, syncParticipants);
+    room.on(RoomEvent.ParticipantPermissionsChanged, handlePermissionsChanged);
+    room.on(RoomEvent.DataReceived, handleDataReceived);
+    room.on(RoomEvent.Reconnecting, handleReconnecting);
+    room.on(RoomEvent.SignalReconnecting, handleReconnecting);
+    room.on(RoomEvent.Reconnected, handleReconnected);
+    room.on(RoomEvent.Disconnected, handleDisconnected);
+    room.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+    room.on(RoomEvent.MediaDevicesError, handleMediaDevicesError);
+
+    setLiveConnectionState('connected');
+    syncParticipants();
+
+    const cleanup = () => {
+      room.off(RoomEvent.ParticipantConnected, syncParticipants);
+      room.off(RoomEvent.ParticipantDisconnected, syncParticipants);
+      room.off(RoomEvent.ParticipantMetadataChanged, syncParticipants);
+      room.off(RoomEvent.ParticipantPermissionsChanged, handlePermissionsChanged);
+      room.off(RoomEvent.DataReceived, handleDataReceived);
+      room.off(RoomEvent.Reconnecting, handleReconnecting);
+      room.off(RoomEvent.SignalReconnecting, handleReconnecting);
+      room.off(RoomEvent.Reconnected, handleReconnected);
+      room.off(RoomEvent.Disconnected, handleDisconnected);
+      room.off(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+      room.off(RoomEvent.MediaDevicesError, handleMediaDevicesError);
+    };
+    liveListenersCleanupRef.current = cleanup;
+    return cleanup;
+  };
 
   // User identity and profile fields are loaded from Firebase after authentication.
   // Do not hydrate a stale profile from this browser after another account was removed.
@@ -2051,7 +2543,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Switch the physical camera and replace the camera track published to LiveKit.
   const switchLiveCamera = async (): Promise<void> => {
-    const currentStream = userCameraStream;
+    const currentStream = userCameraStreamRef.current;
     const currentTrack = currentStream?.getVideoTracks()[0];
 
     if (!currentStream || !currentTrack) {
@@ -2060,7 +2552,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const currentFacing = currentTrack.getSettings().facingMode;
-    const nextFacing = currentFacing === 'environment' ? 'user' : 'environment';
+    const nextFacing: 'user' | 'environment' = currentFacing === 'environment' ? 'user' : 'environment';
     let replacementStream: MediaStream | null = null;
 
     try {
@@ -2068,23 +2560,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('MEDIA_DEVICES_UNAVAILABLE');
       }
 
-      replacementStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { exact: nextFacing },
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-        audio: false,
-      });
+      try {
+        replacementStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { exact: nextFacing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch {
+        replacementStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: nextFacing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      }
 
       const replacementTrack = replacementStream.getVideoTracks()[0];
       if (!replacementTrack) throw new Error('NO_VIDEO_TRACK');
 
-      const cameraPublication = liveKitRoom?.localParticipant.getTrackPublication(Track.Source.Camera);
+      const cameraPublication = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
       if (cameraPublication?.track) {
         await cameraPublication.track.replaceTrack(replacementTrack);
-      } else if (liveKitRoom) {
-        await liveKitRoom.localParticipant.publishTrack(replacementTrack, {
+      } else if (liveKitRoomRef.current) {
+        await liveKitRoomRef.current.localParticipant.publishTrack(replacementTrack, {
           source: Track.Source.Camera,
         });
       }
@@ -2095,7 +2598,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
 
       currentTrack.stop();
+      userCameraStreamRef.current = nextStream;
       setUserCameraStream(nextStream);
+      setIsLiveCameraOff(false);
       showToast(nextFacing === 'environment'
         ? 'تم التبديل إلى الكاميرا الخلفية.'
         : 'تم التبديل إلى الكاميرا الأمامية.');
@@ -2117,6 +2622,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const toggleLiveMic = async (): Promise<void> => {
+    const stream = userCameraStreamRef.current;
+    const audioTracks = stream?.getAudioTracks() || [];
+    if (audioTracks.length === 0) {
+      showToast('لا يوجد ميكروفون نشط حالياً.');
+      return;
+    }
+    const nextMuted = !isLiveMicMuted;
+    audioTracks.forEach((t) => {
+      t.enabled = !nextMuted;
+    });
+    const micPub = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Microphone);
+    if (micPub) {
+      if (nextMuted) await micPub.mute().catch(() => undefined);
+      else await micPub.unmute().catch(() => undefined);
+    }
+    setIsLiveMicMuted(nextMuted);
+    showToast(nextMuted ? 'تم كتم الميكروفون 🔇' : 'تم تشغيل الميكروفون 🎙️');
+  };
+
+  const toggleLiveCamera = async (): Promise<void> => {
+    const stream = userCameraStreamRef.current;
+    const videoTracks = stream?.getVideoTracks() || [];
+    if (videoTracks.length === 0) {
+      showToast('لا توجد كاميرا نشطة حالياً.');
+      return;
+    }
+    const nextOff = !isLiveCameraOff;
+    videoTracks.forEach((t) => {
+      t.enabled = !nextOff;
+    });
+    const camPub = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
+    if (camPub) {
+      if (nextOff) await camPub.mute().catch(() => undefined);
+      else await camPub.unmute().catch(() => undefined);
+    }
+    setIsLiveCameraOff(nextOff);
+    showToast(nextOff ? 'تم إيقاف الكاميرا مؤقتاً' : 'تم تشغيل الكاميرا');
+  };
+
+  const toggleScreenShare = async (): Promise<void> => {
+    const room = liveKitRoomRef.current;
+    if (!room) return;
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      showToast('مشاركة الشاشة غير مدعومة على هذا المتصفح أو الجهاز.');
+      return;
+    }
+    if (!isBroadcastingRef.current) {
+      showToast('مشاركة الشاشة متاحة للمضيف أثناء البث فقط.');
+      return;
+    }
+    if (activeLiveRoom?.settings && !activeLiveRoom.settings.allowScreenShare) {
+      showToast('مشاركة الشاشة معطّلة في إعدادات هذا البث.');
+      return;
+    }
+    try {
+      const nextState = !isScreenSharing;
+      await room.localParticipant.setScreenShareEnabled(nextState, { audio: true });
+      setIsScreenSharing(nextState);
+      showToast(nextState ? 'بدأت مشاركة الشاشة مباشرة 🖥️' : 'تم إيقاف مشاركة الشاشة');
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name !== 'NotAllowedError' && name !== 'AbortError') {
+        showToast('تعذر تشغيل مشاركة الشاشة على هذا الجهاز.');
+      }
+      setIsScreenSharing(false);
+    }
+  };
+
   // Live Stream Methods
   const startBroadcasting = async (params: {
     title: string;
@@ -2124,6 +2698,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     coverUrl?: string;
     isPrivate?: boolean;
     type?: 'video' | 'audio';
+    facingMode?: 'user' | 'environment';
+    previewStream?: MediaStream | null;
+    settings?: Partial<LiveStreamSettings>;
   }): Promise<void> => {
     if (!currentUser) {
       showToast('سجّل الدخول قبل بدء البث المباشر.');
@@ -2137,6 +2714,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     let stream: MediaStream | null = null;
+    let reusedPreview = false;
     let room: Room | null = null;
     let createdStreamUid: string | null = null;
 
@@ -2145,21 +2723,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('المتصفح لا يدعم الوصول إلى الكاميرا والميكروفون.');
       }
 
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: params.type !== 'audio'
-          ? {
-              facingMode: { ideal: 'user' },
-              width: { ideal: 640 },
-              height: { ideal: 480 },
-              frameRate: { ideal: 24, max: 30 },
-            }
-          : false,
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      const preview = params.previewStream;
+      const previewHasLiveVideo = preview && preview.getVideoTracks().some((t) => t.readyState === 'live');
+      const previewHasLiveAudio = preview && preview.getAudioTracks().some((t) => t.readyState === 'live');
+
+      if (preview && ((params.type === 'audio' && previewHasLiveAudio) || (previewHasLiveVideo && previewHasLiveAudio))) {
+        stream = preview;
+        reusedPreview = true;
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: params.type !== 'audio'
+            ? {
+                facingMode: { ideal: params.facingMode || 'user' },
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+                frameRate: { ideal: 24, max: 30 },
+              }
+            : false,
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      }
 
       if (params.type !== 'audio' && stream.getVideoTracks().length === 0) {
         throw new Error('لم يتم العثور على مسار فيديو من الكاميرا.');
@@ -2168,10 +2755,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('لم يتم العثور على مسار صوت من الميكروفون.');
       }
 
+      const mergedSettings: LiveStreamSettings = {
+        ...DEFAULT_LIVE_SETTINGS,
+        ...(params.settings || {}),
+      };
+
       const access = await createLiveStream(currentUser, {
         title: params.title.trim() || 'بث مباشر جديد على Tokfxe',
         category: params.category || 'سوالف ومواهب',
+        coverUrl: params.coverUrl || '',
         isPrivate: false,
+        settings: mergedSettings,
       });
       createdStreamUid = access.streamUid;
 
@@ -2179,6 +2773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adaptiveStream: true,
         dynacast: true,
       });
+      intentionalLiveDisconnectRef.current = false;
       await room.connect(access.serverUrl, access.token);
 
       await Promise.all(stream.getTracks().map((track) =>
@@ -2210,20 +2805,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isCoHost: false,
         startedAt: 'الآن',
         isPrivate: false,
+        settings: access.settings || mergedSettings,
       };
 
+      peakViewersRef.current = 1;
+      activeStreamUidRef.current = access.streamUid;
+      userCameraStreamRef.current = stream;
       setLiveKitRoom(room);
       setUserCameraStream(stream);
       setLiveRooms((previous) => [newRoom, ...previous.filter((item) => item.id !== newRoom.id)]);
       setActiveLiveRoom(newRoom);
       setActiveLiveComments([]);
+      setPinnedLiveComment(null);
+      setActiveLivePoll(null);
+      setLiveGuests([]);
       setIsBroadcasting(true);
+      isBroadcastingRef.current = true;
+      setIsLiveMicMuted(false);
+      setIsLiveCameraOff(false);
+      setIsScreenSharing(false);
       setBroadcastStartTime(Date.now());
       setUserProfile((previous) => ({ ...previous, isLive: true }));
       setIsSetupLiveModalOpen(false);
+      attachLiveKitListeners(room, access.streamUid, true);
       showToast('تم الاتصال بـ LiveKit ونشر الكاميرا والصوت. أنت الآن على الهواء! 🔴');
     } catch (error) {
-      if (room) await room.disconnect().catch(() => undefined);
+      if (room) {
+        intentionalLiveDisconnectRef.current = true;
+        await room.disconnect().catch(() => undefined);
+      }
       if (createdStreamUid) {
         try {
           await closeLiveStream(currentUser, createdStreamUid);
@@ -2231,7 +2841,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           console.warn('[Tok Fxe Live] Failed to clean up a partially started stream:', cleanupError);
         }
       }
-      stream?.getTracks().forEach((track) => track.stop());
+      if (!reusedPreview) {
+        stream?.getTracks().forEach((track) => track.stop());
+      }
 
       const name = error instanceof Error ? error.name : '';
       const message =
@@ -2251,7 +2863,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const endBroadcasting = () => {
     const now = Date.now();
-    const durationMs = broadcastStartTime ? now - broadcastStartTime : 120000;
+    const durationMs = broadcastStartTime ? now - broadcastStartTime : 0;
     const minutes = Math.floor(durationMs / 60000);
     const seconds = Math.floor((durationMs % 60000) / 1000);
     const durationStr = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
@@ -2259,7 +2871,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLastStreamSummary({
       title: activeLiveRoom?.title || 'بث مباشر',
       duration: durationStr,
-      peakViewers: activeLiveRoom ? activeLiveRoom.viewersCount : 1,
+      peakViewers: Math.max(peakViewersRef.current, activeLiveRoom ? activeLiveRoom.viewersCount : 1),
       likes: activeLiveRoom ? activeLiveRoom.likesCount : 0,
       diamonds: activeLiveRoom ? activeLiveRoom.diamondsCount : 0,
     });
@@ -2270,6 +2882,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const confirmEndStreamAndSave = async (saveReplay: boolean): Promise<void> => {
     let serverClosed = true;
     const streamUid = activeLiveRoom?.streamUid;
+    const currentRoom = liveKitRoomRef.current;
 
     if (streamUid && currentUser) {
       try {
@@ -2280,19 +2893,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    if (liveKitRoom) {
-      await liveKitRoom.disconnect().catch((error) => {
+    intentionalLiveDisconnectRef.current = true;
+    await stopAllLiveLocalMedia(currentRoom);
+
+    if (currentRoom) {
+      await currentRoom.disconnect().catch((error) => {
         console.warn('[Tok Fxe Live] LiveKit disconnect warning:', error);
       });
-      setLiveKitRoom(null);
     }
 
-    if (userCameraStream) {
-      userCameraStream.getTracks().forEach((track) => track.stop());
-      setUserCameraStream(null);
-    }
-
-    setUserProfile((previous) => ({ ...previous, isLive: false }));
     if (saveReplay) {
       showToast('تم إنهاء البث. لم يُحفظ تسجيل لأن التسجيل السحابي لم يُفعّل بعد.');
     }
@@ -2301,26 +2910,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLiveRooms((previous) => previous.filter((item) => item.id !== activeLiveRoom.id));
     }
 
-    setIsBroadcasting(false);
-    setActiveLiveRoom(null);
-    setActiveLiveComments([]);
+    resetLiveSessionState();
     setIsEndStreamModalOpen(false);
-    setBroadcastStartTime(null);
 
     showToast(serverClosed
-      ? 'تم إنهاء البث المباشر وإغلاق غرفة LiveKit.'
-      : 'انقطع البث محلياً، لكن تعذر تأكيد إغلاقه على الخادم. أعد فحص قائمة البثوث.');
+      ? 'تم إنهاء البث المباشر وإغلاق غرفة LiveKit وإيقاف الكاميرا والميكروفون.'
+      : 'انتهى البث محلياً، لكن تعذر تأكيد إغلاقه على الخادم. أعد فحص قائمة البثوث.');
   };
 
   const joinLiveRoom = async (roomId: string): Promise<void> => {
-    const selectedRoom = liveRooms.find((item) => item.id === roomId);
-    if (!selectedRoom?.streamUid) {
-      showToast('هذا البث غير متاح أو انتهى. حدّث قائمة البثوث.');
-      return;
-    }
     if (!currentUser) {
       showToast('سجّل الدخول لمشاهدة البث المباشر.');
       setIsAuthModalOpen(true);
+      return;
+    }
+
+    let selectedRoom = liveRooms.find((item) => item.id === roomId || item.streamUid === roomId);
+    if (!selectedRoom) {
+      try {
+        const snapshot = await fetchLiveStreamState(currentUser, roomId);
+        if (snapshot.stream.status === 'live') {
+          selectedRoom = {
+            id: snapshot.stream.streamUid,
+            streamUid: snapshot.stream.streamUid,
+            host: {
+              id: snapshot.stream.hostUid,
+              name: snapshot.stream.hostDisplayName || snapshot.stream.hostUsername,
+              username: snapshot.stream.hostUsername,
+              avatar: snapshot.stream.hostPhotoUrl || defaultPostPoster,
+              isVerified: false,
+              isFollowed: false,
+              followersCount: 0,
+              isLive: true,
+            },
+            title: snapshot.stream.title,
+            coverUrl: snapshot.stream.coverUrl || snapshot.stream.hostPhotoUrl || defaultPostPoster,
+            category: snapshot.stream.category,
+            type: 'video',
+            viewersCount: snapshot.stream.viewersCount,
+            likesCount: snapshot.stream.likesCount,
+            diamondsCount: snapshot.stream.diamondsCount,
+            isCoHost: false,
+            startedAt: 'مباشر الآن',
+            isPrivate: false,
+            settings: snapshot.stream.settings,
+          };
+        }
+      } catch {
+        selectedRoom = undefined;
+      }
+    }
+
+    if (!selectedRoom?.streamUid) {
+      showToast('هذا البث غير متاح أو انتهى. حدّث قائمة البثوث.');
       return;
     }
 
@@ -2331,40 +2973,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adaptiveStream: true,
         dynacast: true,
       });
+      intentionalLiveDisconnectRef.current = false;
       await room.connect(access.serverUrl, access.token);
 
+      const isHostAccess = access.role === 'host';
+      activeStreamUidRef.current = selectedRoom.streamUid;
       setLiveKitRoom(room);
       setActiveLiveRoom(selectedRoom);
-      setIsBroadcasting(false);
+      setIsBroadcasting(isHostAccess);
+      isBroadcastingRef.current = isHostAccess;
       setActiveLiveComments([]);
+      setPinnedLiveComment(null);
+      setActiveLivePoll(null);
+      setLiveGuests([]);
+      attachLiveKitListeners(room, selectedRoom.streamUid, isHostAccess);
+
+      if (access.role === 'guest') {
+        try {
+          const guestStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          userCameraStreamRef.current = guestStream;
+          setUserCameraStream(guestStream);
+          await Promise.all(
+            guestStream.getTracks().map((track) =>
+              room!.localParticipant.publishTrack(track, {
+                source: track.kind === 'video' ? Track.Source.Camera : Track.Source.Microphone,
+              }),
+            ),
+          );
+        } catch (err) {
+          console.warn('[Tok Fxe Live] Guest startup media error:', err);
+        }
+      }
     } catch (error) {
-      if (room) await room.disconnect().catch(() => undefined);
+      if (room) {
+        intentionalLiveDisconnectRef.current = true;
+        await room.disconnect().catch(() => undefined);
+      }
       console.error('[Tok Fxe Live] Failed to join stream:', error);
       showToast(error instanceof Error ? error.message : 'تعذر الانضمام إلى البث المباشر.');
     }
   };
 
+  // Support shared live links (?live=<streamUid>) once user is authenticated
+  useEffect(() => {
+    if (!isAuthReady || !currentUser || activeLiveRoom) return;
+    const params = new URLSearchParams(window.location.search);
+    const liveParam = params.get('live')?.trim();
+    if (!liveParam || deepLinkedLiveRef.current === liveParam) return;
+    deepLinkedLiveRef.current = liveParam;
+    void joinLiveRoom(liveParam);
+  }, [isAuthReady, currentUser?.uid]);
+
   const leaveLiveRoom = async (): Promise<void> => {
-    if (isBroadcasting) {
+    if (isBroadcastingRef.current) {
       endBroadcasting();
       return;
     }
 
-    if (liveKitRoom) {
-      await liveKitRoom.disconnect().catch((error) => {
+    const currentRoom = liveKitRoomRef.current;
+    intentionalLiveDisconnectRef.current = true;
+    await stopAllLiveLocalMedia(currentRoom);
+
+    if (currentRoom) {
+      await currentRoom.disconnect().catch((error) => {
         console.warn('[Tok Fxe Live] Viewer disconnect warning:', error);
       });
-      setLiveKitRoom(null);
     }
-    setActiveLiveRoom(null);
-    setActiveLiveComments([]);
+    resetLiveSessionState();
   };
 
-  const sendLiveComment = (text: string) => {
-    if (!text.trim() || !activeLiveRoom || !currentUser) return;
+  const sendLiveComment = async (text: string): Promise<void> => {
     const cleanText = text.trim();
-    const newComment: LiveComment = {
-      id: `local-${Date.now()}`,
+    if (!cleanText || !activeLiveRoom?.streamUid || !currentUser) return;
+    const streamUid = activeLiveRoom.streamUid;
+    const tempId = `local-${Date.now()}`;
+    const optimistic: LiveComment = {
+      id: tempId,
       userId: currentUser.uid,
       userName: userProfile.name,
       userAvatar: userProfile.avatar || defaultPostPoster,
@@ -2373,18 +3060,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: 'الآن',
     };
 
-    setActiveLiveComments((previous) => [...previous, newComment]);
+    setActiveLiveComments((previous) => [...previous, optimistic]);
     soundEffects.playCommentSent();
 
-    if (activeLiveRoom.streamUid) {
-      void createLiveComment(currentUser, activeLiveRoom.streamUid, cleanText).catch((error) => {
-        console.warn('[Tok Fxe Live] Comment could not be saved:', error);
-        showToast(error instanceof Error ? error.message : 'تعذر حفظ التعليق على الخادم.');
+    try {
+      const saved = await createLiveComment(currentUser, streamUid, cleanText);
+      const mapped = mapLiveCommentRecord(saved);
+      setActiveLiveComments((previous) => {
+        if (previous.some((c) => c.id === mapped.id)) {
+          return previous.filter((c) => c.id !== tempId);
+        }
+        return previous.map((c) => (c.id === tempId ? mapped : c));
       });
+    } catch (error) {
+      setActiveLiveComments((previous) => previous.filter((c) => c.id !== tempId));
+      console.warn('[Tok Fxe Live] Comment could not be saved:', error);
+      showToast(error instanceof Error ? error.message : 'تعذر حفظ التعليق على الخادم.');
     }
   };
 
-  const sendLiveGift = async (giftId: string): Promise<void> => {
+  const sendLiveGift = async (giftId: string, receiverUid?: string): Promise<void> => {
     const gift = GIFTS_CATALOG.find((item) => item.id === giftId);
     if (!gift || !activeLiveRoom) return;
 
@@ -2392,7 +3087,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('سجّل الدخول لإرسال الهدايا من رصيد آمن.');
       return;
     }
-    if (activeLiveRoom.host.id === currentUser.uid) {
+    if (activeLiveRoom.settings && !activeLiveRoom.settings.allowGifts) {
+      showToast('المضيف أوقف الهدايا في هذا البث حالياً.');
+      return;
+    }
+    const targetReceiverUid = receiverUid || activeLiveRoom.host.id;
+    if (targetReceiverUid === currentUser.uid) {
       showToast('لا يمكنك إرسال هدية إلى نفسك.');
       return;
     }
@@ -2404,27 +3104,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('هذه الهدية غير موجودة في مخزونك. اشترها أولاً من متجر الهدايا.');
         return;
       }
-      await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id, 1);
+      const result = await sendWalletGift(
+        currentUser,
+        giftId,
+        targetReceiverUid,
+        1,
+        activeLiveRoom.streamUid,
+      );
       await refreshWallet();
 
-      setActiveGiftBanner({ gift, senderName: userProfile.name });
-      setTimeout(() => setActiveGiftBanner(null), 3200);
-
-      const newGiftComment: LiveComment = {
-        id: `lc-gift-${Date.now()}`,
-        userId: currentUser.uid,
-        userName: userProfile.name,
-        userAvatar: userProfile.avatar,
-        text: `أرسل ${gift.nameAr} ${gift.icon} كهدية محفوظة في مخزون المستلم`,
-        isGift: true,
-        giftInfo: gift,
-        timestamp: 'الآن',
-      };
-
-      setActiveLiveComments((prev) => [...prev, newGiftComment]);
+      if (result.streamDiamondsCount !== undefined) {
+        setActiveLiveRoom((prev) =>
+          prev ? { ...prev, diamondsCount: result.streamDiamondsCount! } : null,
+        );
+      }
+      showGiftBannerNotification(gift, userProfile.name, userProfile.avatar, 1);
       soundEffects.playLikePop();
       setIsGiftDrawerOpen(false);
-      showToast(`تم تسجيل إرسال ${gift.nameAr} من خادم المحفظة.`);
+      showToast(`تم إرسال ${gift.nameAr} وتأكيدها من الخادم.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'تعذر إرسال الهدية.';
       showToast(message);
@@ -2438,52 +3135,195 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const sendLiveHeart = () => {
-    if (!activeLiveRoom) return;
+    if (!activeLiveRoom?.streamUid || !currentUser) return;
+    const streamUid = activeLiveRoom.streamUid;
     soundEffects.playLikePop();
-    setActiveLiveRoom((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        likesCount: prev.likesCount + 1,
-        pkBattle: prev.pkBattle?.isActive
-          ? { ...prev.pkBattle, hostScore: prev.pkBattle.hostScore + 1 }
-          : prev.pkBattle,
-      };
-    });
+    setActiveLiveRoom((prev) => (prev ? { ...prev, likesCount: prev.likesCount + 1 } : null));
+
+    const batch = pendingLikeBatchRef.current;
+    if (batch.streamUid !== streamUid) {
+      batch.streamUid = streamUid;
+      batch.count = 0;
+    }
+    batch.count = Math.min(10, batch.count + 1);
+    if (batch.timer) window.clearTimeout(batch.timer);
+    batch.timer = window.setTimeout(() => {
+      const countToSend = Math.max(1, pendingLikeBatchRef.current.count);
+      pendingLikeBatchRef.current.count = 0;
+      pendingLikeBatchRef.current.timer = null;
+      void sendLiveStreamLike(currentUser, streamUid, countToSend)
+        .then((likesCount) => {
+          setActiveLiveRoom((prev) =>
+            prev && prev.streamUid === streamUid
+              ? { ...prev, likesCount: Math.max(prev.likesCount, likesCount) }
+              : prev,
+          );
+        })
+        .catch(() => undefined);
+    }, 450);
+  };
+
+  const pinCommentInLive = async (commentId: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    if (commentId.startsWith('local-')) {
+      showToast('انتظر لحظة حتى يُحفظ التعليق على الخادم.');
+      return;
+    }
+    try {
+      const pinned = await pinLiveComment(currentUser, activeLiveRoom.streamUid, commentId);
+      const mapped = pinned ? mapLiveCommentRecord(pinned) : null;
+      setPinnedLiveComment(mapped);
+      setActiveLiveComments((prev) =>
+        prev.map((c) => ({ ...c, isPinned: mapped ? c.id === mapped.id : false })),
+      );
+      showToast(mapped ? 'تم تثبيت التعليق أعلى البث 📌' : 'تم إلغاء تثبيت التعليق');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر تحديث تثبيت التعليق.');
+    }
+  };
+
+  const createPollInLive = async (input: {
+    question: string;
+    options: string[];
+    durationSeconds?: number;
+  }): Promise<boolean> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return false;
+    try {
+      const poll = await createLivePoll(currentUser, activeLiveRoom.streamUid, input);
+      setActiveLivePoll(poll);
+      showToast('تم إطلاق التصويت المباشر للمشاهدين 📊');
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إنشاء التصويت.');
+      return false;
+    }
+  };
+
+  const voteInLivePoll = async (pollUid: string, optionId: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const poll = await voteLivePoll(currentUser, activeLiveRoom.streamUid, pollUid, optionId);
+      setActiveLivePoll(poll);
+      soundEffects.playLikePop();
+      showToast('تم تسجيل صوتك بنجاح ✅');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر تسجيل صوتك.');
+    }
+  };
+
+  const closePollInLive = async (pollUid: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const poll = await closeLivePoll(currentUser, activeLiveRoom.streamUid, pollUid);
+      setActiveLivePoll(poll);
+      showToast('تم إغلاق التصويت وإعلان النتيجة النهائية');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إغلاق التصويت.');
+    }
+  };
+
+  const requestGuestSlot = async (): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const guests = await requestToJoinLiveAsGuest(currentUser, activeLiveRoom.streamUid);
+      setLiveGuests(guests);
+      showToast('تم إرسال طلب الانضمام كضيف إلى المضيف 🎙️');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال طلب الضيف.');
+    }
+  };
+
+  const inviteGuestSlot = async (targetUid: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const guests = await inviteUserToLiveAsGuest(currentUser, activeLiveRoom.streamUid, targetUid);
+      setLiveGuests(guests);
+      setIsInviteGuestDrawerOpen(false);
+      showToast('تم إرسال دعوة الانضمام كضيف بنجاح.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال الدعوة.');
+    }
+  };
+
+  const acceptGuestSlot = async (targetUid: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const guests = await acceptLiveGuest(currentUser, activeLiveRoom.streamUid, targetUid);
+      setLiveGuests(guests);
+      syncCoHostFromGuests(guests);
+      showToast('تم قبول الضيف وتفعيل صلاحية البث له في LiveKit ✅');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر قبول الضيف.');
+    }
+  };
+
+  const removeGuestSlot = async (targetUid: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const guests = await removeLiveGuest(currentUser, activeLiveRoom.streamUid, targetUid);
+      setLiveGuests(guests);
+      syncCoHostFromGuests(guests);
+      if (targetUid === currentUser.uid) {
+        await stopAllLiveLocalMedia(liveKitRoomRef.current);
+      }
+      showToast('تمت إزالة الضيف وسحب صلاحية البث.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إزالة الضيف.');
+    }
+  };
+
+  const banUserInLive = async (targetUid: string, reason?: string): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      await banUserFromLiveStream(currentUser, activeLiveRoom.streamUid, targetUid, reason);
+      setLiveGuests((prev) => prev.filter((g) => g.uid !== targetUid));
+      setActiveLiveComments((prev) => prev.filter((c) => c.userId !== targetUid));
+      showToast('تم حظر المستخدم وإبعاده من غرفة البث 🚫');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر حظر المستخدم.');
+    }
+  };
+
+  const reportTargetInLive = async (input: {
+    targetUid?: string;
+    commentId?: number;
+    reason: string;
+    details?: string;
+  }): Promise<boolean> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return false;
+    try {
+      await reportLiveStreamTarget(currentUser, activeLiveRoom.streamUid, input);
+      showToast('تم إرسال البلاغ وحفظه في سجل الإشراف.');
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إرسال البلاغ.');
+      return false;
+    }
+  };
+
+  const updateLiveSettingsInRoom = async (settings: Partial<LiveStreamSettings>): Promise<void> => {
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const updated = await updateLiveStreamSettings(currentUser, activeLiveRoom.streamUid, settings);
+      setActiveLiveRoom((prev) => (prev ? { ...prev, settings: updated } : null));
+      showToast('تم تحديث إعدادات البث المباشر ✅');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر تحديث إعدادات البث.');
+    }
   };
 
   const inviteCoHost = (creator: Creator) => {
-    if (!activeLiveRoom) return;
-    setActiveLiveRoom((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        isCoHost: true,
-        coHost: creator,
-        pkBattle: {
-          isActive: true,
-          hostScore: 1200,
-          guestScore: 1150,
-          timeLeft: 180,
-        },
-      };
-    });
-    setIsInviteGuestDrawerOpen(false);
-    showToast(`انضم ${creator.name} في بث مشترك وبدأت جولة التحدي (PK)! ⚔️`);
+    if (!creator?.id) return;
+    void inviteGuestSlot(creator.id);
   };
 
   const endCoHost = () => {
-    if (!activeLiveRoom) return;
-    setActiveLiveRoom((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        isCoHost: false,
-        coHost: undefined,
-        pkBattle: undefined,
-      };
-    });
-    showToast('تم إنهاء البث المشترك');
+    const accepted = liveGuests.find((g) => g.status === 'accepted');
+    if (accepted) {
+      void removeGuestSlot(accepted.uid);
+    } else if (activeLiveRoom?.coHost?.id) {
+      void removeGuestSlot(activeLiveRoom.coHost.id);
+    }
   };
 
   // Helper to safely tear down WebRTC and release camera/mic resources
@@ -3178,12 +4018,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isInviteGuestDrawerOpen,
         setIsInviteGuestDrawerOpen,
         activeLiveComments,
+        pinnedLiveComment,
+        activeLivePoll,
+        liveGuests,
+        liveViewers,
+        liveConnectionState,
+        isScreenSharing,
+        isLiveMicMuted,
+        isLiveCameraOff,
         activeGiftBanner,
         userCameraStream,
         liveKitRoom,
         lastStreamSummary,
         startBroadcasting,
         switchLiveCamera,
+        toggleLiveMic,
+        toggleLiveCamera,
+        toggleScreenShare,
         endBroadcasting,
         confirmEndStreamAndSave,
         joinLiveRoom,
@@ -3191,6 +4042,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendLiveComment,
         sendLiveGift,
         sendLiveHeart,
+        pinCommentInLive,
+        createPollInLive,
+        voteInLivePoll,
+        closePollInLive,
+        requestGuestSlot,
+        inviteGuestSlot,
+        acceptGuestSlot,
+        removeGuestSlot,
+        banUserInLive,
+        reportTargetInLive,
+        updateLiveSettingsInRoom,
         inviteCoHost,
         endCoHost,
         conversations,
