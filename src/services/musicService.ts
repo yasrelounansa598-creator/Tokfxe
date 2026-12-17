@@ -11,8 +11,7 @@ export interface OpenMusicTrack {
   attribution: string;
   duration: number | null;
   filetype: string | null;
-  commercialUse: true;
-  editingAllowed: true;
+  licenseReviewRequired: true;
 }
 
 const apiBaseUrl = (): string => {
