@@ -3,12 +3,13 @@ import { once } from 'node:events';
 import express from 'express';
 import test from 'node:test';
 import { createServer } from 'node:http';
-import { createAuthPreAuthRateLimit } from '../src/middleware/authPreAuthRateLimit.js';
+import { rateLimit } from 'express-rate-limit';
+import { authPreAuthRateLimitOptions } from '../src/middleware/authPreAuthRateLimit.js';
 
 test('pre-auth limiter ignores spoofed forwarding headers and counts failed auth only', async (t) => {
   const app = express();
   app.set('trust proxy', false);
-  app.use(createAuthPreAuthRateLimit(2));
+  app.use(rateLimit(authPreAuthRateLimitOptions(2)));
   app.get('/auth', (req, res) => {
     res.status(req.query.success === '1' ? 200 : 401).json({ ip: req.ip });
   });
@@ -39,7 +40,7 @@ test('pre-auth limiter ignores spoofed forwarding headers and counts failed auth
 test('successful authentication responses do not consume the pre-auth failure budget', async (t) => {
   const app = express();
   app.set('trust proxy', false);
-  app.use(createAuthPreAuthRateLimit(1));
+  app.use(rateLimit(authPreAuthRateLimitOptions(1)));
   app.get('/auth', (req, res) => res.status(req.query.success === '1' ? 200 : 401).end());
 
   const server = createServer(app);
