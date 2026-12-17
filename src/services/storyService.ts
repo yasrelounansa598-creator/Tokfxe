@@ -18,6 +18,8 @@ export interface StoryItem {
   mediaUrl: string;
   mediaType: 'image' | 'video';
   caption: string;
+  musicUrl?: string;
+  musicTitle?: string;
   createdAt: string;
   expiresAt: string;
 }
