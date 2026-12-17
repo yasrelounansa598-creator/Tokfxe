@@ -117,7 +117,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
       audio.currentTime = 0;
     }
     return () => { audio.pause(); };
-  }, [isActive, isMuted, video.musicUrl, video.musicVolume]);
+  }, [isActive, isMuted, video.musicUrl, video.musicVolume, video.originalAudioVolume]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
