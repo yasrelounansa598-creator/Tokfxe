@@ -471,7 +471,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               isLive: true,
             },
             title: record.title,
-            coverUrl: avatar,
+            coverUrl: record.cover_url || avatar,
             category: record.category || 'سوالف ومواهب',
             type: 'video',
             viewersCount: Math.max(1, Number(record.viewers_count) || 1),
@@ -2239,6 +2239,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: params.title.trim() || 'بث مباشر جديد على Tokfxe',
         category: params.category || 'سوالف ومواهب',
         isPrivate: false,
+        coverUrl: params.coverUrl,
       });
       createdStreamUid = access.streamUid;
 
