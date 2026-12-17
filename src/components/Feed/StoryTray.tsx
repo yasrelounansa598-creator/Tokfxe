@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Plus, X, ChevronLeft, ChevronRight, Loader2, Heart } from 'lucide-react';
+import { Camera, Plus, X, ChevronLeft, ChevronRight, Loader2, Heart, Music2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
 import { createStory, StoryItem, subscribeToActiveStories } from '../../services/storyService';
@@ -13,9 +13,26 @@ export const StoryTray: React.FC = () => {
   const [caption, setCaption] = useState('');
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
+  const [storyMusicFile, setStoryMusicFile] = useState<File | null>(null);
+  const [storyMusicTitle, setStoryMusicTitle] = useState('');
+  const storyMusicAudioRef = useRef<HTMLAudioElement>(null);
+  const musicFileRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeToActiveStories(setStories), []);
+
+  useEffect(() => {
+    const audio = storyMusicAudioRef.current;
+    if (!audio) return;
+    if (activeStory?.musicUrl) {
+      audio.src = activeStory.musicUrl;
+      void audio.play().catch(() => undefined);
+    } else {
+      audio.pause();
+      audio.removeAttribute('src');
+    }
+    return () => { audio.pause(); };
+  }, [activeStory?.id, activeStory?.musicUrl]);
 
   const groupedStories = useMemo(() => {
     const groups = new Map<string, StoryItem[]>();
@@ -37,6 +54,9 @@ export const StoryTray: React.FC = () => {
     setUploading(true);
     try {
       const uploaded = await uploadMediaToStorage(file, isVideo ? 'videos' : 'photos', currentUser.uid);
+      const uploadedMusic = storyMusicFile
+        ? await uploadMediaToStorage(storyMusicFile, 'audio', currentUser.uid)
+        : null;
       await createStory({
         userId: currentUser.uid,
         displayName: userProfile.name || currentUser.displayName || 'مستخدم Tokfxe',
@@ -45,8 +65,12 @@ export const StoryTray: React.FC = () => {
         mediaUrl: uploaded.downloadUrl,
         mediaType: isVideo ? 'video' : 'image',
         caption,
+        musicUrl: uploadedMusic?.downloadUrl,
+        musicTitle: storyMusicTitle || undefined,
       });
       setCaption('');
+      setStoryMusicFile(null);
+      setStoryMusicTitle('');
       showToast('تم نشر قصتك، وستختفي تلقائياً بعد 24 ساعة.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر نشر القصة.');
@@ -132,6 +156,7 @@ export const StoryTray: React.FC = () => {
             <span>{uploading ? 'جارٍ الرفع' : 'قصتك'}</span>
           </button>
           <input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={180} placeholder="تعليق قصير للقصة" className="shrink-0 w-28 bg-black/35 border border-white/15 rounded-full px-3 py-2 text-[10px] text-white placeholder:text-white/50 outline-none" aria-label="تعليق القصة" />
+          <button onClick={() => musicFileRef.current?.click()} disabled={uploading} className="shrink-0 flex items-center gap-1 rounded-full border border-cyan-300/25 bg-black/35 px-3 py-2 text-[10px] text-cyan-100"><Music2 className="h-3 w-3" />{storyMusicTitle ? 'تم اختيار الصوت' : 'موسيقى'}</button>
           {groupedStories.filter((story) => story.userId !== currentUser?.uid).map((story) => (
             <button key={story.userId} onClick={() => setActiveStory(stories.find((item) => item.userId === story.userId) || story)} className="shrink-0 flex flex-col items-center gap-1 w-16 text-[10px] text-white">
               <span className="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-amber-400 via-fuchsia-500 to-cyan-400">
@@ -143,12 +168,14 @@ export const StoryTray: React.FC = () => {
           {uploading && <Loader2 className="w-5 h-5 animate-spin text-cyan-300 shrink-0" />}
         </div>
         <input ref={fileRef} type="file" accept="image/*,video/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void handleCreate(file); }} />
+        <input ref={musicFileRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (!file.type.startsWith('audio/') || file.size > 20 * 1024 * 1024) { showToast('اختر ملفاً صوتياً لا يتجاوز 20 ميغابايت.'); return; } setStoryMusicFile(file); setStoryMusicTitle(file.name.replace(/\\.[^.]+$/, '')); showToast('ستُرفق الموسيقى بالقصة عند نشرها.'); }} />
       </section>
 
       {activeStory && (
         <div className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="عرض القصة">
           <button onClick={() => setActiveStory(null)} className="absolute top-5 right-5 z-10 p-2 rounded-full bg-black/50"><X className="w-6 h-6" /></button>
           <div className="relative w-full max-w-md h-[82vh] rounded-3xl overflow-hidden bg-slate-950">
+            <audio ref={storyMusicAudioRef} loop />
             <div className="absolute top-0 left-0 right-0 z-10 p-4 bg-gradient-to-b from-black/70 to-transparent flex items-center gap-2">
               <img src={activeStory.avatar || '/images/default-avatar.png'} alt="" className="w-9 h-9 rounded-full object-cover" />
               <div className="min-w-0"><p className="text-sm font-bold">{activeStory.displayName}</p><p className="text-[10px] text-white/70">@{activeStory.username}</p></div>
