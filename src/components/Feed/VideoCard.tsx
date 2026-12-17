@@ -537,6 +537,15 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
             </span>
           </div>
         </button>
+        {video.musicAttribution && (
+          <div className="mt-1 max-w-[90%] text-[9px] leading-4 text-slate-300">
+            <span className="line-clamp-2">{video.musicAttribution}</span>
+            <span className="flex flex-wrap gap-2">
+              {video.musicSourceUrl && <a href={video.musicSourceUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="text-cyan-300 underline">المصدر</a>}
+              {video.musicLicenseUrl && <a href={video.musicLicenseUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="text-cyan-300 underline">الترخيص</a>}
+            </span>
+          </div>
+        )}
       </div>
 
       {video.musicUrl && (
