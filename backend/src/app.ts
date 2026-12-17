@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { AppEnv } from './config/env.js';
 import { initializeFirebaseAdmin } from './config/firebase.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import { requireAuth } from './middleware/requireAuth.js';
+import { requireAuth, type AuthenticatedUser } from './middleware/requireAuth.js';
+import { authPreAuthRateLimitOptions } from './middleware/authPreAuthRateLimit.js';
 import { createHealthRouter, type HealthDependencies } from './routes/health.js';
 import { createLiveRouter } from './routes/live.js';
 import { createWalletRouter } from './routes/wallet.js';
@@ -25,8 +27,18 @@ export function createApp(
 ): Express {
   const app = express();
   const firebaseAuth = initializeFirebaseAdmin(env.FIREBASE_PROJECT_ID);
+  const authMeRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 60,
+    keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  });
 
   app.disable('x-powered-by');
+  // The API is published only on loopback and reached through the Nginx container.
+  // Keep proxy trust disabled: client-supplied forwarding headers must never set req.ip.
+  app.set('trust proxy', false);
   app.use(helmet());
   app.use(
     cors({
@@ -68,9 +80,15 @@ export function createApp(
 
   app.use(createHealthRouter(deps.health ?? { checkDatabaseHealth }));
 
-  app.get('/api/auth/me', requireAuth(firebaseAuth), (_req, res) => {
-    res.json({ authenticated: true, user: res.locals.authUser });
-  });
+  app.get(
+    '/api/auth/me',
+    rateLimit(authPreAuthRateLimitOptions()),
+    requireAuth(firebaseAuth),
+    authMeRateLimit,
+    (_req, res) => {
+      res.json({ authenticated: true, user: res.locals.authUser });
+    },
+  );
   app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use('/api/users', createUsersRouter(firebaseAuth));
   app.use('/api/follows', createFollowsRouter(firebaseAuth));

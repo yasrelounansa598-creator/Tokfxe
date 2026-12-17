@@ -32,16 +32,17 @@ function level(xp:number):number{return Math.min(50,Math.floor(Math.sqrt(Math.ma
 export function createWalletRouter(auth:Auth):Router{
  const router=Router();
  router.use(requireAuth(auth),userRateLimit({scope:'wallet-api',maxRequests:120,windowMs:60_000}));
+ const walletApiRateLimit=rateLimit({windowMs:60_000,limit:120,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
  const purchaseRateLimit=rateLimit({windowMs:60_000,limit:10,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
  const sendRateLimit=rateLimit({windowMs:60_000,limit:20,keyGenerator:(_req,res)=>(res.locals.authUser as AuthenticatedUser).uid,standardHeaders:'draft-8',legacyHeaders:false});
- router.get('/',async(_req,res)=>{try{
+ router.get('/',walletApiRateLimit,async(_req,res)=>{try{
   const user=currentUser(res),pool=getPool();
   await pool.query('INSERT INTO wallet_accounts(user_id) SELECT id FROM users WHERE firebase_uid=$1 ON CONFLICT(user_id) DO NOTHING',[user.uid]);
   const r=await pool.query('SELECT wa.coin_balance,wa.diamonds_earned FROM wallet_accounts wa JOIN users u ON u.id=wa.user_id WHERE u.firebase_uid=$1',[user.uid]);
   if(!r.rowCount){res.status(409).json({error:{code:'WALLET_NOT_READY',message:'الحساب غير مسجل في قاعدة بيانات Tokfxe بعد.'}});return;}
   res.json({coinBalance:String(r.rows[0].coin_balance),diamondsEarned:String(r.rows[0].diamonds_earned),currency:'coins'});
  }catch{res.status(500).json({error:{code:'WALLET_UNAVAILABLE',message:'تعذر تحميل المحفظة.'}});}});
- router.get('/transactions',async(req,res)=>{const limit=Math.min(Math.max(Math.trunc(Number(req.query.limit)||20),1),100),offset=Math.max(Math.trunc(Number(req.query.offset)||0),0);try{
+ router.get('/transactions',walletApiRateLimit,async(req,res)=>{const limit=Math.min(Math.max(Math.trunc(Number(req.query.limit)||20),1),100),offset=Math.max(Math.trunc(Number(req.query.offset)||0),0);try{
   const user=currentUser(res),r=await getPool().query(
    `SELECT * FROM (
      SELECT wt.id,wt.transaction_type AS type,wt.currency,wt.amount,wt.description,wt.reference_id,wt.created_at
@@ -59,21 +60,21 @@ export function createWalletRouter(auth:Auth):Router{
    [user.uid,limit,offset]
   );res.json({transactions:r.rows});
  }catch{res.status(500).json({error:{code:'WALLET_HISTORY_UNAVAILABLE',message:'تعذر تحميل سجل المحفظة.'}});}});
- router.get('/inventory',async(_req,res)=>{try{
+ router.get('/inventory',walletApiRateLimit,async(_req,res)=>{try{
   const user=currentUser(res),r=await getPool().query('SELECT gi.gift_id AS "giftId",gi.quantity FROM gift_inventory gi JOIN users u ON u.id=gi.user_id WHERE u.firebase_uid=$1 AND gi.quantity>0 ORDER BY gi.gift_id',[user.uid]);res.json({items:r.rows.map(x=>({giftId:x.giftId,quantity:String(x.quantity)}))});
  }catch{res.status(500).json({error:{code:'GIFT_INVENTORY_UNAVAILABLE',message:'تعذر تحميل مخزون الهدايا.'}});}});
- router.get('/progress',async(_req,res)=>{try{
+ router.get('/progress',walletApiRateLimit,async(_req,res)=>{try{
   const user=currentUser(res),r=await getPool().query('SELECT cp.supporter_xp,cp.creator_xp FROM creator_progress cp JOIN users u ON u.id=cp.user_id WHERE u.firebase_uid=$1',[user.uid]);
   const sx=Number(r.rows[0]?.supporter_xp??0),cx=Number(r.rows[0]?.creator_xp??0),sl=level(sx),cl=level(cx);
   res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl,supporterNextLevelXp:sl>=50?null:sl*sl*100,creatorNextLevelXp:cl>=50?null:cl*cl*100});
  }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات الحساب.'}});}});
- router.get('/progress/:uid',async(req,res)=>{const targetUid=String(req.params.uid||'').trim();if(!targetUid||targetUid.length>128){res.status(400).json({error:{code:'INVALID_USER_ID',message:'معرّف المستخدم غير صالح.'}});return;}try{
+ router.get('/progress/:uid',walletApiRateLimit,async(req,res)=>{const targetUid=String(req.params.uid||'').trim();if(!targetUid||targetUid.length>128){res.status(400).json({error:{code:'INVALID_USER_ID',message:'معرّف المستخدم غير صالح.'}});return;}try{
   const r=await getPool().query('SELECT u.id,cp.supporter_xp,cp.creator_xp FROM users u LEFT JOIN creator_progress cp ON cp.user_id=u.id WHERE u.firebase_uid=$1',[targetUid]);
   if(!r.rowCount){res.status(404).json({error:{code:'USER_NOT_FOUND',message:'لم يتم العثور على هذا المستخدم.'}});return;}
   const sx=Number(r.rows[0].supporter_xp??0),cx=Number(r.rows[0].creator_xp??0),sl=level(sx),cl=level(cx);
   res.json({supporterXp:sx,creatorXp:cx,supporterLevel:sl,creatorLevel:cl});
  }catch{res.status(500).json({error:{code:'PROGRESS_UNAVAILABLE',message:'تعذر تحميل مستويات المستخدم.'}});}});
- router.post('/inventory/purchase',purchaseRateLimit,async(req,res)=>{
+ router.post('/inventory/purchase',walletApiRateLimit,purchaseRateLimit,async(req,res)=>{
   const p=purchaseSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_PURCHASE',message:'بيانات شراء الهدية غير صحيحة.'}});return;}
   const user=currentUser(res),{giftId,quantity,idempotencyKey}=p.data,gift=GIFTS[giftId],client=await getPool().connect();
   try{await client.query('BEGIN');
@@ -93,7 +94,7 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('COMMIT');res.status(201).json({purchased:true,giftId,quantity:String(inv.rows[0].quantity),coinsSpent:cost,coinBalance:String(deb.rows[0].coin_balance)});
   }catch{await client.query('ROLLBACK').catch(()=>undefined);res.status(500).json({error:{code:'GIFT_PURCHASE_FAILED',message:'تعذر شراء الهدية. لم يتم تأكيد الخصم.'}});}finally{client.release();}
  });
- router.post('/inventory/send',sendRateLimit,async(req,res)=>{
+ router.post('/inventory/send',walletApiRateLimit,sendRateLimit,async(req,res)=>{
   const p=sendSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:{code:'INVALID_GIFT_SEND',message:'بيانات إرسال الهدية غير صحيحة.'}});return;}
   const sender=currentUser(res),{giftId,receiverUid,quantity,idempotencyKey}=p.data;if(sender.uid===receiverUid){res.status(400).json({error:{code:'SELF_GIFT_NOT_ALLOWED',message:'لا يمكنك إرسال هدية إلى نفسك.'}});return;}
   const client=await getPool().connect();

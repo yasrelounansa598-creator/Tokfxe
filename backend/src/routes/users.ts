@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -22,6 +23,13 @@ export function createUsersRouter(auth: Auth): Router {
   const router = Router();
   router.use(
     requireAuth(auth),
+    rateLimit({
+      windowMs: 60_000,
+      limit: 30,
+      keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+    }),
     userRateLimit({ scope: 'user-sync', maxRequests: 30, windowMs: 60_000 }),
   );
 

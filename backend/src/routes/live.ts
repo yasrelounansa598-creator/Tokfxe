@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -75,6 +76,13 @@ export function createLiveRouter(auth: Auth): Router {
   const router = Router();
   router.use(
     requireAuth(auth),
+    rateLimit({
+      windowMs: 60_000,
+      limit: 120,
+      keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+    }),
     userRateLimit({ scope: 'live-api', maxRequests: 120, windowMs: 60_000 }),
   );
 
