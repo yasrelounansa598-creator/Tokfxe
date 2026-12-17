@@ -74,6 +74,10 @@ export interface VideoItem {
   musicUrl?: string;
   musicVolume?: number;
   originalAudioVolume?: number;
+  musicLicense?: string;
+  musicLicenseUrl?: string;
+  musicSourceUrl?: string;
+  musicAttribution?: string;
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
