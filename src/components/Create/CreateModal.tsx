@@ -16,9 +16,13 @@ import {
   Globe,
   Users,
   Layers,
+  Play,
+  Search,
+  Loader2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
+import { searchOpenMusic, type OpenMusicTrack } from '../../services/musicService';
 import exploreBanner from '../../assets/images/fextok_explore_banner_1793478781984.jpg';
 
 export const CreateModal: React.FC = () => {
@@ -42,6 +46,10 @@ export const CreateModal: React.FC = () => {
   const [selectedMusicTitle, setSelectedMusicTitle] = useState('');
   const [selectedMusicUrl, setSelectedMusicUrl] = useState('');
   const [isMusicLibraryOpen, setIsMusicLibraryOpen] = useState(false);
+  const [musicSearchQuery, setMusicSearchQuery] = useState('');
+  const [musicSearchResults, setMusicSearchResults] = useState<OpenMusicTrack[]>([]);
+  const [isMusicSearching, setIsMusicSearching] = useState(false);
+  const [musicSearchError, setMusicSearchError] = useState('');
   const [musicVolume, setMusicVolume] = useState(0.8);
   const [originalAudioVolume, setOriginalAudioVolume] = useState(0.35);
   const [isUploading, setIsUploading] = useState(false);
@@ -433,6 +441,27 @@ export const CreateModal: React.FC = () => {
       setIsReadyToPost(true);
       showToast(`تم رفع ملف: ${file.name}`);
     }
+  };
+
+  const handleOpenMusicSearch = async () => {
+    if (musicSearchQuery.trim().length < 2) { setMusicSearchError('اكتب كلمتين على الأقل للبحث.'); return; }
+    setIsMusicSearching(true);
+    setMusicSearchError('');
+    try {
+      setMusicSearchResults(await searchOpenMusic(musicSearchQuery.trim()));
+    } catch (error) {
+      setMusicSearchError(error instanceof Error ? error.message : 'تعذر البحث عن الموسيقى.');
+    } finally {
+      setIsMusicSearching(false);
+    }
+  };
+
+  const chooseOpenMusic = (track: OpenMusicTrack) => {
+    setSelectedMusicFile(null);
+    setSelectedMusicUrl(track.audioUrl);
+    setSelectedMusicTitle(track.title);
+    setIsMusicLibraryOpen(false);
+    showToast('تم اختيار الموسيقى المفتوحة. تأكد من ظهور بيانات الفنان والترخيص مع المنشور.');
   };
 
   const handleMusicUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -904,13 +933,28 @@ export const CreateModal: React.FC = () => {
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="مكتبة الموسيقى">
           <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/15 bg-[#101522] text-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة أصوات Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">الأصوات المرفقة بمقاطع منشورة داخل التطبيق</p></div><button onClick={() => setIsMusicLibraryOpen(false)} className="rounded-full bg-white/10 p-2"><X className="h-4 w-4" /></button></div>
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto p-3">
+            <div className="space-y-3 p-3">
+              <div className="flex gap-2"><input value={musicSearchQuery} onChange={(event) => setMusicSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleOpenMusicSearch(); }} placeholder="ابحث عن موسيقى أو فنان..." className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none" /><button onClick={() => void handleOpenMusicSearch()} disabled={isMusicSearching} className="rounded-xl bg-cyan-500 px-3 text-white disabled:opacity-50">{isMusicSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}</button></div>
+              <p className="text-[10px] leading-5 text-slate-400">نتائج مفتوحة من Openverse. نعرض فقط CC0 وPublic Domain وCC BY. سيظهر اسم الفنان ورابط الترخيص عند استخدام المقطع.</p>
+              {musicSearchError && <p className="text-xs text-rose-300">{musicSearchError}</p>}
+              <div className="max-h-[34vh] space-y-2 overflow-y-auto">
+                {musicSearchResults.map((track) => (
+                  <div key={track.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
+                    <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold">{track.title}</p><p className="truncate text-[10px] text-slate-400">{track.artist} · {track.license}</p></div><button onClick={() => chooseOpenMusic(track)} className="rounded-lg bg-cyan-500/20 px-3 py-2 text-[10px] font-bold text-cyan-100">اختيار</button></div>
+                    <audio controls preload="none" src={track.audioUrl} className="mt-2 h-8 w-full" />
+                    <a href={track.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 block truncate text-[10px] text-cyan-300 underline">المصدر والترخيص: {track.licenseUrl}</a>
+                  </div>
+                ))}
+                {musicSearchResults.length === 0 && !isMusicSearching && <p className="py-3 text-center text-[11px] text-slate-400">ابحث عن موسيقى للعثور على مقاطع مفتوحة.</p>}
+              </div>
+              <div className="border-t border-white/10 pt-3"><p className="mb-2 text-[10px] font-bold text-slate-300">أصوات Tok Fxe المنشورة</p>
               {videos.filter((item) => Boolean(item.musicUrl)).map((item) => (
                 <button key={item.id} onClick={() => { setSelectedMusicFile(null); setSelectedMusicUrl(item.musicUrl || ''); setSelectedMusicTitle(item.musicTitle); setIsMusicLibraryOpen(false); showToast('تم اختيار الصوت من مكتبة Tok Fxe.'); }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-right hover:bg-white/10">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-400/15"><Music2 className="h-5 w-5 text-cyan-300" /></span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="mt-1 block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4 text-cyan-300" />
                 </button>
               ))}
-              {videos.every((item) => !item.musicUrl) && <div className="py-8 text-center text-xs leading-6 text-slate-400">لا توجد أصوات مضافة إلى المكتبة بعد. اختر موسيقى من هاتفك، وعند نشرها ستصبح متاحة هنا للاستخدام مرة أخرى.</div>}
+              {videos.every((item) => !item.musicUrl) && <div className="py-2 text-center text-[10px] text-slate-500">لا توجد أصوات منشورة بعد.</div>}
+              </div>
             </div>
           </div>
         </div>
