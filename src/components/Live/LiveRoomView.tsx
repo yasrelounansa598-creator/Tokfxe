@@ -302,18 +302,34 @@ export const LiveRoomView: React.FC = () => {
 
       {/* Floating Gift Announcement Banner */}
       {activeGiftBanner && (
-        <div className="relative z-30 mx-4 my-2 animate-in slide-in-from-left duration-300 pointer-events-none">
-          <div className={`p-2.5 rounded-2xl bg-gradient-to-r ${activeGiftBanner.gift.bannerGradient} text-white flex items-center justify-between shadow-neon-glow border border-white/30`}>
-            <div className="flex items-center gap-2">
-              <span className="text-3xl animate-bounce">{activeGiftBanner.gift.icon}</span>
-              <div>
-                <span className="text-xs font-black block">{activeGiftBanner.senderName}</span>
-                <span className="text-[10px] text-white/90">
-                  أرسل {activeGiftBanner.gift.nameAr} ({activeGiftBanner.gift.diamonds} ماسة) 🎁
-                </span>
+        <div key={activeGiftBanner.id} className="pointer-events-none absolute inset-x-0 top-[30%] z-40 flex justify-center px-4">
+          <div className={`relative w-full max-w-sm overflow-hidden rounded-[30px] border border-white/35 bg-gradient-to-br ${activeGiftBanner.gift.bannerGradient} p-5 text-center text-white shadow-[0_0_70px_rgba(255,255,255,0.25)] ${({
+            simple: 'animate-in slide-in-from-right fade-in duration-500',
+            sparkle: 'animate-in zoom-in fade-in duration-700',
+            premium: 'animate-in slide-in-from-bottom zoom-in fade-in duration-800',
+            legendary: 'animate-in slide-in-from-top zoom-in fade-in duration-1000',
+            mythic: 'animate-in zoom-in fade-in duration-1000',
+            cosmic: 'animate-in zoom-in fade-in duration-1200',
+          } as const)[activeGiftBanner.gift.entranceEffect]}`}>
+            <div className="absolute inset-0 bg-black/15" />
+            <div className="relative">
+              <div className="mb-2 flex items-center justify-center gap-2 text-[10px] font-black tracking-[0.22em] text-white/80">
+                <Sparkles className="h-4 w-4 animate-spin" />
+                {activeGiftBanner.gift.entranceEffect === 'cosmic' ? 'TOKFXE • COSMIC DROP' : activeGiftBanner.gift.entranceEffect === 'mythic' ? 'TOKFXE • MYTHIC GIFT' : activeGiftBanner.gift.entranceEffect === 'legendary' ? 'TOKFXE • LEGENDARY' : activeGiftBanner.gift.entranceEffect === 'premium' ? 'TOKFXE • PREMIUM GIFT' : 'TOKFXE • LIVE GIFT'}
+                <Sparkles className="h-4 w-4 animate-spin" />
               </div>
+              <div className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-white/35 bg-black/15 text-7xl shadow-[0_0_35px_rgba(255,255,255,0.3)] ${activeGiftBanner.gift.entranceEffect === 'simple' ? 'animate-bounce' : activeGiftBanner.gift.entranceEffect === 'sparkle' ? 'animate-pulse' : activeGiftBanner.gift.entranceEffect === 'cosmic' ? 'animate-ping' : 'animate-bounce'}`}>
+                {activeGiftBanner.gift.icon}
+              </div>
+              <p className="mt-3 text-sm font-black">{activeGiftBanner.senderName}</p>
+              <p className="mt-1 text-base font-black">{activeGiftBanner.gift.nameAr}</p>
+              <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/30 bg-black/20 px-3 py-1 text-[10px] font-black">
+                {activeGiftBanner.gift.diamonds.toLocaleString('ar-DZ')} عملة • وصلت لصاحب البث
+              </p>
+              <p className="mt-3 text-[9px] font-bold tracking-[0.18em] text-white/75">
+                {activeGiftBanner.gift.entranceEffect === 'cosmic' ? '✦ ✧ ✦ GALACTIC ENTRANCE ✦ ✧ ✦' : activeGiftBanner.gift.entranceEffect === 'mythic' ? '✦ MYTHIC ARRIVAL ✦' : activeGiftBanner.gift.entranceEffect === 'legendary' ? '✦ LEGENDARY ARRIVAL ✦' : '✦ A GIFT FOR THE LIVE ✦'}
+              </p>
             </div>
-            <Sparkles className="w-5 h-5 text-yellow-300 animate-spin" />
           </div>
         </div>
       )}
