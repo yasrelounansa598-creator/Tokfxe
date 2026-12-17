@@ -22,7 +22,7 @@ export const GIFTS_CATALOG: LiveGift[] = [
   { id: 'gift-perfume', name: 'Golden Perfume', nameAr: 'عطر فاخر', icon: '🧴', diamonds: 50, color: '#C084FC', bannerGradient: 'from-violet-500 to-fuchsia-500', entranceEffect: 'perfume' },
   { id: 'gift-sunglasses', name: 'Cool Shades', nameAr: 'نظارات المشاهير', icon: '🕶️', diamonds: 99, color: '#38BDF8', bannerGradient: 'from-sky-500 to-indigo-600', entranceEffect: 'sunglasses' },
   { id: 'gift-neon-heart', name: 'Neon Heart', nameAr: 'قلب نيون مشع', icon: '💖', diamonds: 10, color: '#00F2FE', bannerGradient: 'from-[#00F2FE] via-[#7928CA] to-[#FE2C55]', entranceEffect: 'neon-heart' },
-  { id: 'gift-crown', name: 'King Crown', nameAr: 'تاج الملوك الفخم', icon: '👑', diamonds: 199, color: '#F59E0B', bannerGradient: 'from-amber-400 to-yellow-600', entranceEffect: 'crown' },
+  { id: 'gift-crown', name: 'King Crown', nameAr: 'تاج الملوك الفخم', icon: '👑', diamonds: 99, color: '#F59E0B', bannerGradient: 'from-amber-400 to-yellow-600', entranceEffect: 'crown' },
   { id: 'gift-trophy', name: 'Golden Trophy', nameAr: 'كأس الأبطال', icon: '🏆', diamonds: 299, color: '#FBBF24', bannerGradient: 'from-yellow-400 via-amber-500 to-orange-600', entranceEffect: 'trophy' },
   { id: 'gift-car', name: 'Neon Hypercar', nameAr: 'سيارة سوبركار نيون', icon: '🏎️', diamonds: 499, color: '#00F2FE', bannerGradient: 'from-cyan-500 via-purple-600 to-pink-500', entranceEffect: 'car' },
   { id: 'gift-motorcycle', name: 'Thunder Bike', nameAr: 'دراجة الرعد', icon: '🏍️', diamonds: 699, color: '#FB923C', bannerGradient: 'from-orange-500 via-red-600 to-rose-700', entranceEffect: 'motorcycle' },
@@ -31,7 +31,7 @@ export const GIFTS_CATALOG: LiveGift[] = [
   { id: 'gift-castle', name: 'Royal Castle', nameAr: 'القلعة الملكية', icon: '🏰', diamonds: 2999, color: '#FBBF24', bannerGradient: 'from-amber-300 via-yellow-600 to-purple-800', entranceEffect: 'castle' },
   { id: 'gift-dragon', name: 'Fire Dragon', nameAr: 'التنين الناري', icon: '🐉', diamonds: 4999, color: '#F97316', bannerGradient: 'from-orange-500 via-red-600 to-fuchsia-800', entranceEffect: 'dragon' },
   { id: 'gift-planet', name: 'Neon Planet', nameAr: 'كوكب نيون', icon: '🪐', diamonds: 6999, color: '#A78BFA', bannerGradient: 'from-violet-500 via-indigo-700 to-cyan-500', entranceEffect: 'planet' },
-  { id: 'gift-rocket', name: 'Galactic Rocket', nameAr: 'صاروخ فضائي خارق', icon: '🚀', diamonds: 9999, color: '#8B5CF6', bannerGradient: 'from-purple-600 via-pink-600 to-blue-500', entranceEffect: 'rocket' },
+  { id: 'gift-rocket', name: 'Galactic Rocket', nameAr: 'صاروخ فضائي خارق', icon: '🚀', diamonds: 1999, color: '#8B5CF6', bannerGradient: 'from-purple-600 via-pink-600 to-blue-500', entranceEffect: 'rocket' },
   { id: 'gift-phoenix', name: 'Eternal Phoenix', nameAr: 'العنقاء الخالدة', icon: '🔥', diamonds: 14999, color: '#FB7185', bannerGradient: 'from-rose-500 via-orange-500 to-yellow-300', entranceEffect: 'phoenix' },
   { id: 'gift-lion', name: 'Diamond Lion', nameAr: 'أسد الألماس', icon: '🦁', diamonds: 19999, color: '#FDE68A', bannerGradient: 'from-yellow-300 via-amber-500 to-rose-600', entranceEffect: 'lion' },
 ];
