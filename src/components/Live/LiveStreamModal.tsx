@@ -1,14 +1,86 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Radio, Sparkles, Image, ShieldCheck, MessageSquare, Camera } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const LiveStreamModal: React.FC = () => {
-  const { isSetupLiveModalOpen, setIsSetupLiveModalOpen, startBroadcasting, userProfile } = useApp();
+  const { isSetupLiveModalOpen, setIsSetupLiveModalOpen, startBroadcasting, userProfile, showToast } = useApp();
 
   const [title, setTitle] = useState('سهرة وسوالف مع المتابعين وتحديات نيون 🌟');
   const [category, setCategory] = useState('سوالف ومواهب');
   const [allowComments, setAllowComments] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [coverUrl, setCoverUrl] = useState(userProfile.avatar);
+  const [coverCameraStream, setCoverCameraStream] = useState<MediaStream | null>(null);
+  const [coverFacingMode, setCoverFacingMode] = useState<'user' | 'environment'>('user');
+  const coverVideoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = coverVideoRef.current;
+    if (!video || !coverCameraStream) return;
+    video.srcObject = coverCameraStream;
+    void video.play().catch((error) => {
+      console.warn('[Tok Fxe Live] Cover camera preview failed:', error);
+    });
+    return () => {
+      video.pause();
+      video.srcObject = null;
+    };
+  }, [coverCameraStream]);
+
+  useEffect(() => () => {
+    coverCameraStream?.getTracks().forEach((track) => track.stop());
+  }, [coverCameraStream]);
+
+  const stopCoverCamera = () => {
+    coverCameraStream?.getTracks().forEach((track) => track.stop());
+    setCoverCameraStream(null);
+  };
+
+  const startCoverCamera = async (facing: 'user' | 'environment' = coverFacingMode) => {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      showToast('يلزم HTTPS ومتصفح يدعم الكاميرا لالتقاط غلاف البث.');
+      return;
+    }
+    stopCoverCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      if (!stream.getVideoTracks().length) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new Error('NO_VIDEO_TRACK');
+      }
+      setCoverFacingMode(facing);
+      setCoverCameraStream(stream);
+    } catch (error) {
+      console.error('[Tok Fxe Live] Cover camera failed:', error);
+      const name = error instanceof Error ? error.name : '';
+      showToast(name === 'NotAllowedError'
+        ? 'اسمح لـ Tokfxe باستخدام الكاميرا من أذونات المتصفح.'
+        : 'تعذر تشغيل كاميرا غلاف البث. تحقق من الأذونات ثم حاول مجدداً.');
+    }
+  };
+
+  const captureCoverPhoto = () => {
+    const video = coverVideoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      showToast('انتظر ظهور معاينة الكاميرا ثم التقط الصورة.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      showToast('تعذر تجهيز صورة الغلاف.');
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setCoverUrl(canvas.toDataURL('image/jpeg', 0.9));
+    stopCoverCamera();
+    showToast('تم التقاط صورة غلاف البث.');
+  };
 
   if (!isSetupLiveModalOpen) return null;
 
@@ -26,7 +98,7 @@ export const LiveStreamModal: React.FC = () => {
     await startBroadcasting({
       title,
       category,
-      coverUrl: userProfile.avatar,
+      coverUrl: coverUrl || userProfile.avatar,
     });
     setIsLoading(false);
   };
@@ -52,14 +124,20 @@ export const LiveStreamModal: React.FC = () => {
           {/* Cover & Title Block */}
           <div className="flex items-start gap-3 bg-white/5 p-3 rounded-2xl border border-white/10">
             <div className="relative w-16 h-20 rounded-xl overflow-hidden bg-slate-800 shrink-0 border border-white/20">
+              <button
+                type="button"
+                onClick={() => void startCoverCamera()}
+                className="absolute inset-0 z-10 flex items-center justify-center bg-black/30 text-white/90"
+                aria-label="التقاط صورة غلاف البث بالكاميرا"
+                title="التقاط صورة غلاف البث"
+              >
+                <Camera className="h-5 w-5" />
+              </button>
               <img
-                src={userProfile.avatar}
-                alt="Live Cover"
-                className="w-full h-full object-cover"
+                src={coverUrl || userProfile.avatar}
+                alt="غلاف البث"
+                className="h-full w-full object-cover"
               />
-              <span className="absolute inset-0 bg-black/30 flex items-center justify-center text-white/80">
-                <Camera className="w-4 h-4" />
-              </span>
             </div>
 
             <div className="flex-1">
@@ -76,6 +154,29 @@ export const LiveStreamModal: React.FC = () => {
               />
             </div>
           </div>
+
+          {coverCameraStream && (
+            <div className="space-y-2 rounded-2xl border border-[#00F2FE]/30 bg-black/40 p-3">
+              <video
+                ref={coverVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="max-h-48 w-full rounded-xl bg-black object-cover"
+              />
+              <div className="flex gap-2">
+                <button type="button" onClick={captureCoverPhoto} className="flex-1 rounded-xl bg-[#FE2C55] px-3 py-2 text-xs font-bold text-white">
+                  التقاط الغلاف
+                </button>
+                <button type="button" onClick={() => void startCoverCamera(coverFacingMode === 'user' ? 'environment' : 'user')} className="flex-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
+                  تبديل الكاميرا
+                </button>
+                <button type="button" onClick={stopCoverCamera} className="rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Category Selector */}
           <div>
