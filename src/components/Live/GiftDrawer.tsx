@@ -13,7 +13,7 @@ export const GiftDrawer: React.FC = () => {
   const {
     isGiftDrawerOpen, setIsGiftDrawerOpen, sendLiveGift, buyGift, walletBalance,
     walletInventory, supporterLevel, creatorLevel, walletLoading, refreshWallet,
-    currentUser,
+    currentUser, setIsWalletModalOpen, setWalletOpenOnTopUp,
   } = useApp();
   const [selectedGift, setSelectedGift] = useState<LiveGift>(GIFTS_CATALOG[0]);
   const [activeTab, setActiveTab] = useState<GiftTab>('inventory');
@@ -152,9 +152,17 @@ export const GiftDrawer: React.FC = () => {
             {activeTab === 'inventory' && <span className="shrink-0 text-[10px] font-bold text-cyan-200">إرسال هدية</span>}
           </div>
           {activeTab === 'shop' ? (
-            <button type="button" onClick={() => void buyGift(selectedGift.id)} disabled={!currentUser || walletBalance === null || walletLoading || walletBalance < selectedGift.diamonds} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-cyan-300 to-violet-300 px-5 py-3.5 text-xs font-black text-slate-950 shadow-[0_10px_35px_rgba(34,211,238,0.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35">
+            <button type="button" onClick={() => {
+              if (walletBalance !== null && walletBalance < selectedGift.diamonds) {
+                setIsGiftDrawerOpen(false);
+                setWalletOpenOnTopUp(true);
+                setIsWalletModalOpen(true);
+                return;
+              }
+              void buyGift(selectedGift.id);
+            }} disabled={!currentUser || walletBalance === null || walletLoading} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-cyan-300 to-violet-300 px-5 py-3.5 text-xs font-black text-slate-950 shadow-[0_10px_35px_rgba(34,211,238,0.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35">
               <ShoppingBag className="h-4 w-4" />
-              {!currentUser ? 'سجّل الدخول للشراء' : walletBalance !== null && walletBalance < selectedGift.diamonds ? 'رصيد العملات غير كافٍ' : 'اقتناء الهدية وحفظها'}
+              {!currentUser ? 'سجّل الدخول للشراء' : walletBalance !== null && walletBalance < selectedGift.diamonds ? 'شحن العملات لشراء الهدية' : 'اقتناء الهدية وحفظها'}
             </button>
           ) : (
             <button type="button" onClick={() => void sendLiveGift(selectedGift.id)} disabled={!currentUser || walletLoading || selectedCount < 1} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-cyan-300 to-violet-300 px-5 py-3.5 text-xs font-black text-slate-950 shadow-[0_10px_35px_rgba(34,211,238,0.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35">
