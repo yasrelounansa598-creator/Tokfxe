@@ -6,6 +6,7 @@ import {
   onSnapshot,
   query,
   where,
+  orderBy,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
@@ -37,6 +38,7 @@ export function subscribeToGiftNotifications(
   const notificationsQuery = query(
     collection(db, 'notifications'),
     where('recipientId', '==', userId),
+    orderBy('createdAt', 'desc'),
     limit(50),
   );
 
