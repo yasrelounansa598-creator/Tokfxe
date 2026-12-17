@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Radio, Sparkles, Image, ShieldCheck, MessageSquare, Camera } from 'lucide-react';
+import { X, Radio, Sparkles, Image, ShieldCheck, MessageSquare, Camera, RefreshCw, Users, Lightbulb, Settings, Share2, Vote } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
 
 export const LiveStreamModal: React.FC = () => {
-  const { isSetupLiveModalOpen, setIsSetupLiveModalOpen, startBroadcasting, userProfile, currentUser, showToast } = useApp();
+  const { isSetupLiveModalOpen, setIsSetupLiveModalOpen, startBroadcasting, setIsInviteGuestDrawerOpen, userProfile, currentUser, showToast } = useApp();
 
   const [title, setTitle] = useState('سهرة وسوالف مع المتابعين وتحديات نيون 🌟');
   const [category, setCategory] = useState('سوالف ومواهب');
   const [allowComments, setAllowComments] = useState(true);
+  const [inviteGuestAfterStart, setInviteGuestAfterStart] = useState(false);
+  const [showTips, setShowTips] = useState(false);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [coverUrl, setCoverUrl] = useState(userProfile.avatar);
   const [coverCameraStream, setCoverCameraStream] = useState<MediaStream | null>(null);
@@ -165,6 +168,10 @@ export const LiveStreamModal: React.FC = () => {
         category,
         coverUrl: persistentCoverUrl,
       });
+      if (inviteGuestAfterStart) {
+        setIsSetupLiveModalOpen(false);
+        setIsInviteGuestDrawerOpen(true);
+      }
     } catch (error) {
       console.error('[Tok Fxe Live] Cover upload failed:', error);
       showToast(error instanceof Error ? error.message : 'تعذر حفظ صورة غلاف البث.');
@@ -256,6 +263,61 @@ export const LiveStreamModal: React.FC = () => {
                 إيقاف
               </button>
             </div>
+          </div>
+
+          {/* TikTok-style live tools */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold text-slate-300">أدوات البث المباشر</div>
+            <div className="grid grid-cols-4 gap-2">
+              <button type="button" onClick={() => void startCoverCamera(coverFacingMode === 'user' ? 'environment' : 'user')} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+                <RefreshCw className="h-5 w-5 text-cyan-300" /><span className="text-[10px]">قلب الكاميرا</span>
+              </button>
+              <button type="button" onClick={() => setShowAdvancedSettings((value) => !value)} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+                <Vote className="h-5 w-5 text-amber-300" /><span className="text-[10px]">التصويت</span>
+              </button>
+              <button type="button" onClick={() => setInviteGuestAfterStart((value) => !value)} className={`flex flex-col items-center gap-1 rounded-xl border px-1 py-3 text-white active:scale-95 ${inviteGuestAfterStart ? 'border-[#FE2C55] bg-[#FE2C55]/20' : 'border-white/10 bg-white/5'}`}>
+                <Users className="h-5 w-5 text-pink-300" /><span className="text-[10px]">العب معنا</span>
+              </button>
+              <button type="button" onClick={() => setShowTips((value) => !value)} className={`flex flex-col items-center gap-1 rounded-xl border px-1 py-3 text-white active:scale-95 ${showTips ? 'border-amber-400 bg-amber-400/10' : 'border-white/10 bg-white/5'}`}>
+                <Lightbulb className="h-5 w-5 text-amber-300" /><span className="text-[10px]">نصائح</span>
+              </button>
+              <button type="button" onClick={() => setShowAdvancedSettings((value) => !value)} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+                <Settings className="h-5 w-5 text-slate-200" /><span className="text-[10px]">الإعدادات</span>
+              </button>
+              <button type="button" onClick={() => {
+                const shareData = { title: 'Tok Fxe', text: title, url: window.location.href };
+                if (navigator.share) void navigator.share(shareData).catch(() => undefined);
+                else if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(window.location.href).then(() => showToast('تم نسخ رابط دعوة البث.'));
+                else showToast('يمكنك نسخ رابط الصفحة من المتصفح لمشاركة البث.');
+              }} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+                <Share2 className="h-5 w-5 text-cyan-300" /><span className="text-[10px]">مشاركة</span>
+              </button>
+              <button type="button" onClick={() => setInviteGuestAfterStart(true)} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+                <Camera className="h-5 w-5 text-violet-300" /><span className="text-[10px]">كاميرا ضيف</span>
+              </button>
+              <button type="button" onClick={() => showToast('بث الشاشة يحتاج دعماً من المتصفح والجهاز؛ سنفعّله بعد ربط مسار مشاركة الشاشة بالبث المباشر.')} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+                <Image className="h-5 w-5 text-emerald-300" /><span className="text-[10px]">بث الشاشة</span>
+              </button>
+            </div>
+            {showTips && (
+              <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-[11px] leading-6 text-amber-100">
+                استخدم إضاءة أمامية جيدة، اختبر الصوت قبل البدء، اختر عنواناً واضحاً، وادعُ ضيفاً لزيادة التفاعل. لا تشارك معلوماتك الخاصة أثناء البث.
+              </div>
+            )}
+            {showAdvancedSettings && (
+              <div className="rounded-xl border border-white/10 bg-black/30 p-3 text-[11px] text-slate-200">
+                <div className="mb-2 font-bold">إعدادات وتفاعل البث</div>
+                <label className="flex items-center justify-between py-1">
+                  <span>السماح بتعليقات المشاهدين</span>
+                  <input type="checkbox" checked={allowComments} onChange={(event) => setAllowComments(event.target.checked)} className="h-4 w-4 accent-[#FE2C55]" />
+                </label>
+                <label className="flex items-center justify-between py-1">
+                  <span>فتح دعوة الضيوف بعد بدء البث</span>
+                  <input type="checkbox" checked={inviteGuestAfterStart} onChange={(event) => setInviteGuestAfterStart(event.target.checked)} className="h-4 w-4 accent-[#FE2C55]" />
+                </label>
+                <p className="mt-2 text-[10px] text-slate-400">التصويت يظهر كخيار إعداد هنا؛ نشر تصويت تفاعلي مباشر لكل المشاهدين يحتاج مزامنة تصويت عبر خادم البث، ولم أفعّله كواجهة وهمية.</p>
+              </div>
+            )}
           </div>
 
           {/* Category Selector */}
