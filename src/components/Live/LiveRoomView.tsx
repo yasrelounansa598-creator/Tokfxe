@@ -39,6 +39,7 @@ export const LiveRoomView: React.FC = () => {
   const {
     activeLiveRoom,
     currentUser,
+    videos,
     leaveLiveRoom,
     isBroadcasting,
     userCameraStream,
@@ -69,6 +70,7 @@ export const LiveRoomView: React.FC = () => {
   const [liveMusicTitle, setLiveMusicTitle] = useState('');
   const [isLiveMusicPlaying, setIsLiveMusicPlaying] = useState(false);
   const [liveMusicVolume, setLiveMusicVolume] = useState(0.35);
+  const [isLiveMusicLibraryOpen, setIsLiveMusicLibraryOpen] = useState(false);
   const [screenShareStream, setScreenShareStream] = useState<MediaStream | null>(null);
   const [isPollComposerOpen, setIsPollComposerOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
@@ -130,6 +132,41 @@ export const LiveRoomView: React.FC = () => {
       console.error('[Tok Fxe Live Music] Failed to publish soundtrack:', error);
       await stopLiveMusic();
       showToast('تعذر تشغيل الموسيقى في البث. تحقق من دعم المتصفح واتصال LiveKit.');
+    }
+  };
+
+  const startLiveMusicFromLibrary = async (url: string, title: string) => {
+    if (!liveKitRoom || !isBroadcasting) return;
+    try {
+      await stopLiveMusic();
+      const audio = new Audio(url);
+      audio.crossOrigin = 'anonymous';
+      audio.loop = true;
+      audio.preload = 'auto';
+      const context = new AudioContext();
+      const source = context.createMediaElementSource(audio);
+      const gain = context.createGain();
+      gain.gain.value = liveMusicVolume;
+      const destination = context.createMediaStreamDestination();
+      source.connect(gain);
+      gain.connect(context.destination);
+      gain.connect(destination);
+      await context.resume();
+      await audio.play();
+      const track = destination.stream.getAudioTracks()[0];
+      if (!track) throw new Error('MUSIC_AUDIO_TRACK_MISSING');
+      await liveKitRoom.localParticipant.publishTrack(track, { source: Track.Source.Unknown, name: 'tokfxe-live-music' });
+      liveMusicAudioRef.current = audio;
+      liveMusicContextRef.current = context;
+      liveMusicTrackRef.current = track;
+      setLiveMusicTitle(title);
+      setIsLiveMusicPlaying(true);
+      setIsLiveMusicLibraryOpen(false);
+      showToast('بدأ بث موسيقى مكتبة Tok Fxe للمشاهدين.');
+    } catch (error) {
+      console.error('[Tok Fxe Live Music] Library playback failed:', error);
+      await stopLiveMusic();
+      showToast('تعذر بث هذا الصوت. قد يمنع مصدر الصوت مشاركة الصوت عبر المتصفح.');
     }
   };
 
@@ -595,6 +632,7 @@ export const LiveRoomView: React.FC = () => {
         {isBroadcasting && (
           <>
             <input ref={liveMusicInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" onChange={(event) => void startLiveMusic(event)} className="hidden" />
+            <button onClick={() => setIsLiveMusicLibraryOpen(true)} className="w-10 h-10 rounded-full border border-white/20 bg-white/10 flex items-center justify-center text-white active:scale-95" title="مكتبة الموسيقى"><Music2 className="w-4 h-4 text-cyan-200" /></button>
             <button
               onClick={() => isLiveMusicPlaying ? void stopLiveMusic() : liveMusicInputRef.current?.click()}
               className={`w-10 h-10 rounded-full border flex items-center justify-center text-white active:scale-95 ${isLiveMusicPlaying ? 'bg-[#FE2C55] border-[#FE2C55]' : 'bg-white/10 border-white/20'}`}
@@ -654,6 +692,18 @@ export const LiveRoomView: React.FC = () => {
           <Share2 className="w-4 h-4" />
         </button>
       </div>
+
+      {isBroadcasting && isLiveMusicLibraryOpen && (
+        <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="مكتبة الموسيقى للبث">
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-[#101522] text-white">
+            <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة موسيقى Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">اختر صوتاً منشوراً في التطبيق</p></div><button onClick={() => setIsLiveMusicLibraryOpen(false)}><X className="h-5 w-5" /></button></div>
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto p-3">
+              {videos.filter((item) => Boolean(item.musicUrl)).map((item) => <button key={item.id} onClick={() => void startLiveMusicFromLibrary(item.musicUrl || '', item.musicTitle)} className="flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-right"><Music2 className="h-5 w-5 shrink-0 text-cyan-300" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4" /></button>)}
+              {videos.every((item) => !item.musicUrl) && <p className="py-8 text-center text-xs leading-6 text-slate-400">لا توجد أصوات في المكتبة بعد. أضف موسيقى إلى منشور أولاً أو اختر ملفاً من هاتفك.</p>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {isBroadcasting && isLiveMusicPlaying && (
         <div className="absolute bottom-20 left-3 right-3 z-40 flex items-center gap-3 rounded-2xl border border-cyan-300/20 bg-[#0b1220]/90 px-3 py-2 text-white backdrop-blur-xl">
