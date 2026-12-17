@@ -313,6 +313,8 @@ export const CreateModal: React.FC = () => {
           if (!applied) {
             setFlashOn(false);
             showToast('الفلاش غير مدعوم في هذه الكاميرا.');
+          } else {
+            setFlashOn(true);
           }
         } catch (torchError) {
           console.warn('[Tok Fxe Camera] Torch could not be enabled for recording:', torchError);
@@ -342,6 +344,7 @@ export const CreateModal: React.FC = () => {
 
         stream?.getTracks().forEach((track) => track.stop());
         setCameraStream(null);
+        setFlashOn(false);
         mediaRecorderRef.current = null;
         setIsRecording(false);
 
