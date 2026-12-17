@@ -129,6 +129,7 @@ export const CreateModal: React.FC = () => {
     // Read the active device before releasing it. Android browsers may return
     // the same physical lens when facingMode is only "ideal".
     const previousTrack = cameraStream?.getVideoTracks()[0];
+    const previousAudioTracks = cameraStream?.getAudioTracks().filter((track) => track.readyState === 'live') || [];
     const previousDeviceId = previousTrack?.getSettings().deviceId;
     let stream: MediaStream | null = null;
 
@@ -145,7 +146,6 @@ export const CreateModal: React.FC = () => {
       const preferredDevice = labelledDevice || alternateDevice;
 
       previousTrack?.stop();
-      cameraStream?.getAudioTracks().forEach((track) => track.stop());
       setCameraStream(null);
       // Give Android Camera2/WebView time to release the previous lens.
       await new Promise((resolve) => window.setTimeout(resolve, 400));
@@ -158,7 +158,7 @@ export const CreateModal: React.FC = () => {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             video: { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } },
-            audio: createMode === 'video',
+            audio: false,
           });
         } catch (deviceError) {
           console.warn('[Tok Fxe Camera] Exact camera device unavailable; enforcing facingMode:', deviceError);
@@ -167,7 +167,7 @@ export const CreateModal: React.FC = () => {
       if (!stream) {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideo, facingMode: { exact: facingMode } },
-          audio: createMode === 'video',
+          audio: false,
         });
       }
       const nextTrack = stream.getVideoTracks()[0];
@@ -189,7 +189,7 @@ export const CreateModal: React.FC = () => {
 
       setCameraFacingMode(facingMode);
       setCameraError(null);
-      setCameraStream(stream);
+      setCameraStream(new MediaStream([...previousAudioTracks, nextTrack]));
       if (flashOn && facingMode === 'environment') {
         try {
           const applied = await setCameraTorch(stream, true);
