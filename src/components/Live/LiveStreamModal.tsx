@@ -181,10 +181,13 @@ export const LiveStreamModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-sm bg-[#0E1424] border border-[#00F2FE]/30 rounded-3xl p-5 shadow-neon-glow animate-in zoom-in-95 duration-200 text-right">
+    <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/10 p-0 animate-in fade-in duration-200">
+      <div className="relative isolate flex min-h-[100dvh] w-full max-w-none flex-col justify-between overflow-y-auto bg-transparent px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] text-right animate-in fade-in duration-200">
+        {coverCameraStream && <video ref={coverVideoRef} autoPlay playsInline muted className="fixed inset-0 z-0 h-full w-full object-cover" aria-label="معاينة كاميرا البث" />}
+        <div className="pointer-events-none fixed inset-0 z-[1] bg-gradient-to-b from-black/35 via-transparent to-black/65" />
+        <div className="relative z-10 flex flex-1 flex-col justify-between gap-4">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
+        <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/25 px-3 py-2 backdrop-blur-md">
           <button
             onClick={handleClose}
             className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white"
@@ -197,9 +200,9 @@ export const LiveStreamModal: React.FC = () => {
           </div>
         </div>
 
-        <form onSubmit={handleStart} className="space-y-4">
+        <form onSubmit={handleStart} className="flex flex-1 flex-col justify-end gap-3 pb-2">
           {/* Cover & Title Block */}
-          <div className="flex items-start gap-3 bg-white/5 p-3 rounded-2xl border border-white/10">
+          <div className="flex items-start gap-3 rounded-2xl border border-white/15 bg-black/35 p-3 shadow-lg backdrop-blur-xl">
             <div className="relative w-16 h-20 rounded-xl overflow-hidden bg-slate-800 shrink-0 border border-white/20">
               <button
                 type="button"
@@ -232,23 +235,15 @@ export const LiveStreamModal: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-2xl border border-[#00F2FE]/30 bg-black/40 p-3">
+          <div className="space-y-2 rounded-2xl border border-white/10 bg-black/25 p-2 backdrop-blur-md">
             <div className="flex items-center justify-between text-xs font-bold text-slate-200">
               <span>معاينة الكاميرا قبل بدء البث</span>
               <span className={coverCameraStream ? 'text-emerald-400' : 'text-amber-300'}>
                 {coverCameraStream ? 'الكاميرا تعمل' : 'بانتظار إذن الكاميرا'}
               </span>
             </div>
-            {coverCameraStream ? (
-              <video
-                ref={coverVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className="max-h-48 w-full rounded-xl bg-black object-cover"
-              />
-            ) : (
-              <div className="flex min-h-32 items-center justify-center rounded-xl bg-black text-xs text-slate-400">
+            {!coverCameraStream && (
+              <div className="flex min-h-12 items-center justify-center rounded-xl bg-black/25 text-xs text-white/80 backdrop-blur-sm">
                 ستظهر معاينة الكاميرا هنا بعد السماح بالوصول إليها.
               </div>
             )}
@@ -269,10 +264,10 @@ export const LiveStreamModal: React.FC = () => {
           <div className="space-y-2">
             <div className="text-[11px] font-bold text-slate-300">أدوات البث المباشر</div>
             <div className="grid grid-cols-4 gap-2">
-              <button type="button" onClick={() => void startCoverCamera(coverFacingMode === 'user' ? 'environment' : 'user')} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+              <button type="button" onClick={() => void startCoverCamera(coverFacingMode === 'user' ? 'environment' : 'user')} className="flex flex-col items-center gap-1 rounded-xl border border-white/15 bg-black/30 px-1 py-3 text-white shadow-md backdrop-blur-lg active:scale-95">
                 <RefreshCw className="h-5 w-5 text-cyan-300" /><span className="text-[10px]">قلب الكاميرا</span>
               </button>
-              <button type="button" onClick={() => setShowAdvancedSettings((value) => !value)} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+              <button type="button" onClick={() => setShowAdvancedSettings((value) => !value)} className="flex flex-col items-center gap-1 rounded-xl border border-white/15 bg-black/30 px-1 py-3 text-white shadow-md backdrop-blur-lg active:scale-95">
                 <Vote className="h-5 w-5 text-amber-300" /><span className="text-[10px]">التصويت</span>
               </button>
               <button type="button" onClick={() => setInviteGuestAfterStart((value) => !value)} className={`flex flex-col items-center gap-1 rounded-xl border px-1 py-3 text-white active:scale-95 ${inviteGuestAfterStart ? 'border-[#FE2C55] bg-[#FE2C55]/20' : 'border-white/10 bg-white/5'}`}>
@@ -281,7 +276,7 @@ export const LiveStreamModal: React.FC = () => {
               <button type="button" onClick={() => setShowTips((value) => !value)} className={`flex flex-col items-center gap-1 rounded-xl border px-1 py-3 text-white active:scale-95 ${showTips ? 'border-amber-400 bg-amber-400/10' : 'border-white/10 bg-white/5'}`}>
                 <Lightbulb className="h-5 w-5 text-amber-300" /><span className="text-[10px]">نصائح</span>
               </button>
-              <button type="button" onClick={() => setShowAdvancedSettings((value) => !value)} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+              <button type="button" onClick={() => setShowAdvancedSettings((value) => !value)} className="flex flex-col items-center gap-1 rounded-xl border border-white/15 bg-black/30 px-1 py-3 text-white shadow-md backdrop-blur-lg active:scale-95">
                 <Settings className="h-5 w-5 text-slate-200" /><span className="text-[10px]">الإعدادات</span>
               </button>
               <button type="button" onClick={() => {
@@ -289,23 +284,23 @@ export const LiveStreamModal: React.FC = () => {
                 if (navigator.share) void navigator.share(shareData).catch(() => undefined);
                 else if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(window.location.href).then(() => showToast('تم نسخ رابط دعوة البث.'));
                 else showToast('يمكنك نسخ رابط الصفحة من المتصفح لمشاركة البث.');
-              }} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+              }} className="flex flex-col items-center gap-1 rounded-xl border border-white/15 bg-black/30 px-1 py-3 text-white shadow-md backdrop-blur-lg active:scale-95">
                 <Share2 className="h-5 w-5 text-cyan-300" /><span className="text-[10px]">مشاركة</span>
               </button>
-              <button type="button" onClick={() => setInviteGuestAfterStart(true)} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+              <button type="button" onClick={() => setInviteGuestAfterStart(true)} className="flex flex-col items-center gap-1 rounded-xl border border-white/15 bg-black/30 px-1 py-3 text-white shadow-md backdrop-blur-lg active:scale-95">
                 <Camera className="h-5 w-5 text-violet-300" /><span className="text-[10px]">كاميرا ضيف</span>
               </button>
-              <button type="button" onClick={() => showToast('بث الشاشة يحتاج دعماً من المتصفح والجهاز؛ سنفعّله بعد ربط مسار مشاركة الشاشة بالبث المباشر.')} className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-3 text-white active:scale-95">
+              <button type="button" onClick={() => showToast('بث الشاشة يحتاج دعماً من المتصفح والجهاز؛ سنفعّله بعد ربط مسار مشاركة الشاشة بالبث المباشر.')} className="flex flex-col items-center gap-1 rounded-xl border border-white/15 bg-black/30 px-1 py-3 text-white shadow-md backdrop-blur-lg active:scale-95">
                 <Image className="h-5 w-5 text-emerald-300" /><span className="text-[10px]">بث الشاشة</span>
               </button>
             </div>
             {showTips && (
-              <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-[11px] leading-6 text-amber-100">
+              <div className="rounded-xl border border-amber-400/25 bg-black/55 p-3 text-[11px] leading-6 text-amber-100 backdrop-blur-xl">
                 استخدم إضاءة أمامية جيدة، اختبر الصوت قبل البدء، اختر عنواناً واضحاً، وادعُ ضيفاً لزيادة التفاعل. لا تشارك معلوماتك الخاصة أثناء البث.
               </div>
             )}
             {showAdvancedSettings && (
-              <div className="rounded-xl border border-white/10 bg-black/30 p-3 text-[11px] text-slate-200">
+              <div className="rounded-xl border border-white/15 bg-black/55 p-3 text-[11px] text-slate-200 backdrop-blur-xl">
                 <div className="mb-2 font-bold">إعدادات وتفاعل البث</div>
                 <label className="flex items-center justify-between py-1">
                   <span>السماح بتعليقات المشاهدين</span>
@@ -325,7 +320,7 @@ export const LiveStreamModal: React.FC = () => {
             <label className="text-[11px] font-bold text-slate-300 block mb-1.5">
               تصنيف البث
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 rounded-2xl bg-black/25 p-2 backdrop-blur-md">
               {categories.map((cat) => (
                 <button
                   type="button"
@@ -344,7 +339,7 @@ export const LiveStreamModal: React.FC = () => {
           </div>
 
           {/* Privacy & Comments Options */}
-          <div className="space-y-2 pt-1 border-t border-white/10">
+          <div className="space-y-2 rounded-2xl border border-white/10 bg-black/30 p-3 backdrop-blur-lg">
             <div className="flex items-center justify-between text-xs text-slate-300">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#00F2FE]" />
@@ -379,6 +374,7 @@ export const LiveStreamModal: React.FC = () => {
             <span>{isLoading ? 'جارِ تهيئة البث...' : 'ابدأ البث المباشر الآن 🔴'}</span>
           </button>
         </form>
+        </div>
       </div>
     </div>
   );
