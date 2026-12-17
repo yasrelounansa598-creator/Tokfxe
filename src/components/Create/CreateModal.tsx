@@ -946,7 +946,7 @@ export const CreateModal: React.FC = () => {
             <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة أصوات Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">الأصوات المرفقة بمقاطع منشورة داخل التطبيق</p></div><button onClick={() => setIsMusicLibraryOpen(false)} className="rounded-full bg-white/10 p-2"><X className="h-4 w-4" /></button></div>
             <div className="space-y-3 p-3">
               <div className="flex gap-2"><input value={musicSearchQuery} onChange={(event) => setMusicSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleOpenMusicSearch(); }} placeholder="ابحث عن موسيقى أو فنان..." className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none" /><button onClick={() => void handleOpenMusicSearch()} disabled={isMusicSearching} className="rounded-xl bg-cyan-500 px-3 text-white disabled:opacity-50">{isMusicSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}</button></div>
-              <p className="text-[10px] leading-5 text-slate-400">نتائج مفتوحة من Openverse. نعرض فقط CC0 وPublic Domain وCC BY. سيظهر اسم الفنان ورابط الترخيص عند استخدام المقطع.</p>
+              <p className="text-[10px] leading-5 text-slate-400">نتائج مفتوحة من Openverse بترخيص CC0 أو Public Domain أو CC BY. تحقق من صفحة المصدر وحقوق المقطع قبل النشر التجاري؛ معلومات الترخيص قد تحتاج إلى مراجعة.</p>
               {musicSearchError && <p className="text-xs text-rose-300">{musicSearchError}</p>}
               <div className="max-h-[34vh] space-y-2 overflow-y-auto">
                 {musicSearchResults.map((track) => (
