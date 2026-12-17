@@ -196,6 +196,8 @@ interface AppContextType {
   refreshWallet: () => Promise<void>;
   isWalletModalOpen: boolean;
   setIsWalletModalOpen: (open: boolean) => void;
+  walletOpenOnTopUp: boolean;
+  setWalletOpenOnTopUp: (open: boolean) => void;
   buyCoins: (pkg: CoinPackage) => void;
 
   // Profile & Auth
@@ -280,6 +282,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Modals & Panels State
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
+  const [walletOpenOnTopUp, setWalletOpenOnTopUp] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -3300,6 +3303,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshWallet,
         isWalletModalOpen,
         setIsWalletModalOpen,
+        walletOpenOnTopUp,
+        setWalletOpenOnTopUp,
         buyCoins,
         userProfile,
         currentUser,
