@@ -2070,7 +2070,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       replacementStream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: { exact: nextFacing },
+          facingMode: { ideal: nextFacing },
           width: { ideal: 640 },
           height: { ideal: 480 },
         },
