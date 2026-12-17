@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { AppEnv } from './config/env.js';
@@ -7,7 +8,7 @@ import { initializeFirebaseAdmin } from './config/firebase.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requireAuth, type AuthenticatedUser } from './middleware/requireAuth.js';
-import { createAuthPreAuthRateLimit } from './middleware/authPreAuthRateLimit.js';
+import { authPreAuthRateLimitOptions } from './middleware/authPreAuthRateLimit.js';
 import { createHealthRouter, type HealthDependencies } from './routes/health.js';
 import { createLiveRouter } from './routes/live.js';
 import { createWalletRouter } from './routes/wallet.js';
@@ -81,7 +82,7 @@ export function createApp(
 
   app.get(
     '/api/auth/me',
-    createAuthPreAuthRateLimit(),
+    rateLimit(authPreAuthRateLimitOptions()),
     requireAuth(firebaseAuth),
     authMeRateLimit,
     (_req, res) => {
