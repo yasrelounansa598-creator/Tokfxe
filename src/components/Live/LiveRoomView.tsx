@@ -304,12 +304,25 @@ export const LiveRoomView: React.FC = () => {
       {activeGiftBanner && (
         <div key={activeGiftBanner.id} className="pointer-events-none absolute inset-x-0 top-[30%] z-40 flex justify-center px-4">
           <div className={`relative w-full max-w-sm overflow-hidden rounded-[30px] border border-white/35 bg-gradient-to-br ${activeGiftBanner.gift.bannerGradient} p-5 text-center text-white shadow-[0_0_70px_rgba(255,255,255,0.25)] ${({
-            simple: 'animate-in slide-in-from-right fade-in duration-500',
-            sparkle: 'animate-in zoom-in fade-in duration-700',
-            premium: 'animate-in slide-in-from-bottom zoom-in fade-in duration-800',
-            legendary: 'animate-in slide-in-from-top zoom-in fade-in duration-1000',
-            mythic: 'animate-in zoom-in fade-in duration-1000',
-            cosmic: 'animate-in zoom-in fade-in duration-1200',
+            rose: 'animate-in slide-in-from-right fade-in duration-500',
+            'finger-heart': 'animate-in zoom-in fade-in duration-500',
+            coffee: 'animate-in slide-in-from-bottom fade-in duration-600',
+            donut: 'animate-in zoom-in fade-in duration-700',
+            perfume: 'animate-in slide-in-from-top fade-in duration-700',
+            sunglasses: 'animate-in slide-in-from-left fade-in duration-600',
+            'neon-heart': 'animate-in zoom-in fade-in duration-800',
+            crown: 'animate-in slide-in-from-bottom zoom-in duration-800',
+            trophy: 'animate-in zoom-in fade-in duration-900',
+            car: 'animate-in slide-in-from-left zoom-in duration-700',
+            motorcycle: 'animate-in slide-in-from-bottom fade-in duration-700',
+            falcon: 'animate-in slide-in-from-top zoom-in duration-1000',
+            yacht: 'animate-in slide-in-from-right zoom-in duration-900',
+            castle: 'animate-in zoom-in fade-in duration-1000',
+            dragon: 'animate-in slide-in-from-top zoom-in duration-1100',
+            planet: 'animate-in zoom-in fade-in duration-1100',
+            rocket: 'animate-in slide-in-from-bottom zoom-in duration-1200',
+            phoenix: 'animate-in zoom-in fade-in duration-1200',
+            lion: 'animate-in slide-in-from-left zoom-in duration-1200',
           } as const)[activeGiftBanner.gift.entranceEffect]}`}>
             <div className="absolute inset-0 bg-black/15" />
             <div className="relative">
