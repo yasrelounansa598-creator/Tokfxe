@@ -104,7 +104,7 @@ export const CreateModal: React.FC = () => {
     }
     const next = cameraFacingMode === 'environment' ? 'user' : 'environment';
     setCameraFacingMode(next);
-    if (createMode === 'photo' && cameraStream) {
+    if (createMode === 'photo' || cameraStream) {
       void startPhotoCamera(next);
     } else {
       showToast(next === 'user'
@@ -123,19 +123,43 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    // Release the previous camera before requesting another one.
+    // Stop the old device first. Android Chrome/WebView can briefly keep the
+    // camera hardware locked after track.stop(), so wait before opening another lens.
     cameraStream?.getTracks().forEach((track) => track.stop());
     setCameraStream(null);
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const videoInputs = devices.filter((device) => device.kind === 'videoinput');
+      const facingLabel = facingMode === 'user'
+        ? /front|user|fac(e|ing)/i
+        : /back|rear|environment|world/i;
+      const labelledDevice = videoInputs.find((device) => facingLabel.test(device.label));
+      const alternateDevice = videoInputs.length > 1
+        ? videoInputs.find((device) => device.deviceId !== cameraStream?.getVideoTracks()[0]?.getSettings().deviceId)
+        : undefined;
+      const preferredDevice = labelledDevice || alternateDevice;
+
+      const baseVideo: MediaTrackConstraints = {
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      };
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: preferredDevice?.deviceId
+            ? { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } }
+            : { ...baseVideo, facingMode: { ideal: facingMode } },
+          audio: false,
+        });
+      } catch (deviceError) {
+        console.warn('[Tok Fxe Camera] Preferred camera unavailable, retrying facingMode:', deviceError);
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { ...baseVideo, facingMode: { ideal: facingMode } },
+          audio: false,
+        });
+      }
 
       if (!stream.getVideoTracks().length) {
         stream.getTracks().forEach((track) => track.stop());
