@@ -75,8 +75,7 @@ export function createMusicRouter(): Router {
           attribution: track.attribution,
           duration: track.duration,
           filetype: track.filetype,
-          commercialUse: true,
-          editingAllowed: true,
+          licenseReviewRequired: true,
         }));
 
       res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
