@@ -2068,14 +2068,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('MEDIA_DEVICES_UNAVAILABLE');
       }
 
-      replacementStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: nextFacing },
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-        audio: false,
-      });
+      // Android devices often keep the previous camera busy for a short time.
+      // Stop its video track, release the device, then select the requested lens
+      // by deviceId when labels are available (more reliable than facingMode alone).
+      currentTrack.stop();
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
+      const videoInputs = (await navigator.mediaDevices.enumerateDevices().catch(() => []))
+        .filter((device) => device.kind === 'videoinput');
+      const targetLabel = nextFacing === 'user'
+        ? /front|user|fac(e|ing)/i
+        : /back|rear|environment|world/i;
+      const targetDevice = videoInputs.find((device) => targetLabel.test(device.label));
+      const constraints: MediaTrackConstraints = {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+      };
+      try {
+        replacementStream = await navigator.mediaDevices.getUserMedia({
+          video: targetDevice?.deviceId
+            ? { ...constraints, deviceId: { exact: targetDevice.deviceId } }
+            : { ...constraints, facingMode: { ideal: nextFacing } },
+          audio: false,
+        });
+      } catch (deviceError) {
+        console.warn('[Tok Fxe Live] Requested lens unavailable by deviceId; retrying facingMode:', deviceError);
+        replacementStream = await navigator.mediaDevices.getUserMedia({
+          video: { ...constraints, facingMode: { ideal: nextFacing } },
+          audio: false,
+        });
+      }
 
       const replacementTrack = replacementStream.getVideoTracks()[0];
       if (!replacementTrack) throw new Error('NO_VIDEO_TRACK');
