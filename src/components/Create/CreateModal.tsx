@@ -52,8 +52,10 @@ export const CreateModal: React.FC = () => {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const previewUrlRef = useRef<string | null>(null);
+  const cameraRequestRef = useRef(0);
 
   const stopPhotoCamera = () => {
+    cameraRequestRef.current += 1;
     cameraStream?.getTracks().forEach((track) => track.stop());
     setCameraStream(null);
     setFlashOn(false);
@@ -116,6 +118,7 @@ export const CreateModal: React.FC = () => {
   const startPhotoCamera = async (
     facingMode: 'user' | 'environment' = cameraFacingMode
   ): Promise<void> => {
+    const requestId = ++cameraRequestRef.current;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       const message = 'الكاميرا تتطلب اتصالاً آمناً HTTPS ومتصفحاً يدعم الوصول إلى الكاميرا.';
       setCameraError(message);
@@ -164,6 +167,10 @@ export const CreateModal: React.FC = () => {
       if (!stream.getVideoTracks().length) {
         stream.getTracks().forEach((track) => track.stop());
         throw new Error('NO_VIDEO_TRACK');
+      }
+      if (requestId !== cameraRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
 
       setCameraFacingMode(facingMode);
@@ -539,8 +546,18 @@ export const CreateModal: React.FC = () => {
     };
   }, [cameraStream]);
 
+  // Start the live camera preview immediately when the create screen opens,
+  // just like TikTok. Recording still requests microphone permission only
+  // after the user presses the capture button.
+  useEffect(() => {
+    if ((createMode === 'video' || createMode === 'photo') && !isReadyToPost && !cameraStream) {
+      void startPhotoCamera(cameraFacingMode);
+    }
+  }, [createMode, isReadyToPost, cameraStream]);
+
   useEffect(() => {
     return () => {
+      cameraRequestRef.current += 1;
       cameraStream?.getTracks().forEach((track) => track.stop());
     };
   }, [cameraStream]);
@@ -576,10 +593,10 @@ export const CreateModal: React.FC = () => {
               className="w-full h-full object-cover"
             />
             <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
-              <span className="text-emerald-400">●</span> الكاميرا تعمل
+              <span className={isRecording ? 'text-red-400' : 'text-emerald-400'}>●</span> {isRecording ? 'جارٍ التسجيل' : 'معاينة مباشرة'}
             </div>
           </div>
-        ) : createMode === 'video' && isRecording && cameraStream ? (
+        ) : createMode === 'video' && cameraStream ? (
           <div className="relative w-full h-full bg-black">
             <video
               ref={cameraPreviewRef}
@@ -637,6 +654,14 @@ export const CreateModal: React.FC = () => {
             <div className={`relative w-48 h-48 rounded-full border-2 border-dashed ${isRecording ? 'border-[#FE2C55] animate-pulse' : 'border-[#00F2FE]/40'} flex items-center justify-center`}>
               <Film className="w-12 h-12 text-slate-500/50" />
             </div>
+            {(createMode === 'video' || createMode === 'photo') && !cameraStream && (
+              <div className="absolute bottom-1/3 left-4 right-4 flex flex-col items-center gap-3 text-center">
+                <p className="text-xs text-slate-300">{cameraError || 'جارٍ تشغيل الكاميرا مباشرة… اسمح بالوصول إليها إذا طلب المتصفح ذلك.'}</p>
+                {cameraError && (
+                  <button type="button" onClick={() => void startPhotoCamera(cameraFacingMode)} className="rounded-full bg-[#FE2C55] px-5 py-2 text-xs font-bold text-white">إعادة تشغيل الكاميرا</button>
+                )}
+              </div>
+            )}
             {createMode === 'photo' && (
               <p className="mt-5 max-w-xs px-5 text-center text-xs text-slate-300">
                 {cameraError || 'شغّل الكاميرا لالتقاط صورة، أو اختر صورة من جهازك.'}
