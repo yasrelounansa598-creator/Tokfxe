@@ -8,6 +8,7 @@ import { initializeFirebaseAdmin } from './config/firebase.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requireAuth, type AuthenticatedUser } from './middleware/requireAuth.js';
+import { createAuthPreAuthRateLimit } from './middleware/authPreAuthRateLimit.js';
 import { createHealthRouter, type HealthDependencies } from './routes/health.js';
 import { createLiveRouter } from './routes/live.js';
 import { createWalletRouter } from './routes/wallet.js';
@@ -35,6 +36,9 @@ export function createApp(
   });
 
   app.disable('x-powered-by');
+  // The API is published only on loopback and reached through the Nginx container.
+  // Keep proxy trust disabled: client-supplied forwarding headers must never set req.ip.
+  app.set('trust proxy', false);
   app.use(helmet());
   app.use(
     cors({
@@ -78,12 +82,7 @@ export function createApp(
 
   app.get(
     '/api/auth/me',
-    rateLimit({
-      windowMs: 60_000,
-      limit: 120,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-    }),
+    createAuthPreAuthRateLimit(),
     requireAuth(firebaseAuth),
     authMeRateLimit,
     (_req, res) => {
