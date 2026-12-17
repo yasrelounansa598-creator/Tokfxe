@@ -37,6 +37,7 @@ interface FloatingHeartItem {
 export const LiveRoomView: React.FC = () => {
   const {
     activeLiveRoom,
+    currentUser,
     leaveLiveRoom,
     isBroadcasting,
     userCameraStream,
@@ -141,8 +142,8 @@ export const LiveRoomView: React.FC = () => {
   };
 
   const voteInPoll = async (optionIndex: number) => {
-    if (!activePoll || activePoll.voterIds.includes(activeLiveRoom.host.id)) return;
-    const voterId = activeLiveRoom.host.id;
+    if (!activePoll || !currentUser?.uid || activePoll.voterIds.includes(currentUser.uid)) return;
+    const voterId = currentUser.uid;
     setActivePoll((current) => {
       if (!current || current.voterIds.includes(voterId)) return current;
       const votes = [...current.votes]; votes[optionIndex] = (votes[optionIndex] || 0) + 1;
@@ -568,7 +569,7 @@ export const LiveRoomView: React.FC = () => {
             {activePoll.options.map((option, index) => {
               const total = activePoll.votes.reduce((sum, value) => sum + value, 0);
               const percent = total ? Math.round((activePoll.votes[index] / total) * 100) : 0;
-              return <button key={`${activePoll.id}-${index}`} disabled={isBroadcasting || activePoll.voterIds.includes(activeLiveRoom.host.id)} onClick={() => void voteInPoll(index)} className="relative w-full overflow-hidden rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-right text-xs disabled:opacity-90">
+              return <button key={`${activePoll.id}-${index}`} disabled={isBroadcasting || !currentUser?.uid || activePoll.voterIds.includes(currentUser.uid)} onClick={() => void voteInPoll(index)} className="relative w-full overflow-hidden rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-right text-xs disabled:opacity-90">
                 <span className="absolute inset-y-0 right-0 bg-cyan-500/25" style={{ width: `${percent}%` }} />
                 <span className="relative flex justify-between"><span>{option}</span><span>{activePoll.votes[index]} ({percent}%)</span></span>
               </button>;
