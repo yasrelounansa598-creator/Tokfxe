@@ -221,29 +221,6 @@ export const LiveStreamModal: React.FC = () => {
             </div>
           </div>
 
-          {false && coverCameraStream && (
-            <div className="space-y-2 rounded-2xl border border-[#00F2FE]/30 bg-black/40 p-3">
-              <video
-                ref={coverVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className="max-h-48 w-full rounded-xl bg-black object-cover"
-              />
-              <div className="flex gap-2">
-                <button type="button" onClick={captureCoverPhoto} className="flex-1 rounded-xl bg-[#FE2C55] px-3 py-2 text-xs font-bold text-white">
-                  التقاط الغلاف
-                </button>
-                <button type="button" onClick={() => void startCoverCamera(coverFacingMode === 'user' ? 'environment' : 'user')} className="flex-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
-                  تبديل الكاميرا
-                </button>
-                <button type="button" onClick={stopCoverCamera} className="rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
-                  إغلاق
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Category Selector */}
           <div>
             <label className="text-[11px] font-bold text-slate-300 block mb-1.5">
