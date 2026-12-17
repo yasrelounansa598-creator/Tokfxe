@@ -154,13 +154,13 @@ export const CreateModal: React.FC = () => {
           video: preferredDevice?.deviceId
             ? { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } }
             : { ...baseVideo, facingMode: { ideal: facingMode } },
-          audio: false,
+          audio: createMode === 'video',
         });
       } catch (deviceError) {
         console.warn('[Tok Fxe Camera] Preferred camera unavailable, retrying facingMode:', deviceError);
         stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideo, facingMode: { ideal: facingMode } },
-          audio: false,
+          audio: createMode === 'video',
         });
       }
 
@@ -279,21 +279,14 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    let stream: MediaStream | null = null;
+    let stream: MediaStream | null = cameraStream;
 
     try {
-      stopPhotoCamera();
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: cameraFacingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: true,
-      });
-
-      if (!stream.getVideoTracks().length) {
-        throw new Error('VIDEO_TRACK_MISSING');
+      // Reuse the camera + microphone stream requested when the video screen
+      // opened. This avoids stopping the preview and prompting for permissions
+      // a second time when the user presses Record.
+      if (!stream || !stream.getVideoTracks().length || !stream.getAudioTracks().length) {
+        throw new Error('CAMERA_MICROPHONE_STREAM_NOT_READY');
       }
 
       const supportedMimeType = [
