@@ -126,11 +126,11 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    // Stop the old device first. Android Chrome/WebView can briefly keep the
-    // camera hardware locked after track.stop(), so wait before opening another lens.
-    cameraStream?.getTracks().forEach((track) => track.stop());
-    setCameraStream(null);
-    await new Promise((resolve) => window.setTimeout(resolve, 250));
+    // Read the active device before releasing it. Android browsers may return
+    // the same physical lens when facingMode is only "ideal".
+    const previousTrack = cameraStream?.getVideoTracks()[0];
+    const previousDeviceId = previousTrack?.getSettings().deviceId;
+    let stream: MediaStream | null = null;
 
     try {
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
@@ -140,28 +140,42 @@ export const CreateModal: React.FC = () => {
         : /back|rear|environment|world/i;
       const labelledDevice = videoInputs.find((device) => facingLabel.test(device.label));
       const alternateDevice = videoInputs.length > 1
-        ? videoInputs.find((device) => device.deviceId !== cameraStream?.getVideoTracks()[0]?.getSettings().deviceId)
+        ? videoInputs.find((device) => device.deviceId !== previousDeviceId)
         : undefined;
       const preferredDevice = labelledDevice || alternateDevice;
+
+      previousTrack?.stop();
+      cameraStream?.getAudioTracks().forEach((track) => track.stop());
+      setCameraStream(null);
+      // Give Android Camera2/WebView time to release the previous lens.
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
 
       const baseVideo: MediaTrackConstraints = {
         width: { ideal: 1280 },
         height: { ideal: 720 },
       };
-      let stream: MediaStream;
-      try {
+      if (preferredDevice?.deviceId) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } },
+            audio: createMode === 'video',
+          });
+        } catch (deviceError) {
+          console.warn('[Tok Fxe Camera] Exact camera device unavailable; enforcing facingMode:', deviceError);
+        }
+      }
+      if (!stream) {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: preferredDevice?.deviceId
-            ? { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } }
-            : { ...baseVideo, facingMode: { ideal: facingMode } },
+          video: { ...baseVideo, facingMode: { exact: facingMode } },
           audio: createMode === 'video',
         });
-      } catch (deviceError) {
-        console.warn('[Tok Fxe Camera] Preferred camera unavailable, retrying facingMode:', deviceError);
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { ...baseVideo, facingMode: { ideal: facingMode } },
-          audio: createMode === 'video',
-        });
+      }
+      const nextTrack = stream.getVideoTracks()[0];
+      if (!nextTrack) throw new Error('NO_VIDEO_TRACK');
+      const actualDeviceId = nextTrack.getSettings().deviceId;
+      if (videoInputs.length > 1 && previousDeviceId && actualDeviceId === previousDeviceId) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new Error('CAMERA_DID_NOT_SWITCH');
       }
 
       if (!stream.getVideoTracks().length) {
@@ -197,6 +211,7 @@ export const CreateModal: React.FC = () => {
               : name === 'SecurityError'
                 ? 'المتصفح منع الكاميرا. تحقق من HTTPS وأذونات الموقع.'
                 : 'تعذر تشغيل الكاميرا. تحقق من الأذونات وأن الكاميرا غير مستخدمة.';
+      stream?.getTracks().forEach((track) => track.stop());
       console.error('[Tok Fxe Camera] Capture camera failed:', error);
       setCameraError(message);
       showToast(message);
