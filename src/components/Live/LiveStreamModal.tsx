@@ -63,29 +63,35 @@ export const LiveStreamModal: React.FC = () => {
       return;
     }
     const requestId = ++coverCameraRequestRef.current;
-    coverCameraStream?.getTracks().forEach((track) => track.stop());
-    setCoverCameraStream(null);
-    // Android may need a short release interval before opening the other lens.
-    await new Promise((resolve) => window.setTimeout(resolve, 250));
+    const previousDeviceId = coverCameraStream?.getVideoTracks()[0]?.getSettings().deviceId;
     try {
+      // Enumerate while the previous stream is still active so Android exposes
+      // camera labels/device IDs, then release the lens before opening the next.
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
       const cameras = devices.filter((device) => device.kind === 'videoinput');
       const labelPattern = facing === 'user'
         ? /front|user|fac(e|ing)/i
         : /back|rear|environment|world/i;
-      const selectedCamera = cameras.find((device) => labelPattern.test(device.label));
-      let stream: MediaStream;
-      try {
+      const selectedCamera = cameras.find((device) => labelPattern.test(device.label))
+        || cameras.find((device) => device.deviceId !== previousDeviceId);
+      coverCameraStream?.getTracks().forEach((track) => track.stop());
+      setCoverCameraStream(null);
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+
+      let stream: MediaStream | null = null;
+      if (selectedCamera?.deviceId) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: selectedCamera.deviceId }, width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+        } catch (deviceError) {
+          console.warn('[Tok Fxe Live] Exact cover camera unavailable; enforcing facingMode:', deviceError);
+        }
+      }
+      if (!stream) {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: selectedCamera?.deviceId
-            ? { deviceId: { exact: selectedCamera.deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
-            : { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false,
-        });
-      } catch (deviceError) {
-        console.warn('[Tok Fxe Live] Preferred cover camera unavailable; retrying facingMode:', deviceError);
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+          video: { facingMode: { exact: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
           audio: false,
         });
       }
@@ -163,10 +169,12 @@ export const LiveStreamModal: React.FC = () => {
         );
         persistentCoverUrl = uploaded.downloadUrl;
       }
+      // The broadcast must use the same physical lens selected in the preview.
       await startBroadcasting({
         title,
         category,
         coverUrl: persistentCoverUrl,
+        facingMode: coverFacingMode,
       });
       if (inviteGuestAfterStart) {
         setIsSetupLiveModalOpen(false);
