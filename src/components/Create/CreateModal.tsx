@@ -50,6 +50,7 @@ export const CreateModal: React.FC = () => {
   const [musicSearchResults, setMusicSearchResults] = useState<OpenMusicTrack[]>([]);
   const [isMusicSearching, setIsMusicSearching] = useState(false);
   const [musicSearchError, setMusicSearchError] = useState('');
+  const [selectedOpenMusic, setSelectedOpenMusic] = useState<OpenMusicTrack | null>(null);
   const [musicVolume, setMusicVolume] = useState(0.8);
   const [originalAudioVolume, setOriginalAudioVolume] = useState(0.35);
   const [isUploading, setIsUploading] = useState(false);
@@ -458,6 +459,7 @@ export const CreateModal: React.FC = () => {
 
   const chooseOpenMusic = (track: OpenMusicTrack) => {
     setSelectedMusicFile(null);
+    setSelectedOpenMusic(track);
     setSelectedMusicUrl(track.audioUrl);
     setSelectedMusicTitle(track.title);
     setIsMusicLibraryOpen(false);
@@ -478,6 +480,7 @@ export const CreateModal: React.FC = () => {
       return;
     }
     setSelectedMusicFile(file);
+    setSelectedOpenMusic(null);
     setSelectedMusicUrl('');
     setSelectedMusicTitle(file.name.replace(/\\.[^.]+$/, ''));
     showToast('تم اختيار الموسيقى. ستُرفق بالمحتوى عند النشر.');
@@ -545,6 +548,10 @@ export const CreateModal: React.FC = () => {
         musicUrl,
         musicVolume,
         originalAudioVolume,
+        musicLicense: selectedOpenMusic?.license,
+        musicLicenseUrl: selectedOpenMusic?.licenseUrl,
+        musicSourceUrl: selectedOpenMusic?.sourceUrl,
+        musicAttribution: selectedOpenMusic?.attribution,
         musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
         hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
         privacy,
@@ -576,6 +583,10 @@ export const CreateModal: React.FC = () => {
       musicUrl,
       musicVolume,
       originalAudioVolume,
+      musicLicense: selectedOpenMusic?.license,
+      musicLicenseUrl: selectedOpenMusic?.licenseUrl,
+      musicSourceUrl: selectedOpenMusic?.sourceUrl,
+      musicAttribution: selectedOpenMusic?.attribution,
       mediaType: 'video',
       hashtags: ['#TokFxe', '#ترند', '#إبداع'],
       privacy,
@@ -921,7 +932,7 @@ export const CreateModal: React.FC = () => {
           <button type="button" onClick={() => musicInputRef.current?.click()} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20">
             <Upload className="h-4 w-4" /> الهاتف
           </button>
-          {(selectedMusicFile || selectedMusicUrl) && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedMusicUrl(''); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
+          {(selectedMusicFile || selectedMusicUrl) && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedOpenMusic(null); setSelectedMusicUrl(''); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
           {(selectedMusicFile || selectedMusicUrl) && <div className="grid w-full grid-cols-2 gap-3 pt-2 text-[10px] text-slate-300">
             <label className="flex flex-col gap-1">مستوى الموسيقى <input type="range" min="0" max="1" step="0.05" value={musicVolume} onChange={(event) => setMusicVolume(Number(event.target.value))} className="w-full accent-cyan-400" /></label>
             <label className="flex flex-col gap-1">صوت الفيديو الأصلي <input type="range" min="0" max="1" step="0.05" value={originalAudioVolume} onChange={(event) => setOriginalAudioVolume(Number(event.target.value))} className="w-full accent-rose-400" /></label>
@@ -949,7 +960,7 @@ export const CreateModal: React.FC = () => {
               </div>
               <div className="border-t border-white/10 pt-3"><p className="mb-2 text-[10px] font-bold text-slate-300">أصوات Tok Fxe المنشورة</p>
               {videos.filter((item) => Boolean(item.musicUrl)).map((item) => (
-                <button key={item.id} onClick={() => { setSelectedMusicFile(null); setSelectedMusicUrl(item.musicUrl || ''); setSelectedMusicTitle(item.musicTitle); setIsMusicLibraryOpen(false); showToast('تم اختيار الصوت من مكتبة Tok Fxe.'); }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-right hover:bg-white/10">
+                <button key={item.id} onClick={() => { setSelectedMusicFile(null); setSelectedOpenMusic(null); setSelectedMusicUrl(item.musicUrl || ''); setSelectedMusicTitle(item.musicTitle); setIsMusicLibraryOpen(false); showToast('تم اختيار الصوت من مكتبة Tok Fxe.'); }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-right hover:bg-white/10">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-400/15"><Music2 className="h-5 w-5 text-cyan-300" /></span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="mt-1 block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4 text-cyan-300" />
                 </button>
               ))}
