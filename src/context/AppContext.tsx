@@ -142,7 +142,7 @@ interface AppContextType {
   isInviteGuestDrawerOpen: boolean;
   setIsInviteGuestDrawerOpen: (open: boolean) => void;
   activeLiveComments: LiveComment[];
-  activeGiftBanner: { gift: LiveGift; senderName: string } | null;
+  activeGiftBanner: { id: string; gift: LiveGift; senderName: string } | null;
   userCameraStream: MediaStream | null;
   liveKitRoom: Room | null;
   lastStreamSummary: {
@@ -435,7 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
   const [isInviteGuestDrawerOpen, setIsInviteGuestDrawerOpen] = useState(false);
   const [activeLiveComments, setActiveLiveComments] = useState<LiveComment[]>([]);
-  const [activeGiftBanner, setActiveGiftBanner] = useState<{ gift: LiveGift; senderName: string } | null>(null);
+  const [activeGiftBanner, setActiveGiftBanner] = useState<{ id: string; gift: LiveGift; senderName: string } | null>(null);
   const [userCameraStream, setUserCameraStream] = useState<MediaStream | null>(null);
   const [lastStreamSummary, setLastStreamSummary] = useState<{
     title: string;
@@ -527,6 +527,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       liveKitRoom.off(RoomEvent.ParticipantDisconnected, refreshViewerCount);
     };
   }, [liveKitRoom, activeLiveRoom?.streamUid]);
+
+  // Live gift entrance events are sent only after the wallet API confirms the inventory transfer.
+  // The event controls presentation only; wallet balances and creator rewards remain server-authoritative.
+  useEffect(() => {
+    if (!liveKitRoom || !activeLiveRoom?.streamUid) return;
+
+    const handleGiftData = (payload: Uint8Array) => {
+      try {
+        const event = JSON.parse(new TextDecoder().decode(payload)) as {
+          type?: string;
+          streamUid?: string;
+          receiverUid?: string;
+          giftId?: string;
+          senderName?: string;
+          eventId?: string;
+        };
+        if (
+          event.type !== 'tokfxe-live-gift' ||
+          event.streamUid !== activeLiveRoom.streamUid ||
+          event.receiverUid !== activeLiveRoom.host.id ||
+          typeof event.giftId !== 'string'
+        ) return;
+
+        const gift = GIFTS_CATALOG.find((item) => item.id === event.giftId);
+        if (!gift) return;
+        const id = typeof event.eventId === 'string' ? event.eventId : crypto.randomUUID();
+        setActiveGiftBanner({ id, gift, senderName: String(event.senderName || 'عضو Tokfxe').slice(0, 80) });
+        window.setTimeout(() => {
+          setActiveGiftBanner((current) => current?.id === id ? null : current);
+        }, 5200);
+      } catch (error) {
+        console.warn('[Tok Fxe Live] Ignored an invalid gift announcement:', error);
+      }
+    };
+
+    liveKitRoom.on(RoomEvent.DataReceived, handleGiftData);
+    return () => liveKitRoom.off(RoomEvent.DataReceived, handleGiftData);
+  }, [liveKitRoom, activeLiveRoom?.streamUid, activeLiveRoom?.host.id]);
 
   // Keep the active room's comments synchronized with the backend.
   useEffect(() => {
@@ -2478,8 +2516,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id, 1);
       await refreshWallet();
 
-      setActiveGiftBanner({ gift, senderName: userProfile.name });
-      setTimeout(() => setActiveGiftBanner(null), 3200);
+      const giftEventId = crypto.randomUUID();
+      setActiveGiftBanner({ id: giftEventId, gift, senderName: userProfile.name });
+      window.setTimeout(() => {
+        setActiveGiftBanner((current) => current?.id === giftEventId ? null : current);
+      }, 5200);
+
+      // LiveKit data is used for the visual entrance only; the server has already
+      // committed the gift transfer before this announcement is published.
+      if (liveKitRoom && activeLiveRoom.streamUid) {
+        try {
+          const announcement = new TextEncoder().encode(JSON.stringify({
+            type: 'tokfxe-live-gift',
+            eventId: giftEventId,
+            streamUid: activeLiveRoom.streamUid,
+            receiverUid: activeLiveRoom.host.id,
+            giftId: gift.id,
+            senderName: userProfile.name,
+          }));
+          await liveKitRoom.localParticipant.publishData(announcement, {
+            reliable: true,
+            topic: 'tokfxe-live-gifts',
+          });
+        } catch (broadcastError) {
+          console.warn('[Tok Fxe Live] Gift was transferred but its visual announcement could not be broadcast:', broadcastError);
+        }
+      }
 
       const newGiftComment: LiveComment = {
         id: `lc-gift-${Date.now()}`,
