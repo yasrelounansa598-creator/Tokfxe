@@ -56,6 +56,61 @@ export const CreateModal: React.FC = () => {
   const stopPhotoCamera = () => {
     cameraStream?.getTracks().forEach((track) => track.stop());
     setCameraStream(null);
+    setFlashOn(false);
+  };
+
+  // Android browsers expose the LED torch through MediaStreamTrack constraints.
+  // Not every camera supports it; report that accurately instead of simulating a flash.
+  const setCameraTorch = async (stream: MediaStream, enabled: boolean): Promise<boolean> => {
+    const track = stream.getVideoTracks()[0];
+    if (!track) return false;
+    const capabilities = track.getCapabilities() as MediaTrackCapabilities & { torch?: boolean };
+    if (!capabilities.torch) return false;
+    await track.applyConstraints({
+      advanced: [{ torch: enabled } as unknown as MediaTrackConstraintSet],
+    });
+    return true;
+  };
+
+  const toggleCameraTorch = async () => {
+    const next = !flashOn;
+    if (!cameraStream) {
+      setFlashOn(next);
+      showToast(next
+        ? 'سيتم تشغيل الفلاش إذا كانت الكاميرا الخلفية تدعمه عند بدء التصوير.'
+        : 'تم إيقاف الفلاش.');
+      return;
+    }
+    try {
+      const applied = await setCameraTorch(cameraStream, next);
+      if (!applied) {
+        setFlashOn(false);
+        showToast('الفلاش غير مدعوم في الكاميرا الحالية. جرّب الكاميرا الخلفية.');
+        return;
+      }
+      setFlashOn(next);
+      showToast(next ? 'تم تشغيل فلاش الكاميرا.' : 'تم إيقاف فلاش الكاميرا.');
+    } catch (error) {
+      setFlashOn(false);
+      console.warn('[Tok Fxe Camera] Torch toggle failed:', error);
+      showToast('تعذر تشغيل الفلاش. قد لا تدعمه هذه الكاميرا.');
+    }
+  };
+
+  const toggleCameraFacing = () => {
+    if (isRecording) {
+      showToast('أوقف التسجيل أولاً، ثم بدّل الكاميرا وأعد التسجيل.');
+      return;
+    }
+    const next = cameraFacingMode === 'environment' ? 'user' : 'environment';
+    setCameraFacingMode(next);
+    if (createMode === 'photo' && cameraStream) {
+      void startPhotoCamera(next);
+    } else {
+      showToast(next === 'user'
+        ? 'تم اختيار الكاميرا الأمامية للتصوير التالي.'
+        : 'تم اختيار الكاميرا الخلفية للتصوير التالي.');
+    }
   };
 
   const startPhotoCamera = async (
@@ -90,6 +145,15 @@ export const CreateModal: React.FC = () => {
       setCameraFacingMode(facingMode);
       setCameraError(null);
       setCameraStream(stream);
+      if (flashOn && facingMode === 'environment') {
+        try {
+          const applied = await setCameraTorch(stream, true);
+          if (!applied) setFlashOn(false);
+        } catch (torchError) {
+          console.warn('[Tok Fxe Camera] Torch unavailable after camera switch:', torchError);
+          setFlashOn(false);
+        }
+      }
     } catch (error) {
       const name = error instanceof Error ? error.name : '';
       const message =
@@ -219,6 +283,18 @@ export const CreateModal: React.FC = () => {
       recordedChunksRef.current = [];
       setCameraStream(stream);
       setCameraError(null);
+      if (flashOn && cameraFacingMode === 'environment') {
+        try {
+          const applied = await setCameraTorch(stream, true);
+          if (!applied) {
+            setFlashOn(false);
+            showToast('الفلاش غير مدعوم في هذه الكاميرا.');
+          }
+        } catch (torchError) {
+          console.warn('[Tok Fxe Camera] Torch could not be enabled for recording:', torchError);
+          setFlashOn(false);
+        }
+      }
 
       recorder.ondataavailable = (event: BlobEvent) => {
         if (event.data.size > 0) recordedChunksRef.current.push(event.data);
@@ -567,10 +643,7 @@ export const CreateModal: React.FC = () => {
         {createMode === 'video' && (
           <div className="absolute top-16 left-4 z-20 flex flex-col gap-4 bg-black/30 backdrop-blur-md p-2 rounded-2xl border border-white/10">
             <button
-              onClick={() => {
-                setFlashOn(!flashOn);
-                showToast(flashOn ? 'إطفاء الفلاش' : 'تشغيل الفلاش ⚡');
-              }}
+              onClick={() => void toggleCameraTorch()}
               className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${flashOn ? 'text-[#00F2FE]' : 'text-white'} cursor-pointer`}
               title="فلاش"
             >
@@ -578,7 +651,9 @@ export const CreateModal: React.FC = () => {
             </button>
 
             <button
-              onClick={() => showToast('تبديل الكاميرا (أمامية / خلفية)')}
+              onClick={toggleCameraFacing}
+              disabled={isRecording}
+              aria-label="تبديل الكاميرا الأمامية والخلفية"
               className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-[#00F2FE] cursor-pointer"
               title="تبديل الكاميرا"
             >
@@ -768,6 +843,14 @@ export const CreateModal: React.FC = () => {
               {cameraStream ? (
                 <>
                   <button
+                    onClick={() => void toggleCameraTorch()}
+                    className={`flex min-h-11 items-center gap-2 rounded-xl px-4 py-3 text-xs font-bold ${flashOn ? 'bg-amber-400 text-black' : 'bg-white/10 text-white'}`}
+                    aria-label="تشغيل أو إيقاف فلاش الكاميرا"
+                  >
+                    <Zap className="h-4 w-4" />
+                    الفلاش
+                  </button>
+                  <button
                     onClick={capturePhoto}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-[#FE2C55] px-4 py-3 text-xs font-bold text-white"
                   >
@@ -775,9 +858,7 @@ export const CreateModal: React.FC = () => {
                     التقاط الصورة
                   </button>
                   <button
-                    onClick={() => void startPhotoCamera(
-                      cameraFacingMode === 'environment' ? 'user' : 'environment'
-                    )}
+                    onClick={toggleCameraFacing}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
                   >
                     <RefreshCw className="h-4 w-4" />
