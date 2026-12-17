@@ -31,6 +31,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
     showToast,
   } = useApp();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const musicAudioRef = useRef<HTMLAudioElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
 
   const recordViewIfQualified = () => {
@@ -98,6 +99,24 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
       setIsPlaying(false);
     }
   }, [isActive, currentSrc]);
+
+  // Play the selected soundtrack as a separate synchronized audio layer.
+  // This keeps original video audio independently controllable and avoids
+  // transcoding large uploads in the browser.
+  useEffect(() => {
+    const audio = musicAudioRef.current;
+    if (!audio) return;
+    audio.volume = isMuted ? 0 : Math.max(0, Math.min(1, video.musicVolume ?? 1));
+    if (isActive && video.musicUrl) {
+      void audio.play().catch(() => {
+        // Mobile browsers may require the user's first explicit play gesture.
+      });
+    } else {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    return () => { audio.pause(); };
+  }, [isActive, isMuted, video.musicUrl, video.musicVolume]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -518,6 +537,10 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
           </div>
         </button>
       </div>
+
+      {video.musicUrl && (
+        <audio ref={musicAudioRef} src={video.musicUrl} loop preload="none" aria-label={video.musicTitle} />
+      )}
 
       {/* Bottom Timeline Scrubber */}
       <div className="absolute bottom-13 left-0 right-0 h-1 bg-white/10 z-30">
