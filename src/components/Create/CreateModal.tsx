@@ -592,9 +592,6 @@ export const CreateModal: React.FC = () => {
               muted
               className="w-full h-full object-cover"
             />
-            <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
-              <span className={isRecording ? 'text-red-400' : 'text-emerald-400'}>●</span> {isRecording ? 'جارٍ التسجيل' : 'معاينة مباشرة'}
-            </div>
           </div>
         ) : createMode === 'video' && cameraStream ? (
           <div className="relative w-full h-full bg-black">
@@ -605,9 +602,6 @@ export const CreateModal: React.FC = () => {
               muted
               className="w-full h-full object-cover"
             />
-            <div className="absolute top-16 right-4 rounded-full bg-red-600/90 px-3 py-1 text-xs font-bold text-white">
-              ● جارٍ التسجيل
-            </div>
           </div>
         ) : uploadedMediaUrl ? (
           createMode === 'video' ? (
