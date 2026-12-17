@@ -20,6 +20,10 @@ export interface StoryItem {
   caption: string;
   musicUrl?: string;
   musicTitle?: string;
+  musicAttribution?: string;
+  musicSourceUrl?: string;
+  musicLicense?: string;
+  musicLicenseUrl?: string;
   createdAt: string;
   expiresAt: string;
 }
