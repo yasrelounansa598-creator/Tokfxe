@@ -27,6 +27,7 @@ import { GiftDrawer } from './GiftDrawer';
 import { InviteCoHostDrawer } from './InviteCoHostDrawer';
 import { EndStreamModal } from './EndStreamModal';
 import { LiveKitStage } from './LiveKitStage';
+import { searchOpenMusic, type OpenMusicTrack } from '../../services/musicService';
 
 interface FloatingHeartItem {
   id: number;
@@ -68,6 +69,11 @@ export const LiveRoomView: React.FC = () => {
   const [floatingHearts, setFloatingHearts] = useState<FloatingHeartItem[]>([]);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [liveMusicTitle, setLiveMusicTitle] = useState('');
+  const [liveMusicCredit, setLiveMusicCredit] = useState('');
+  const [openMusicQuery, setOpenMusicQuery] = useState('');
+  const [openMusicResults, setOpenMusicResults] = useState<OpenMusicTrack[]>([]);
+  const [isOpenMusicSearching, setIsOpenMusicSearching] = useState(false);
+  const [openMusicError, setOpenMusicError] = useState('');
   const [isLiveMusicPlaying, setIsLiveMusicPlaying] = useState(false);
   const [liveMusicVolume, setLiveMusicVolume] = useState(0.35);
   const [isLiveMusicLibraryOpen, setIsLiveMusicLibraryOpen] = useState(false);
@@ -91,6 +97,7 @@ export const LiveRoomView: React.FC = () => {
     liveMusicContextRef.current = null;
     setIsLiveMusicPlaying(false);
     setLiveMusicTitle('');
+    setLiveMusicCredit('');
   };
 
   const startLiveMusic = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -126,6 +133,7 @@ export const LiveRoomView: React.FC = () => {
       liveMusicContextRef.current = context;
       liveMusicTrackRef.current = track;
       setLiveMusicTitle(file.name.replace(/\\.[^.]+$/, ''));
+      setLiveMusicCredit('');
       setIsLiveMusicPlaying(true);
       showToast('بدأ بث الموسيقى للمشاهدين.');
     } catch (error) {
@@ -135,7 +143,23 @@ export const LiveRoomView: React.FC = () => {
     }
   };
 
-  const startLiveMusicFromLibrary = async (url: string, title: string) => {
+  const searchLiveOpenMusic = async () => {
+    const query = openMusicQuery.trim();
+    if (query.length < 2) { setOpenMusicError('اكتب كلمتين على الأقل للبحث.'); return; }
+    setIsOpenMusicSearching(true);
+    setOpenMusicError('');
+    try {
+      const tracks = await searchOpenMusic(query);
+      setOpenMusicResults(tracks);
+      if (!tracks.length) setOpenMusicError('لم نعثر على مقاطع مطابقة بهذا الترخيص. جرّب كلمات أخرى.');
+    } catch (error) {
+      setOpenMusicError(error instanceof Error ? error.message : 'تعذر البحث في المكتبة المفتوحة.');
+    } finally {
+      setIsOpenMusicSearching(false);
+    }
+  };
+
+  const startLiveMusicFromLibrary = async (url: string, title: string, credit = '') => {
     if (!liveKitRoom || !isBroadcasting) return;
     try {
       await stopLiveMusic();
@@ -160,6 +184,7 @@ export const LiveRoomView: React.FC = () => {
       liveMusicContextRef.current = context;
       liveMusicTrackRef.current = track;
       setLiveMusicTitle(title);
+      setLiveMusicCredit(credit);
       setIsLiveMusicPlaying(true);
       setIsLiveMusicLibraryOpen(false);
       showToast('بدأ بث موسيقى مكتبة Tok Fxe للمشاهدين.');
@@ -696,10 +721,22 @@ export const LiveRoomView: React.FC = () => {
       {isBroadcasting && isLiveMusicLibraryOpen && (
         <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="مكتبة الموسيقى للبث">
           <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-[#101522] text-white">
-            <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة موسيقى Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">اختر صوتاً منشوراً في التطبيق</p></div><button onClick={() => setIsLiveMusicLibraryOpen(false)}><X className="h-5 w-5" /></button></div>
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto p-3">
-              {videos.filter((item) => Boolean(item.musicUrl)).map((item) => <button key={item.id} onClick={() => void startLiveMusicFromLibrary(item.musicUrl || '', item.musicTitle)} className="flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-right"><Music2 className="h-5 w-5 shrink-0 text-cyan-300" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4" /></button>)}
-              {videos.every((item) => !item.musicUrl) && <p className="py-8 text-center text-xs leading-6 text-slate-400">لا توجد أصوات في المكتبة بعد. أضف موسيقى إلى منشور أولاً أو اختر ملفاً من هاتفك.</p>}
+            <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة موسيقى Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">أصوات التطبيق ومقاطع مفتوحة الترخيص</p></div><button onClick={() => setIsLiveMusicLibraryOpen(false)}><X className="h-5 w-5" /></button></div>
+            <div className="max-h-[55vh] space-y-3 overflow-y-auto p-3">
+              <form onSubmit={(event) => { event.preventDefault(); void searchLiveOpenMusic(); }} className="flex gap-2">
+                <input value={openMusicQuery} onChange={(event) => setOpenMusicQuery(event.target.value)} maxLength={100} placeholder="ابحث عن موسيقى مفتوحة الترخيص..." className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs outline-none" />
+                <button type="submit" disabled={isOpenMusicSearching} className="rounded-xl bg-cyan-500 px-3 text-xs font-bold text-slate-950 disabled:opacity-50">{isOpenMusicSearching ? 'بحث...' : 'بحث'}</button>
+              </form>
+              {openMusicError && <p role="status" className="text-[10px] leading-5 text-amber-300">{openMusicError}</p>}
+              {openMusicResults.map((track) => <button key={track.id} onClick={() => void startLiveMusicFromLibrary(track.audioUrl, track.title, `${track.attribution} · ${track.license} · ${track.licenseUrl}`)} className="w-full rounded-xl bg-white/5 p-3 text-right">
+                <span className="flex items-center gap-3"><Music2 className="h-5 w-5 shrink-0 text-cyan-300" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{track.title}</span><span className="block truncate text-[10px] text-slate-400">{track.artist} · {track.license}</span></span><Play className="h-4 w-4" /></span>
+                <span className="mt-2 block text-[9px] leading-4 text-slate-400">يجب مراجعة صفحة المصدر والترخيص قبل الاستخدام التجاري.</span>
+              </button>)}
+              <div className="border-t border-white/10 pt-3">
+                <p className="mb-2 text-[10px] font-bold text-slate-300">أصوات منشورة داخل Tok Fxe</p>
+                {videos.filter((item) => Boolean(item.musicUrl)).map((item) => <button key={item.id} onClick={() => void startLiveMusicFromLibrary(item.musicUrl || '', item.musicTitle, item.musicAttribution || '')} className="mb-2 flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-right"><Music2 className="h-5 w-5 shrink-0 text-cyan-300" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4" /></button>)}
+                {videos.every((item) => !item.musicUrl) && <p className="py-2 text-center text-[10px] text-slate-500">لا توجد أصوات منشورة بعد.</p>}
+              </div>
             </div>
           </div>
         </div>
@@ -710,6 +747,7 @@ export const LiveRoomView: React.FC = () => {
           <Music2 className="h-4 w-4 shrink-0 text-cyan-300" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[11px] font-bold">{liveMusicTitle}</p>
+            {liveMusicCredit && <p className="mt-1 line-clamp-2 text-[9px] text-slate-300">{liveMusicCredit}</p>}
             <input aria-label="مستوى صوت الموسيقى" type="range" min="0" max="1" step="0.05" value={liveMusicVolume} onChange={(event) => setLiveMusicVolume(Number(event.target.value))} className="mt-1 w-full accent-cyan-400" />
           </div>
           <button onClick={() => void stopLiveMusic()} className="rounded-lg bg-white/10 px-2 py-1 text-[10px]">إيقاف</button>
