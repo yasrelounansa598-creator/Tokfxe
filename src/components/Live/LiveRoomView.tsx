@@ -16,7 +16,11 @@ import {
   Volume2,
   VolumeX,
   Sparkles,
+  MonitorUp,
+  BarChart3,
+  Play,
 } from 'lucide-react';
+import { Track } from 'livekit-client';
 import { useApp } from '../../context/AppContext';
 import { GiftDrawer } from './GiftDrawer';
 import { InviteCoHostDrawer } from './InviteCoHostDrawer';
@@ -56,14 +60,20 @@ export const LiveRoomView: React.FC = () => {
   const [chatText, setChatText] = useState('');
   const [floatingHearts, setFloatingHearts] = useState<FloatingHeartItem[]>([]);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+  const [screenShareStream, setScreenShareStream] = useState<MediaStream | null>(null);
+  const [isPollComposerOpen, setIsPollComposerOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState(['نعم', 'لا']);
+  const [activePoll, setActivePoll] = useState<{ id: string; question: string; options: string[]; votes: number[]; voterIds: string[] } | null>(null);
 
   // Bind the actual camera stream to the host preview.
   useEffect(() => {
     const video = hostVideoRef.current;
     if (!video) return;
 
-    video.srcObject = userCameraStream;
-    if (userCameraStream) {
+    const previewStream = screenShareStream || userCameraStream;
+    video.srcObject = previewStream;
+    if (previewStream) {
       void video.play().catch((error) => {
         console.warn('[Tok Fxe Live] Camera preview playback failed:', error);
       });
@@ -73,7 +83,101 @@ export const LiveRoomView: React.FC = () => {
       video.pause();
       video.srcObject = null;
     };
-  }, [userCameraStream]);
+  }, [userCameraStream, screenShareStream]);
+
+  // Live polls are synchronized through the LiveKit data channel.
+  useEffect(() => {
+    if (!liveKitRoom) return;
+    const handlePollData = (payload: Uint8Array, _participant: unknown, _kind: unknown, topic?: string) => {
+      if (topic !== 'tokfxe-live-polls') return;
+      try {
+        const message = JSON.parse(new TextDecoder().decode(payload)) as {
+          type?: string; poll?: { id: string; question: string; options: string[]; votes?: number[]; voterIds?: string[] };
+          pollId?: string; optionIndex?: number; voterId?: string;
+        };
+        if (message.type === 'poll-created' && message.poll) {
+          setActivePoll({ ...message.poll, votes: message.poll.votes || message.poll.options.map(() => 0), voterIds: message.poll.voterIds || [] });
+        } else if (message.type === 'poll-vote' && message.pollId && Number.isInteger(message.optionIndex) && message.voterId) {
+          setActivePoll((current) => {
+            if (!current || current.id !== message.pollId || current.voterIds.includes(message.voterId!)) return current;
+            const votes = [...current.votes];
+            if (message.optionIndex! >= 0 && message.optionIndex! < votes.length) votes[message.optionIndex!] += 1;
+            return { ...current, votes, voterIds: [...current.voterIds, message.voterId!] };
+          });
+        } else if (message.type === 'poll-ended' && message.pollId) {
+          setActivePoll((current) => current?.id === message.pollId ? null : current);
+        }
+      } catch (error) {
+        console.warn('[Tok Fxe Live] Invalid poll event:', error);
+      }
+    };
+    liveKitRoom.on('dataReceived', handlePollData);
+    return () => { liveKitRoom.off('dataReceived', handlePollData); };
+  }, [liveKitRoom]);
+
+  const publishPollEvent = async (event: Record<string, unknown>) => {
+    if (!liveKitRoom) { showToast('اتصال البث غير متاح حالياً.'); return; }
+    try {
+      await liveKitRoom.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(event)), {
+        reliable: true,
+        topic: 'tokfxe-live-polls',
+      });
+    } catch (error) {
+      console.error('[Tok Fxe Live] Poll event failed:', error);
+      showToast('تعذر إرسال التصويت إلى المشاهدين.');
+    }
+  };
+
+  const startPoll = async () => {
+    const question = pollQuestion.trim();
+    const options = pollOptions.map((option) => option.trim()).filter(Boolean).slice(0, 4);
+    if (!question || options.length < 2) { showToast('أدخل سؤالاً وخيارين على الأقل.'); return; }
+    const poll = { id: `poll-${Date.now()}`, question, options, votes: options.map(() => 0), voterIds: [] as string[] };
+    setActivePoll(poll);
+    setIsPollComposerOpen(false);
+    setPollQuestion('');
+    setPollOptions(['نعم', 'لا']);
+    await publishPollEvent({ type: 'poll-created', poll });
+  };
+
+  const voteInPoll = async (optionIndex: number) => {
+    if (!activePoll || activePoll.voterIds.includes(activeLiveRoom.host.id)) return;
+    const voterId = activeLiveRoom.host.id;
+    setActivePoll((current) => {
+      if (!current || current.voterIds.includes(voterId)) return current;
+      const votes = [...current.votes]; votes[optionIndex] = (votes[optionIndex] || 0) + 1;
+      return { ...current, votes, voterIds: [...current.voterIds, voterId] };
+    });
+    await publishPollEvent({ type: 'poll-vote', pollId: activePoll.id, optionIndex, voterId });
+  };
+
+  const toggleScreenShare = async () => {
+    if (screenShareStream) {
+      const track = screenShareStream.getVideoTracks()[0];
+      if (track && liveKitRoom) await liveKitRoom.localParticipant.unpublishTrack(track).catch(() => undefined);
+      screenShareStream.getTracks().forEach((item) => item.stop());
+      setScreenShareStream(null);
+      showToast('تم إيقاف مشاركة الشاشة.');
+      return;
+    }
+    if (!isBroadcasting || !liveKitRoom) { showToast('مشاركة الشاشة متاحة لصاحب البث فقط.'); return; }
+    if (!navigator.mediaDevices?.getDisplayMedia) { showToast('متصفحك أو هاتفك لا يدعم مشاركة الشاشة.'); return; }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error('SCREEN_TRACK_MISSING');
+      track.onended = () => {
+        setScreenShareStream(null);
+        void liveKitRoom.localParticipant.unpublishTrack(track).catch(() => undefined);
+      };
+      await liveKitRoom.localParticipant.publishTrack(track, { source: Track.Source.ScreenShare });
+      setScreenShareStream(stream);
+      showToast('بدأت مشاركة الشاشة مع مشاهدي البث.');
+    } catch (error) {
+      console.warn('[Tok Fxe Live] Screen share unavailable:', error);
+      showToast(error instanceof Error && error.name === 'NotAllowedError' ? 'ألغيت مشاركة الشاشة.' : 'تعذر بدء مشاركة الشاشة على هذا الجهاز.');
+    }
+  };
 
   // Auto-scroll comments to bottom
   useEffect(() => {
@@ -414,6 +518,17 @@ export const LiveRoomView: React.FC = () => {
           </button>
         )}
 
+        {isBroadcasting && (
+          <>
+            <button onClick={() => setIsPollComposerOpen(true)} className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white active:scale-95" title="إنشاء تصويت">
+              <BarChart3 className="w-4 h-4 text-amber-300" />
+            </button>
+            <button onClick={() => void toggleScreenShare()} className={`w-10 h-10 rounded-full border flex items-center justify-center text-white active:scale-95 ${screenShareStream ? 'bg-[#FE2C55] border-[#FE2C55]' : 'bg-white/10 border-white/20'}`} title={screenShareStream ? 'إيقاف مشاركة الشاشة' : 'مشاركة الشاشة'}>
+              <MonitorUp className="w-4 h-4 text-cyan-300" />
+            </button>
+          </>
+        )}
+
         {/* Gift Button */}
         <button
           onClick={() => setIsGiftDrawerOpen(true)}
@@ -441,6 +556,38 @@ export const LiveRoomView: React.FC = () => {
           <Share2 className="w-4 h-4" />
         </button>
       </div>
+
+      {activePoll && (
+        <div className="absolute z-40 top-24 left-4 right-4 rounded-2xl border border-white/20 bg-[#101522]/95 p-4 text-white shadow-2xl">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-black text-amber-300">تصويت مباشر</span>
+            {isBroadcasting && <button onClick={() => { void publishPollEvent({ type: 'poll-ended', pollId: activePoll.id }); setActivePoll(null); }} className="text-xs text-slate-300">إنهاء</button>}
+          </div>
+          <p className="mb-3 text-sm font-bold">{activePoll.question}</p>
+          <div className="space-y-2">
+            {activePoll.options.map((option, index) => {
+              const total = activePoll.votes.reduce((sum, value) => sum + value, 0);
+              const percent = total ? Math.round((activePoll.votes[index] / total) * 100) : 0;
+              return <button key={`${activePoll.id}-${index}`} disabled={isBroadcasting || activePoll.voterIds.includes(activeLiveRoom.host.id)} onClick={() => void voteInPoll(index)} className="relative w-full overflow-hidden rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-right text-xs disabled:opacity-90">
+                <span className="absolute inset-y-0 right-0 bg-cyan-500/25" style={{ width: `${percent}%` }} />
+                <span className="relative flex justify-between"><span>{option}</span><span>{activePoll.votes[index]} ({percent}%)</span></span>
+              </button>;
+            })}
+          </div>
+          <p className="mt-2 text-[9px] text-slate-400">يمكن لكل مشاهد التصويت مرة واحدة في هذا التصويت.</p>
+        </div>
+      )}
+      {isPollComposerOpen && isBroadcasting && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#101522] p-4 text-white">
+            <div className="mb-3 flex items-center justify-between"><h3 className="font-bold">إنشاء تصويت مباشر</h3><button onClick={() => setIsPollComposerOpen(false)}><X className="h-5 w-5" /></button></div>
+            <input value={pollQuestion} onChange={(event) => setPollQuestion(event.target.value)} placeholder="اكتب سؤال التصويت" maxLength={120} className="mb-3 w-full rounded-xl bg-white/10 p-3 text-sm outline-none" />
+            {pollOptions.map((option, index) => <input key={index} value={option} onChange={(event) => setPollOptions((items) => items.map((item, i) => i === index ? event.target.value : item))} placeholder={`الخيار ${index + 1}`} maxLength={60} className="mb-2 w-full rounded-xl bg-white/10 p-3 text-sm outline-none" />)}
+            {pollOptions.length < 4 && <button onClick={() => setPollOptions((items) => [...items, ''])} className="mb-3 text-xs text-cyan-300">+ إضافة خيار</button>}
+            <button onClick={() => void startPoll()} className="w-full rounded-xl bg-[#FE2C55] p-3 text-sm font-bold">بدء التصويت</button>
+          </div>
+        </div>
+      )}
 
       {/* Drawers & Modals */}
       <GiftDrawer />
