@@ -1,0 +1,2 @@
+ALTER TABLE live_streams
+  ADD COLUMN IF NOT EXISTS cover_url VARCHAR(2048);

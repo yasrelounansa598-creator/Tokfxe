@@ -8,7 +8,7 @@ import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.j
 import { userRateLimit } from '../middleware/userRateLimit.js';
 import { matchesGiftPurchase, matchesGiftSend } from '../utils/giftIdempotency.js';
 
-const ids=['gift-rose','gift-neon-heart','gift-crown','gift-car','gift-falcon','gift-rocket'] as const;
+const ids=['gift-rose','gift-finger-heart','gift-coffee','gift-donut','gift-perfume','gift-sunglasses','gift-neon-heart','gift-crown','gift-trophy','gift-car','gift-motorcycle','gift-falcon','gift-yacht','gift-castle','gift-dragon','gift-planet','gift-rocket','gift-phoenix','gift-lion'] as const;
 const purchaseSchema=z.object({giftId:z.enum(ids),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
 const sendSchema=z.object({giftId:z.enum(ids),receiverUid:z.string().trim().min(1).max(128),quantity:z.number().int().min(1).max(100),idempotencyKey:z.string().uuid()});
 const receiverProfileSchema=z.object({
@@ -20,11 +20,24 @@ const receiverProfileSchema=z.object({
 });
 const GIFTS={
  'gift-rose':{name:'وردة حمراء',coins:1,xp:1},
+ 'gift-finger-heart':{name:'قلب بالأصابع',coins:5,xp:5},
+ 'gift-coffee':{name:'فنجان قهوة',coins:10,xp:10},
+ 'gift-donut':{name:'دونات سكرية',coins:30,xp:30},
+ 'gift-perfume':{name:'عطر فاخر',coins:50,xp:50},
+ 'gift-sunglasses':{name:'نظارات المشاهير',coins:99,xp:99},
  'gift-neon-heart':{name:'قلب نيون مشع',coins:10,xp:10},
  'gift-crown':{name:'تاج الملوك الفخم',coins:99,xp:99},
+ 'gift-trophy':{name:'كأس الأبطال',coins:299,xp:299},
  'gift-car':{name:'سيارة سوبركار نيون',coins:499,xp:499},
+ 'gift-motorcycle':{name:'دراجة الرعد',coins:699,xp:699},
  'gift-falcon':{name:'صقر العرب الذهبي',coins:999,xp:999},
+ 'gift-yacht':{name:'يخت الملوك',coins:1999,xp:1999},
+ 'gift-castle':{name:'القلعة الملكية',coins:2999,xp:2999},
+ 'gift-dragon':{name:'التنين الناري',coins:4999,xp:4999},
+ 'gift-planet':{name:'كوكب نيون',coins:6999,xp:6999},
  'gift-rocket':{name:'صاروخ فضائي خارق',coins:1999,xp:1999},
+ 'gift-phoenix':{name:'العنقاء الخالدة',coins:14999,xp:14999},
+ 'gift-lion':{name:'أسد الألماس',coins:19999,xp:19999},
 } as const;
 function currentUser(res:import('express').Response):AuthenticatedUser{return res.locals.authUser as AuthenticatedUser;}
 function level(xp:number):number{return Math.min(50,Math.floor(Math.sqrt(Math.max(0,xp)/100))+1);}

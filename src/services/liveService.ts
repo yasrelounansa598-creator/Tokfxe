@@ -11,6 +11,7 @@ export interface LiveStreamRecord {
   display_name: string;
   photo_url: string | null;
   host_uid: string;
+  cover_url?: string | null;
 }
 
 export interface LiveStreamAccess {
@@ -41,8 +42,15 @@ async function authenticatedRequest<T>(
   method: 'GET' | 'POST' = 'GET',
   body?: unknown,
 ): Promise<T> {
+  const baseUrl = apiBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'خادم البث غير مضبوط لهذا النشر. أضف VITE_TOKFXE_API_URL في إعدادات Vercel ليشير إلى عنوان واجهة Tokfxe الخلفية، ثم أعد النشر.',
+    );
+  }
+
   const idToken = await user.getIdToken();
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
+  const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${idToken}`,
@@ -62,6 +70,11 @@ async function authenticatedRequest<T>(
     const message = typeof errorValue === 'string'
       ? errorValue
       : errorValue?.message;
+    if (response.status === 404 && !message) {
+      throw new Error(
+        'مسار خادم البث غير موجود (404). تحقق من VITE_TOKFXE_API_URL وأن خدمة Tokfxe الخلفية منشورة وتحتوي مسارات /api/live.',
+      );
+    }
     throw new Error(message || `تعذر الاتصال بخادم البث (HTTP ${response.status}).`);
   }
 
@@ -83,7 +96,7 @@ export async function fetchActiveLiveStreams(user: User): Promise<LiveStreamReco
 
 export async function createLiveStream(
   user: User,
-  input: { title: string; category: string; isPrivate: boolean },
+  input: { title: string; category: string; isPrivate: boolean; coverUrl?: string },
 ): Promise<LiveStreamAccess> {
   await syncLiveAccount(user);
   return authenticatedRequest<LiveStreamAccess>(user, '/api/live/streams', 'POST', input);

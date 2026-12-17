@@ -188,6 +188,7 @@ export interface LiveGift {
   diamonds: number;
   color: string;
   bannerGradient: string;
+  entranceEffect: 'rose' | 'finger-heart' | 'coffee' | 'donut' | 'perfume' | 'sunglasses' | 'neon-heart' | 'crown' | 'trophy' | 'car' | 'motorcycle' | 'falcon' | 'yacht' | 'castle' | 'dragon' | 'planet' | 'rocket' | 'phoenix' | 'lion';
 }
 
 export interface WalletTransaction {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X, Coins, ShoppingBag, History, ArrowDownLeft, ArrowUpRight,
   RefreshCw, Gem, Package, Sparkles, Crown, ShieldCheck, WalletCards,
@@ -24,8 +24,15 @@ export const WalletModal: React.FC = () => {
     isWalletModalOpen, setIsWalletModalOpen, walletTransactions, walletBalance,
     walletInventory, supporterLevel, creatorLevel, supporterXp, creatorXp,
     buyGift, walletLoading, walletError, refreshWallet, currentUser,
+    walletOpenOnTopUp, setWalletOpenOnTopUp,
   } = useApp();
   const [activeTab, setActiveTab] = useState<WalletTab>('store');
+  useEffect(() => {
+    if (isWalletModalOpen && walletOpenOnTopUp) {
+      setActiveTab('topup');
+      setWalletOpenOnTopUp(false);
+    }
+  }, [isWalletModalOpen, walletOpenOnTopUp, setWalletOpenOnTopUp]);
   const [activeFilter, setActiveFilter] = useState<GiftFilter>('all');
 
   const ownedGiftCount = useMemo(

@@ -13,6 +13,7 @@ const createSchema = z.object({
   title: z.string().trim().min(1).max(255),
   category: z.string().trim().min(1).max(100).optional(),
   isPrivate: z.boolean().optional().default(false),
+  coverUrl: z.string().url().max(2048).optional(),
 });
 
 const commentSchema = z.object({
@@ -90,7 +91,7 @@ export function createLiveRouter(auth: Auth): Router {
   router.get('/streams', async (_req, res) => {
     try {
       const result = await getPool().query(`
-        SELECT s.stream_uid, s.title, s.category, s.viewers_count,
+        SELECT s.stream_uid, s.title, s.category, s.cover_url, s.viewers_count,
                s.likes_count, s.started_at, s.room_name,
                u.firebase_uid AS host_uid,
                u.username, u.display_name, u.photo_url
@@ -234,13 +235,14 @@ export function createLiveRouter(auth: Auth): Router {
 
       await client.query(
         `INSERT INTO live_streams
-          (stream_uid, host_id, title, category, room_name, is_private)
-         VALUES ($1, $2, $3, $4, $5, FALSE)`,
+          (stream_uid, host_id, title, category, cover_url, room_name, is_private)
+         VALUES ($1, $2, $3, $4, $5, $6, FALSE)`,
         [
           streamUid,
           userId,
           parsed.data.title,
           parsed.data.category ?? 'سوالف ومواهب',
+          parsed.data.coverUrl ?? null,
           roomName,
         ],
       );

@@ -1,9 +1,12 @@
 import {
   collection,
+  doc,
+  updateDoc,
   limit,
   onSnapshot,
   query,
   where,
+  orderBy,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase/firestore';
@@ -35,6 +38,7 @@ export function subscribeToGiftNotifications(
   const notificationsQuery = query(
     collection(db, 'notifications'),
     where('recipientId', '==', userId),
+    orderBy('createdAt', 'desc'),
     limit(50),
   );
 
@@ -62,4 +66,26 @@ export function subscribeToGiftNotifications(
   }, (error) => {
     onError(error);
   });
+}
+
+
+/**
+ * Persist the read state for a server-created gift notification.
+ * Firestore rules restrict this update to the recipient and the isRead field.
+ */
+export async function markGiftNotificationAsRead(
+  notificationId: string,
+  recipientId: string,
+): Promise<void> {
+  if (!db) throw new Error('قاعدة بيانات الإشعارات غير متاحة.');
+  if (!recipientId || !notificationId.startsWith('gift-remote-')) {
+    throw new Error('معرّف الإشعار غير صالح.');
+  }
+
+  const documentId = notificationId.slice('gift-remote-'.length);
+  if (!documentId || documentId.includes('/')) {
+    throw new Error('معرّف الإشعار غير صالح.');
+  }
+
+  await updateDoc(doc(db, 'notifications', documentId), { isRead: true });
 }

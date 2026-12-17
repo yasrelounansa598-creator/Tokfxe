@@ -52,15 +52,73 @@ export const CreateModal: React.FC = () => {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const previewUrlRef = useRef<string | null>(null);
+  const cameraRequestRef = useRef(0);
 
   const stopPhotoCamera = () => {
+    cameraRequestRef.current += 1;
     cameraStream?.getTracks().forEach((track) => track.stop());
     setCameraStream(null);
+    setFlashOn(false);
+  };
+
+  // Android browsers expose the LED torch through MediaStreamTrack constraints.
+  // Not every camera supports it; report that accurately instead of simulating a flash.
+  const setCameraTorch = async (stream: MediaStream, enabled: boolean): Promise<boolean> => {
+    const track = stream.getVideoTracks()[0];
+    if (!track) return false;
+    const capabilities = track.getCapabilities() as MediaTrackCapabilities & { torch?: boolean };
+    if (!capabilities.torch) return false;
+    await track.applyConstraints({
+      advanced: [{ torch: enabled } as unknown as MediaTrackConstraintSet],
+    });
+    return true;
+  };
+
+  const toggleCameraTorch = async () => {
+    const next = !flashOn;
+    if (!cameraStream) {
+      setFlashOn(next);
+      showToast(next
+        ? 'سيتم تشغيل الفلاش إذا كانت الكاميرا الخلفية تدعمه عند بدء التصوير.'
+        : 'تم إيقاف الفلاش.');
+      return;
+    }
+    try {
+      const applied = await setCameraTorch(cameraStream, next);
+      if (!applied) {
+        setFlashOn(false);
+        showToast('الفلاش غير مدعوم في الكاميرا الحالية. جرّب الكاميرا الخلفية.');
+        return;
+      }
+      setFlashOn(next);
+      showToast(next ? 'تم تشغيل فلاش الكاميرا.' : 'تم إيقاف فلاش الكاميرا.');
+    } catch (error) {
+      setFlashOn(false);
+      console.warn('[Tok Fxe Camera] Torch toggle failed:', error);
+      showToast('تعذر تشغيل الفلاش. قد لا تدعمه هذه الكاميرا.');
+    }
+  };
+
+  const toggleCameraFacing = () => {
+    if (isRecording) {
+      showToast('أوقف التسجيل أولاً، ثم بدّل الكاميرا وأعد التسجيل.');
+      return;
+    }
+    const next = cameraFacingMode === 'environment' ? 'user' : 'environment';
+    setCameraFacingMode(next);
+    if (createMode === 'photo' || cameraStream) {
+      void startPhotoCamera(next);
+    } else {
+      showToast(next === 'user'
+        ? 'تم اختيار الكاميرا الأمامية للتصوير التالي.'
+        : 'تم اختيار الكاميرا الخلفية للتصوير التالي.');
+    }
   };
 
   const startPhotoCamera = async (
     facingMode: 'user' | 'environment' = cameraFacingMode
   ): Promise<void> => {
+    const requestId = ++cameraRequestRef.current;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       const message = 'الكاميرا تتطلب اتصالاً آمناً HTTPS ومتصفحاً يدعم الوصول إلى الكاميرا.';
       setCameraError(message);
@@ -68,28 +126,65 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    // Release the previous camera before requesting another one.
+    // Stop the old device first. Android Chrome/WebView can briefly keep the
+    // camera hardware locked after track.stop(), so wait before opening another lens.
     cameraStream?.getTracks().forEach((track) => track.stop());
     setCameraStream(null);
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const videoInputs = devices.filter((device) => device.kind === 'videoinput');
+      const facingLabel = facingMode === 'user'
+        ? /front|user|fac(e|ing)/i
+        : /back|rear|environment|world/i;
+      const labelledDevice = videoInputs.find((device) => facingLabel.test(device.label));
+      const alternateDevice = videoInputs.length > 1
+        ? videoInputs.find((device) => device.deviceId !== cameraStream?.getVideoTracks()[0]?.getSettings().deviceId)
+        : undefined;
+      const preferredDevice = labelledDevice || alternateDevice;
+
+      const baseVideo: MediaTrackConstraints = {
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      };
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: preferredDevice?.deviceId
+            ? { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } }
+            : { ...baseVideo, facingMode: { ideal: facingMode } },
+          audio: createMode === 'video',
+        });
+      } catch (deviceError) {
+        console.warn('[Tok Fxe Camera] Preferred camera unavailable, retrying facingMode:', deviceError);
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { ...baseVideo, facingMode: { ideal: facingMode } },
+          audio: createMode === 'video',
+        });
+      }
 
       if (!stream.getVideoTracks().length) {
         stream.getTracks().forEach((track) => track.stop());
         throw new Error('NO_VIDEO_TRACK');
       }
+      if (requestId !== cameraRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
 
       setCameraFacingMode(facingMode);
       setCameraError(null);
       setCameraStream(stream);
+      if (flashOn && facingMode === 'environment') {
+        try {
+          const applied = await setCameraTorch(stream, true);
+          if (!applied) setFlashOn(false);
+        } catch (torchError) {
+          console.warn('[Tok Fxe Camera] Torch unavailable after camera switch:', torchError);
+          setFlashOn(false);
+        }
+      }
     } catch (error) {
       const name = error instanceof Error ? error.name : '';
       const message =
@@ -184,21 +279,14 @@ export const CreateModal: React.FC = () => {
       return;
     }
 
-    let stream: MediaStream | null = null;
+    let stream: MediaStream | null = cameraStream;
 
     try {
-      stopPhotoCamera();
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: cameraFacingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: true,
-      });
-
-      if (!stream.getVideoTracks().length) {
-        throw new Error('VIDEO_TRACK_MISSING');
+      // Reuse the camera + microphone stream requested when the video screen
+      // opened. This avoids stopping the preview and prompting for permissions
+      // a second time when the user presses Record.
+      if (!stream || !stream.getVideoTracks().length || !stream.getAudioTracks().length) {
+        throw new Error('CAMERA_MICROPHONE_STREAM_NOT_READY');
       }
 
       const supportedMimeType = [
@@ -219,6 +307,20 @@ export const CreateModal: React.FC = () => {
       recordedChunksRef.current = [];
       setCameraStream(stream);
       setCameraError(null);
+      if (flashOn && cameraFacingMode === 'environment') {
+        try {
+          const applied = await setCameraTorch(stream, true);
+          if (!applied) {
+            setFlashOn(false);
+            showToast('الفلاش غير مدعوم في هذه الكاميرا.');
+          } else {
+            setFlashOn(true);
+          }
+        } catch (torchError) {
+          console.warn('[Tok Fxe Camera] Torch could not be enabled for recording:', torchError);
+          setFlashOn(false);
+        }
+      }
 
       recorder.ondataavailable = (event: BlobEvent) => {
         if (event.data.size > 0) recordedChunksRef.current.push(event.data);
@@ -242,6 +344,7 @@ export const CreateModal: React.FC = () => {
 
         stream?.getTracks().forEach((track) => track.stop());
         setCameraStream(null);
+        setFlashOn(false);
         mediaRecorderRef.current = null;
         setIsRecording(false);
 
@@ -436,8 +539,18 @@ export const CreateModal: React.FC = () => {
     };
   }, [cameraStream]);
 
+  // Start the live camera preview immediately when the create screen opens,
+  // just like TikTok. Recording still requests microphone permission only
+  // after the user presses the capture button.
+  useEffect(() => {
+    if ((createMode === 'video' || createMode === 'photo') && !isReadyToPost && !cameraStream) {
+      void startPhotoCamera(cameraFacingMode);
+    }
+  }, [createMode, isReadyToPost, cameraStream]);
+
   useEffect(() => {
     return () => {
+      cameraRequestRef.current += 1;
       cameraStream?.getTracks().forEach((track) => track.stop());
     };
   }, [cameraStream]);
@@ -472,11 +585,8 @@ export const CreateModal: React.FC = () => {
               muted
               className="w-full h-full object-cover"
             />
-            <div className="absolute top-16 right-4 rounded-full bg-black/60 px-3 py-1 text-xs text-white border border-white/20">
-              <span className="text-emerald-400">●</span> الكاميرا تعمل
-            </div>
           </div>
-        ) : createMode === 'video' && isRecording && cameraStream ? (
+        ) : createMode === 'video' && cameraStream ? (
           <div className="relative w-full h-full bg-black">
             <video
               ref={cameraPreviewRef}
@@ -485,9 +595,6 @@ export const CreateModal: React.FC = () => {
               muted
               className="w-full h-full object-cover"
             />
-            <div className="absolute top-16 right-4 rounded-full bg-red-600/90 px-3 py-1 text-xs font-bold text-white">
-              ● جارٍ التسجيل
-            </div>
           </div>
         ) : uploadedMediaUrl ? (
           createMode === 'video' ? (
@@ -534,6 +641,14 @@ export const CreateModal: React.FC = () => {
             <div className={`relative w-48 h-48 rounded-full border-2 border-dashed ${isRecording ? 'border-[#FE2C55] animate-pulse' : 'border-[#00F2FE]/40'} flex items-center justify-center`}>
               <Film className="w-12 h-12 text-slate-500/50" />
             </div>
+            {(createMode === 'video' || createMode === 'photo') && !cameraStream && (
+              <div className="absolute bottom-1/3 left-4 right-4 flex flex-col items-center gap-3 text-center">
+                <p className="text-xs text-slate-300">{cameraError || 'جارٍ تشغيل الكاميرا مباشرة… اسمح بالوصول إليها إذا طلب المتصفح ذلك.'}</p>
+                {cameraError && (
+                  <button type="button" onClick={() => void startPhotoCamera(cameraFacingMode)} className="rounded-full bg-[#FE2C55] px-5 py-2 text-xs font-bold text-white">إعادة تشغيل الكاميرا</button>
+                )}
+              </div>
+            )}
             {createMode === 'photo' && (
               <p className="mt-5 max-w-xs px-5 text-center text-xs text-slate-300">
                 {cameraError || 'شغّل الكاميرا لالتقاط صورة، أو اختر صورة من جهازك.'}
@@ -567,10 +682,7 @@ export const CreateModal: React.FC = () => {
         {createMode === 'video' && (
           <div className="absolute top-16 left-4 z-20 flex flex-col gap-4 bg-black/30 backdrop-blur-md p-2 rounded-2xl border border-white/10">
             <button
-              onClick={() => {
-                setFlashOn(!flashOn);
-                showToast(flashOn ? 'إطفاء الفلاش' : 'تشغيل الفلاش ⚡');
-              }}
+              onClick={() => void toggleCameraTorch()}
               className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${flashOn ? 'text-[#00F2FE]' : 'text-white'} cursor-pointer`}
               title="فلاش"
             >
@@ -578,7 +690,9 @@ export const CreateModal: React.FC = () => {
             </button>
 
             <button
-              onClick={() => showToast('تبديل الكاميرا (أمامية / خلفية)')}
+              onClick={toggleCameraFacing}
+              disabled={isRecording}
+              aria-label="تبديل الكاميرا الأمامية والخلفية"
               className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-[#00F2FE] cursor-pointer"
               title="تبديل الكاميرا"
             >
@@ -768,6 +882,14 @@ export const CreateModal: React.FC = () => {
               {cameraStream ? (
                 <>
                   <button
+                    onClick={() => void toggleCameraTorch()}
+                    className={`flex min-h-11 items-center gap-2 rounded-xl px-4 py-3 text-xs font-bold ${flashOn ? 'bg-amber-400 text-black' : 'bg-white/10 text-white'}`}
+                    aria-label="تشغيل أو إيقاف فلاش الكاميرا"
+                  >
+                    <Zap className="h-4 w-4" />
+                    الفلاش
+                  </button>
+                  <button
                     onClick={capturePhoto}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-[#FE2C55] px-4 py-3 text-xs font-bold text-white"
                   >
@@ -775,9 +897,7 @@ export const CreateModal: React.FC = () => {
                     التقاط الصورة
                   </button>
                   <button
-                    onClick={() => void startPhotoCamera(
-                      cameraFacingMode === 'environment' ? 'user' : 'environment'
-                    )}
+                    onClick={toggleCameraFacing}
                     className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-xs font-bold text-white"
                   >
                     <RefreshCw className="h-4 w-4" />
