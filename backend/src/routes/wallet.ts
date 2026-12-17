@@ -26,7 +26,7 @@ const GIFTS={
  'gift-perfume':{name:'عطر فاخر',coins:50,xp:50},
  'gift-sunglasses':{name:'نظارات المشاهير',coins:99,xp:99},
  'gift-neon-heart':{name:'قلب نيون مشع',coins:10,xp:10},
- 'gift-crown':{name:'تاج الملوك الفخم',coins:199,xp:199},
+ 'gift-crown':{name:'تاج الملوك الفخم',coins:99,xp:99},
  'gift-trophy':{name:'كأس الأبطال',coins:299,xp:299},
  'gift-car':{name:'سيارة سوبركار نيون',coins:499,xp:499},
  'gift-motorcycle':{name:'دراجة الرعد',coins:699,xp:699},
@@ -35,7 +35,7 @@ const GIFTS={
  'gift-castle':{name:'القلعة الملكية',coins:2999,xp:2999},
  'gift-dragon':{name:'التنين الناري',coins:4999,xp:4999},
  'gift-planet':{name:'كوكب نيون',coins:6999,xp:6999},
- 'gift-rocket':{name:'صاروخ فضائي خارق',coins:9999,xp:9999},
+ 'gift-rocket':{name:'صاروخ فضائي خارق',coins:1999,xp:1999},
  'gift-phoenix':{name:'العنقاء الخالدة',coins:14999,xp:14999},
  'gift-lion':{name:'أسد الألماس',coins:19999,xp:19999},
 } as const;
