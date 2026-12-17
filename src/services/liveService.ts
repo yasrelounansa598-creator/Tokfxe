@@ -41,8 +41,15 @@ async function authenticatedRequest<T>(
   method: 'GET' | 'POST' = 'GET',
   body?: unknown,
 ): Promise<T> {
+  const baseUrl = apiBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'خادم البث غير مضبوط لهذا النشر. أضف VITE_TOKFXE_API_URL في إعدادات Vercel ليشير إلى عنوان واجهة Tokfxe الخلفية، ثم أعد النشر.',
+    );
+  }
+
   const idToken = await user.getIdToken();
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
+  const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${idToken}`,
@@ -58,6 +65,11 @@ async function authenticatedRequest<T>(
     | null;
 
   if (!response.ok) {
+    if (response.status === 404) {
+      throw new Error(
+        'مسار خادم البث غير موجود (404). تحقق من VITE_TOKFXE_API_URL وأن خدمة Tokfxe الخلفية منشورة وتحتوي مسارات /api/live.',
+      );
+    }
     const errorValue = (payload as { error?: string | { message?: string } } | null)?.error;
     const message = typeof errorValue === 'string'
       ? errorValue
