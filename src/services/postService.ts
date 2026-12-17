@@ -39,6 +39,10 @@ export interface FirestorePost {
   musicAuthor?: string;
   musicVolume?: number;
   originalAudioVolume?: number;
+  musicLicense?: string;
+  musicLicenseUrl?: string;
+  musicSourceUrl?: string;
+  musicAttribution?: string;
   hashtags?: string[];
   visibility: PostVisibility;
   createdAt: string;
@@ -64,6 +68,10 @@ export async function createFirestorePost(postData: {
   musicAuthor?: string;
   musicVolume?: number;
   originalAudioVolume?: number;
+  musicLicense?: string;
+  musicLicenseUrl?: string;
+  musicSourceUrl?: string;
+  musicAttribution?: string;
   hashtags?: string[];
   visibility: PostVisibility;
 }): Promise<FirestorePost> {
