@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
 import { createStory, StoryItem, subscribeToActiveStories } from '../../services/storyService';
 import { ensureFirestoreConversation, sendFirestoreDirectMessage } from '../../services/messageService';
+import { searchOpenMusic, type OpenMusicTrack } from '../../services/musicService';
 
 export const StoryTray: React.FC = () => {
   const { currentUser, userProfile, isAuthenticated, showToast } = useApp();
@@ -15,6 +16,12 @@ export const StoryTray: React.FC = () => {
   const [sendingReply, setSendingReply] = useState(false);
   const [storyMusicFile, setStoryMusicFile] = useState<File | null>(null);
   const [storyMusicTitle, setStoryMusicTitle] = useState('');
+  const [selectedStoryOpenMusic, setSelectedStoryOpenMusic] = useState<OpenMusicTrack | null>(null);
+  const [isStoryMusicLibraryOpen, setIsStoryMusicLibraryOpen] = useState(false);
+  const [storyMusicQuery, setStoryMusicQuery] = useState('');
+  const [storyMusicResults, setStoryMusicResults] = useState<OpenMusicTrack[]>([]);
+  const [storyMusicSearchError, setStoryMusicSearchError] = useState('');
+  const [isStoryMusicSearching, setIsStoryMusicSearching] = useState(false);
   const storyMusicAudioRef = useRef<HTMLAudioElement>(null);
   const musicFileRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -44,6 +51,22 @@ export const StoryTray: React.FC = () => {
     return Array.from(groups.values()).map((items) => items[items.length - 1]);
   }, [stories]);
 
+  const searchStoryMusic = async () => {
+    const query = storyMusicQuery.trim();
+    if (query.length < 2) { setStoryMusicSearchError('اكتب كلمتين على الأقل للبحث.'); return; }
+    setIsStoryMusicSearching(true);
+    setStoryMusicSearchError('');
+    try {
+      const results = await searchOpenMusic(query);
+      setStoryMusicResults(results);
+      if (!results.length) setStoryMusicSearchError('لم نعثر على مقاطع مطابقة. جرّب كلمات أخرى.');
+    } catch (error) {
+      setStoryMusicSearchError(error instanceof Error ? error.message : 'تعذر البحث في المكتبة.');
+    } finally {
+      setIsStoryMusicSearching(false);
+    }
+  };
+
   const handleCreate = async (file?: File) => {
     if (!file || !currentUser || !userProfile) return;
     const isVideo = file.type.startsWith('video/');
@@ -65,12 +88,17 @@ export const StoryTray: React.FC = () => {
         mediaUrl: uploaded.downloadUrl,
         mediaType: isVideo ? 'video' : 'image',
         caption,
-        musicUrl: uploadedMusic?.downloadUrl,
+        musicUrl: selectedStoryOpenMusic?.audioUrl || uploadedMusic?.downloadUrl,
         musicTitle: storyMusicTitle || undefined,
+        musicAttribution: selectedStoryOpenMusic?.attribution,
+        musicSourceUrl: selectedStoryOpenMusic?.sourceUrl,
+        musicLicense: selectedStoryOpenMusic?.license,
+        musicLicenseUrl: selectedStoryOpenMusic?.licenseUrl,
       });
       setCaption('');
       setStoryMusicFile(null);
       setStoryMusicTitle('');
+      setSelectedStoryOpenMusic(null);
       showToast('تم نشر قصتك، وستختفي تلقائياً بعد 24 ساعة.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر نشر القصة.');
@@ -156,7 +184,8 @@ export const StoryTray: React.FC = () => {
             <span>{uploading ? 'جارٍ الرفع' : 'قصتك'}</span>
           </button>
           <input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={180} placeholder="تعليق قصير للقصة" className="shrink-0 w-28 bg-black/35 border border-white/15 rounded-full px-3 py-2 text-[10px] text-white placeholder:text-white/50 outline-none" aria-label="تعليق القصة" />
-          <button onClick={() => musicFileRef.current?.click()} disabled={uploading} className="shrink-0 flex items-center gap-1 rounded-full border border-cyan-300/25 bg-black/35 px-3 py-2 text-[10px] text-cyan-100"><Music2 className="h-3 w-3" />{storyMusicTitle ? 'تم اختيار الصوت' : 'موسيقى'}</button>
+          <button onClick={() => musicFileRef.current?.click()} disabled={uploading} className="shrink-0 flex items-center gap-1 rounded-full border border-cyan-300/25 bg-black/35 px-3 py-2 text-[10px] text-cyan-100"><Music2 className="h-3 w-3" />{storyMusicTitle ? 'تم اختيار الصوت' : 'موسيقى الهاتف'}</button>
+          <button onClick={() => setIsStoryMusicLibraryOpen(true)} disabled={uploading} className="shrink-0 rounded-full border border-fuchsia-300/25 bg-black/35 px-3 py-2 text-[10px] text-fuchsia-100">مكتبة مجانية</button>
           {groupedStories.filter((story) => story.userId !== currentUser?.uid).map((story) => (
             <button key={story.userId} onClick={() => setActiveStory(stories.find((item) => item.userId === story.userId) || story)} className="shrink-0 flex flex-col items-center gap-1 w-16 text-[10px] text-white">
               <span className="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-amber-400 via-fuchsia-500 to-cyan-400">
@@ -168,8 +197,19 @@ export const StoryTray: React.FC = () => {
           {uploading && <Loader2 className="w-5 h-5 animate-spin text-cyan-300 shrink-0" />}
         </div>
         <input ref={fileRef} type="file" accept="image/*,video/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void handleCreate(file); }} />
-        <input ref={musicFileRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (!file.type.startsWith('audio/') || file.size > 20 * 1024 * 1024) { showToast('اختر ملفاً صوتياً لا يتجاوز 20 ميغابايت.'); return; } setStoryMusicFile(file); setStoryMusicTitle(file.name.replace(/\\.[^.]+$/, '')); showToast('ستُرفق الموسيقى بالقصة عند نشرها.'); }} />
+        <input ref={musicFileRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (!file.type.startsWith('audio/') || file.size > 20 * 1024 * 1024) { showToast('اختر ملفاً صوتياً لا يتجاوز 20 ميغابايت.'); return; } setStoryMusicFile(file); setSelectedStoryOpenMusic(null); setStoryMusicTitle(file.name.replace(/\\.[^.]+$/, '')); showToast('ستُرفق الموسيقى بالقصة عند نشرها.'); }} />
       </section>
+
+      {isStoryMusicLibraryOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-4" role="dialog" aria-modal="true" aria-label="مكتبة موسيقى القصص">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#101522] p-4 text-white">
+            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-bold">موسيقى مفتوحة الترخيص</h3><p className="mt-1 text-[10px] text-slate-400">تحقق من الترخيص وصفحة المصدر قبل النشر.</p></div><button onClick={() => setIsStoryMusicLibraryOpen(false)}><X className="h-5 w-5" /></button></div>
+            <form onSubmit={(event) => { event.preventDefault(); void searchStoryMusic(); }} className="mb-3 flex gap-2"><input value={storyMusicQuery} onChange={(event) => setStoryMusicQuery(event.target.value)} placeholder="ابحث عن موسيقى..." maxLength={100} className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2 text-xs outline-none" /><button disabled={isStoryMusicSearching} className="rounded-xl bg-cyan-400 px-3 text-xs font-bold text-black">{isStoryMusicSearching ? 'بحث...' : 'بحث'}</button></form>
+            {storyMusicSearchError && <p role="status" className="mb-2 text-[10px] text-amber-300">{storyMusicSearchError}</p>}
+            <div className="max-h-[48vh] space-y-2 overflow-y-auto">{storyMusicResults.map((track) => <button key={track.id} onClick={() => { setSelectedStoryOpenMusic(track); setStoryMusicFile(null); setStoryMusicTitle(track.title); setIsStoryMusicLibraryOpen(false); showToast('تم اختيار الموسيقى المفتوحة للقصة.'); }} className="w-full rounded-xl bg-white/5 p-3 text-right"><span className="block truncate text-xs font-bold">{track.title}</span><span className="mt-1 block text-[10px] text-slate-400">{track.artist} · {track.license}</span><span className="mt-1 block text-[9px] text-cyan-200">اختيار الموسيقى</span></button>)}</div>
+          </div>
+        </div>
+      )}
 
       {activeStory && (
         <div className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="عرض القصة">
@@ -184,6 +224,7 @@ export const StoryTray: React.FC = () => {
               ? <video src={activeStory.mediaUrl} autoPlay playsInline controls className="w-full h-full object-contain" />
               : <img src={activeStory.mediaUrl} alt={activeStory.caption || 'قصة'} className="w-full h-full object-contain" />}
             {activeStory.caption && <p className="absolute bottom-20 inset-x-4 text-center text-sm font-semibold bg-black/50 rounded-xl p-3">{activeStory.caption}</p>}
+            {activeStory.musicAttribution && <div className="absolute bottom-16 inset-x-4 z-10 rounded-lg bg-black/70 p-2 text-[9px] text-white"><p className="line-clamp-2">{activeStory.musicAttribution}</p><div className="flex gap-3">{activeStory.musicSourceUrl && <a href={activeStory.musicSourceUrl} target="_blank" rel="noreferrer" className="text-cyan-300 underline">المصدر</a>}{activeStory.musicLicenseUrl && <a href={activeStory.musicLicenseUrl} target="_blank" rel="noreferrer" className="text-cyan-300 underline">الترخيص</a>}</div></div>}
             {activeStory.userId !== currentUser?.uid && (
               <div className="absolute bottom-3 inset-x-3 z-20 flex items-center gap-2 rounded-full bg-black/75 border border-white/20 p-2 backdrop-blur">
                 {isAuthenticated ? (
