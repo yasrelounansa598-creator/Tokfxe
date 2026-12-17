@@ -2122,12 +2122,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : 'تم التبديل إلى الكاميرا الأمامية.');
     } catch (error) {
       replacementStream?.getTracks().forEach((track) => track.stop());
+      // If switching failed after stopping the old Android camera, restore the
+      // previous facing mode so the live room does not remain on a black screen.
+      try {
+        const recoveryStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: currentFacing === 'user' ? 'user' : 'environment' } },
+          audio: false,
+        });
+        const recoveryTrack = recoveryStream.getVideoTracks()[0];
+        if (recoveryTrack) {
+          const publication = liveKitRoom?.localParticipant.getTrackPublication(Track.Source.Camera);
+          if (publication?.track) await publication.track.replaceTrack(recoveryTrack);
+          else if (liveKitRoom) await liveKitRoom.localParticipant.publishTrack(recoveryTrack, { source: Track.Source.Camera });
+          setUserCameraStream(new MediaStream([...currentStream.getAudioTracks(), recoveryTrack]));
+        } else {
+          recoveryStream.getTracks().forEach((track) => track.stop());
+        }
+      } catch (recoveryError) {
+        console.error('[Tok Fxe Live] Previous camera recovery failed:', recoveryError);
+      }
       const name = error instanceof Error ? error.name : '';
       const message =
         name === 'NotAllowedError'
           ? 'لم يسمح المتصفح بتبديل الكاميرا.'
           : name === 'NotFoundError' || name === 'OverconstrainedError'
-            ? 'الكاميرا الأخرى غير متاحة على هذا الجهاز.'
+            ? 'الكاميرا الأخرى غير متاحة على هذا الجهاز. أعد المحاولة بعد إغلاق التطبيقات الأخرى.'
             : name === 'NotReadableError'
               ? 'تعذر الوصول إلى الكاميرا لأنها مستخدمة حالياً.'
               : error instanceof Error
