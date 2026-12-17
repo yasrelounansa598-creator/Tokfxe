@@ -2205,6 +2205,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     coverUrl?: string;
     isPrivate?: boolean;
     type?: 'video' | 'audio';
+    facingMode?: 'user' | 'environment';
   }): Promise<void> => {
     if (!currentUser) {
       showToast('سجّل الدخول قبل بدء البث المباشر.');
@@ -2234,7 +2235,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stream = await navigator.mediaDevices.getUserMedia({
         video: params.type !== 'audio'
           ? {
-              facingMode: { ideal: 'user' },
+              facingMode: { exact: params.facingMode || 'user' },
               width: { ideal: 640 },
               height: { ideal: 480 },
               frameRate: { ideal: 24, max: 30 },
