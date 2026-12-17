@@ -105,6 +105,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
   // transcoding large uploads in the browser.
   useEffect(() => {
     const audio = musicAudioRef.current;
+    if (videoRef.current) videoRef.current.volume = Math.max(0, Math.min(1, video.originalAudioVolume ?? 1));
     if (!audio) return;
     audio.volume = isMuted ? 0 : Math.max(0, Math.min(1, video.musicVolume ?? 1));
     if (isActive && video.musicUrl) {
