@@ -14,6 +14,20 @@ export const LiveStreamModal: React.FC = () => {
   const [coverFacingMode, setCoverFacingMode] = useState<'user' | 'environment'>('user');
   const coverVideoRef = useRef<HTMLVideoElement>(null);
 
+  // Open the front-camera preview as soon as the user opens the live setup.
+  // The live stream itself is still started only after the user confirms.
+  useEffect(() => {
+    if (isSetupLiveModalOpen && !coverCameraStream) {
+      void startCoverCamera('user');
+    }
+    if (!isSetupLiveModalOpen && coverCameraStream) {
+      coverCameraStream.getTracks().forEach((track) => track.stop());
+      setCoverCameraStream(null);
+    }
+    // Camera is intentionally requested only on modal open/close transitions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSetupLiveModalOpen]);
+
   useEffect(() => {
     const video = coverVideoRef.current;
     if (!video || !coverCameraStream) return;
@@ -42,11 +56,30 @@ export const LiveStreamModal: React.FC = () => {
       return;
     }
     stopCoverCamera();
+    // Android may need a short release interval before opening the other lens.
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      });
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const cameras = devices.filter((device) => device.kind === 'videoinput');
+      const labelPattern = facing === 'user'
+        ? /front|user|fac(e|ing)/i
+        : /back|rear|environment|world/i;
+      const selectedCamera = cameras.find((device) => labelPattern.test(device.label));
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: selectedCamera?.deviceId
+            ? { deviceId: { exact: selectedCamera.deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+            : { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      } catch (deviceError) {
+        console.warn('[Tok Fxe Live] Preferred cover camera unavailable; retrying facingMode:', deviceError);
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      }
       if (!stream.getVideoTracks().length) {
         stream.getTracks().forEach((track) => track.stop());
         throw new Error('NO_VIDEO_TRACK');
@@ -155,7 +188,40 @@ export const LiveStreamModal: React.FC = () => {
             </div>
           </div>
 
-          {coverCameraStream && (
+          <div className="space-y-2 rounded-2xl border border-[#00F2FE]/30 bg-black/40 p-3">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-200">
+              <span>معاينة الكاميرا قبل بدء البث</span>
+              <span className={coverCameraStream ? 'text-emerald-400' : 'text-amber-300'}>
+                {coverCameraStream ? 'الكاميرا تعمل' : 'بانتظار إذن الكاميرا'}
+              </span>
+            </div>
+            {coverCameraStream ? (
+              <video
+                ref={coverVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="max-h-48 w-full rounded-xl bg-black object-cover"
+              />
+            ) : (
+              <div className="flex min-h-32 items-center justify-center rounded-xl bg-black text-xs text-slate-400">
+                ستظهر معاينة الكاميرا هنا بعد السماح بالوصول إليها.
+              </div>
+            )}
+            <div className="flex gap-2">
+              <button type="button" disabled={!coverCameraStream} onClick={captureCoverPhoto} className="flex-1 rounded-xl bg-[#FE2C55] px-3 py-2 text-xs font-bold text-white disabled:opacity-40">
+                التقاط الغلاف
+              </button>
+              <button type="button" onClick={() => void startCoverCamera(coverFacingMode === 'user' ? 'environment' : 'user')} className="flex-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
+                تبديل الكاميرا
+              </button>
+              <button type="button" onClick={stopCoverCamera} className="rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
+                إيقاف
+              </button>
+            </div>
+          </div>
+
+          {false && coverCameraStream && (
             <div className="space-y-2 rounded-2xl border border-[#00F2FE]/30 bg-black/40 p-3">
               <video
                 ref={coverVideoRef}
