@@ -14,16 +14,17 @@ export const LiveStreamModal: React.FC = () => {
   const [coverCameraStream, setCoverCameraStream] = useState<MediaStream | null>(null);
   const [coverFacingMode, setCoverFacingMode] = useState<'user' | 'environment'>('user');
   const coverVideoRef = useRef<HTMLVideoElement>(null);
+  const coverCameraRequestRef = useRef(0);
+  const isSetupLiveModalOpenRef = useRef(isSetupLiveModalOpen);
+  isSetupLiveModalOpenRef.current = isSetupLiveModalOpen;
 
   // Open the front-camera preview as soon as the user opens the live setup.
   // The live stream itself is still started only after the user confirms.
   useEffect(() => {
-    if (isSetupLiveModalOpen && !coverCameraStream) {
-      void startCoverCamera('user');
-    }
-    if (!isSetupLiveModalOpen && coverCameraStream) {
-      coverCameraStream.getTracks().forEach((track) => track.stop());
-      setCoverCameraStream(null);
+    if (isSetupLiveModalOpen) {
+      if (!coverCameraStream) void startCoverCamera('user');
+    } else {
+      stopCoverCamera();
     }
     // Camera is intentionally requested only on modal open/close transitions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -47,6 +48,8 @@ export const LiveStreamModal: React.FC = () => {
   }, [coverCameraStream]);
 
   const stopCoverCamera = () => {
+    // Invalidate any getUserMedia request that is still pending.
+    coverCameraRequestRef.current += 1;
     coverCameraStream?.getTracks().forEach((track) => track.stop());
     setCoverCameraStream(null);
   };
@@ -56,7 +59,9 @@ export const LiveStreamModal: React.FC = () => {
       showToast('يلزم HTTPS ومتصفح يدعم الكاميرا لالتقاط غلاف البث.');
       return;
     }
-    stopCoverCamera();
+    const requestId = ++coverCameraRequestRef.current;
+    coverCameraStream?.getTracks().forEach((track) => track.stop());
+    setCoverCameraStream(null);
     // Android may need a short release interval before opening the other lens.
     await new Promise((resolve) => window.setTimeout(resolve, 250));
     try {
@@ -84,6 +89,15 @@ export const LiveStreamModal: React.FC = () => {
       if (!stream.getVideoTracks().length) {
         stream.getTracks().forEach((track) => track.stop());
         throw new Error('NO_VIDEO_TRACK');
+      }
+      // Closing the dialog or switching lenses while permission is pending must
+      // not leave a newly acquired camera stream running in the background.
+      if (
+        requestId !== coverCameraRequestRef.current
+        || !isSetupLiveModalOpenRef.current
+      ) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
       setCoverFacingMode(facing);
       setCoverCameraStream(stream);
