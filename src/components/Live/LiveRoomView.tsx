@@ -100,6 +100,8 @@ export const LiveRoomView: React.FC = () => {
   const [isViewersDrawerOpen, setIsViewersDrawerOpen] = useState(false);
   const [isHostSettingsOpen, setIsHostSettingsOpen] = useState(false);
   const [selectedCommentId, setSelectedCommentId] = useState<string | null>(null);
+  const [areLiveControlsVisible, setAreLiveControlsVisible] = useState(true);
+  const [controlsActivity, setControlsActivity] = useState(0);
 
   const supportsScreenShare =
     typeof navigator !== 'undefined' &&
@@ -110,6 +112,31 @@ export const LiveRoomView: React.FC = () => {
   useEffect(() => {
     commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeLiveComments]);
+
+  // Fade the live overlays after a short idle period so the host can see the camera.
+  // Any screen tap / pointer interaction brings the controls back.
+  useEffect(() => {
+    if (!activeLiveRoom) return;
+
+    setAreLiveControlsVisible(true);
+    if (isPollModalOpen || isViewersDrawerOpen || isHostSettingsOpen) return;
+
+    const hideTimer = window.setTimeout(() => {
+      setAreLiveControlsVisible(false);
+    }, 6500);
+
+    return () => window.clearTimeout(hideTimer);
+  }, [
+    activeLiveRoom?.id,
+    controlsActivity,
+    isPollModalOpen,
+    isViewersDrawerOpen,
+    isHostSettingsOpen,
+  ]);
+
+  const revealLiveControls = () => {
+    setControlsActivity((activity) => activity + 1);
+  };
 
   if (!activeLiveRoom) return null;
 
@@ -184,6 +211,7 @@ export const LiveRoomView: React.FC = () => {
   return (
     <div
       dir="rtl"
+      onPointerDown={revealLiveControls}
       className="fixed inset-0 z-50 bg-[#07090E] select-none flex flex-col justify-between overflow-hidden w-full h-full"
     >
       {/* Live Video / Audio Stage */}
@@ -228,7 +256,12 @@ export const LiveRoomView: React.FC = () => {
       )}
 
       {/* Top Header Bar */}
-      <div className="relative z-20 flex flex-col gap-1.5 px-3 pt-3 pb-1 bg-gradient-to-b from-black/80 to-transparent">
+      <div
+        aria-hidden={!areLiveControlsVisible}
+        className={`relative z-20 flex flex-col gap-1.5 px-3 pt-3 pb-1 bg-gradient-to-b from-black/80 to-transparent transition-all duration-500 ${
+          areLiveControlsVisible ? 'translate-y-0 opacity-100' : '-translate-y-4 opacity-0 pointer-events-none'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           {/* Host Identity Pill */}
           <div className="flex items-center gap-2 bg-black/55 backdrop-blur-md p-1 pr-1.5 pl-2 rounded-full border border-white/15">
@@ -359,7 +392,9 @@ export const LiveRoomView: React.FC = () => {
       {!isBroadcasting && myGuestEntry?.status === 'pending' && myGuestEntry.direction === 'invite' && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative z-30 mx-3 my-1 rounded-2xl border border-emerald-400/40 bg-emerald-950/85 backdrop-blur-xl p-3 flex items-center justify-between gap-2 shadow-xl"
+          className={`relative z-30 mx-3 my-1 rounded-2xl border border-emerald-400/40 bg-emerald-950/85 backdrop-blur-xl p-3 flex items-center justify-between gap-2 shadow-xl transition-all duration-500 ${
+            areLiveControlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
         >
           <div className="text-right">
             <p className="text-xs font-extrabold text-white">دعاك المضيف للانضمام كضيف! 🎙️</p>
@@ -387,10 +422,17 @@ export const LiveRoomView: React.FC = () => {
 
       {/* Live Poll Overlay + Host Poll Creator Modal */}
       {pollsAllowed && (
-        <LivePollOverlay
-          isCreatorModalOpen={isPollModalOpen}
-          onCloseCreatorModal={() => setIsPollModalOpen(false)}
-        />
+        <div
+          aria-hidden={!areLiveControlsVisible && !isPollModalOpen}
+          className={`transition-opacity duration-500 ${
+            areLiveControlsVisible || isPollModalOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <LivePollOverlay
+            isCreatorModalOpen={isPollModalOpen}
+            onCloseCreatorModal={() => setIsPollModalOpen(false)}
+          />
+        </div>
       )}
 
       {/* Distinct Gift Entrance Banner */}
@@ -421,7 +463,12 @@ export const LiveRoomView: React.FC = () => {
       )}
 
       {/* Bottom Interactive Area: Pinned Comment + Chat + Host Quick Settings + Toolbar */}
-      <div className="relative z-20 mt-auto flex flex-col">
+      <div
+        aria-hidden={!areLiveControlsVisible}
+        className={`relative z-20 mt-auto flex flex-col transition-all duration-500 ${
+          areLiveControlsVisible ? 'translate-y-0 opacity-100' : 'translate-y-5 opacity-0 pointer-events-none'
+        }`}
+      >
         {/* Pinned Comment */}
         {pinnedLiveComment && (
           <div
@@ -773,6 +820,20 @@ export const LiveRoomView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {!areLiveControlsVisible && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            revealLiveControls();
+          }}
+          className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/20 bg-black/65 px-3 py-2 text-[11px] font-bold text-white shadow-lg backdrop-blur-md"
+          aria-label="إظهار أدوات البث"
+        >
+          إظهار أدوات البث
+        </button>
+      )}
 
       {/* Drawers & Modals */}
       <LiveViewersDrawer
