@@ -113,21 +113,32 @@ export const LiveRoomView: React.FC = () => {
     commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeLiveComments]);
 
-  // Fade the live overlays after a short idle period so the host can see the camera.
-  // Any screen tap / pointer interaction brings the controls back.
+  // Hide the host overlays immediately when broadcasting starts.
+  // Viewers keep the normal controls visible when they enter a live room.
   useEffect(() => {
     if (!activeLiveRoom) return;
+    setAreLiveControlsVisible(!isBroadcasting);
+  }, [activeLiveRoom?.id, isBroadcasting]);
 
-    setAreLiveControlsVisible(true);
-    if (isPollModalOpen || isViewersDrawerOpen || isHostSettingsOpen) return;
+  // While controls are visible, hide them after inactivity. Interactions reset
+  // this timer without forcing the controls to become visible again.
+  useEffect(() => {
+    if (
+      !activeLiveRoom ||
+      !areLiveControlsVisible ||
+      isPollModalOpen ||
+      isViewersDrawerOpen ||
+      isHostSettingsOpen
+    ) return;
 
     const hideTimer = window.setTimeout(() => {
       setAreLiveControlsVisible(false);
-    }, 6500);
+    }, 4500);
 
     return () => window.clearTimeout(hideTimer);
   }, [
     activeLiveRoom?.id,
+    areLiveControlsVisible,
     controlsActivity,
     isPollModalOpen,
     isViewersDrawerOpen,
