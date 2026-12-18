@@ -25,7 +25,7 @@ import {
 } from '../types';
 import { INITIAL_USER, GIFTS_CATALOG } from '../data/mockData';
 import { soundEffects } from '../utils/audioSynthesizer';
-import { Room, RoomEvent, Track, type RemoteParticipant, type Participant } from 'livekit-client';
+import type { Room, RemoteParticipant, Participant } from 'livekit-client';
 import {
   acceptLiveGuest,
   banUserFromLiveStream,
@@ -125,6 +125,17 @@ import {
   subscribeToCallSession,
   subscribeToRemoteIceCandidates,
 } from '../services/callService';
+
+type LiveKitClientModule = typeof import('livekit-client');
+
+let liveKitClientPromise: Promise<LiveKitClientModule> | null = null;
+
+const loadLiveKitClient = (): Promise<LiveKitClientModule> => {
+  if (!liveKitClientPromise) {
+    liveKitClientPromise = import('livekit-client');
+  }
+  return liveKitClientPromise;
+};
 
 interface AppContextType {
   // Navigation
@@ -819,7 +830,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.uid, activeLiveRoom?.streamUid]);
 
   // Helper to attach LiveKit room events (participants, permissions, DataReceived, reconnect/disconnect)
-  const attachLiveKitListeners = (room: Room, streamUid: string, isHostUser: boolean) => {
+  const attachLiveKitListeners = async (room: Room, streamUid: string, isHostUser: boolean) => {
+    const { RoomEvent, Track } = await loadLiveKitClient();
     if (liveListenersCleanupRef.current) {
       liveListenersCleanupRef.current();
     }
@@ -1009,7 +1021,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('انقطع الاتصال بالبث أو انتهت الجلسة من الخادم.');
     };
 
-    const handleLocalTrackUnpublished = (publication: { source?: Track.Source }) => {
+    const handleLocalTrackUnpublished = (publication: { source?: string }) => {
       if (publication.source === Track.Source.ScreenShare) {
         setIsScreenSharing(false);
       }
@@ -2583,13 +2595,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const replacementTrack = replacementStream.getVideoTracks()[0];
       if (!replacementTrack) throw new Error('NO_VIDEO_TRACK');
 
-      const cameraPublication = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
-      if (cameraPublication?.track) {
-        await cameraPublication.track.replaceTrack(replacementTrack);
-      } else if (liveKitRoomRef.current) {
-        await liveKitRoomRef.current.localParticipant.publishTrack(replacementTrack, {
-          source: Track.Source.Camera,
-        });
+      const liveKitRoom = liveKitRoomRef.current;
+      if (liveKitRoom) {
+        const { Track } = await loadLiveKitClient();
+        const cameraPublication = liveKitRoom.localParticipant.getTrackPublication(Track.Source.Camera);
+        if (cameraPublication?.track) {
+          await cameraPublication.track.replaceTrack(replacementTrack);
+        } else {
+          await liveKitRoom.localParticipant.publishTrack(replacementTrack, {
+            source: Track.Source.Camera,
+          });
+        }
       }
 
       const nextStream = new MediaStream([
@@ -2633,10 +2649,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     audioTracks.forEach((t) => {
       t.enabled = !nextMuted;
     });
-    const micPub = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Microphone);
-    if (micPub) {
-      if (nextMuted) await micPub.mute().catch(() => undefined);
-      else await micPub.unmute().catch(() => undefined);
+    const liveKitRoom = liveKitRoomRef.current;
+    if (liveKitRoom) {
+      const { Track } = await loadLiveKitClient();
+      const micPub = liveKitRoom.localParticipant.getTrackPublication(Track.Source.Microphone);
+      if (micPub) {
+        if (nextMuted) await micPub.mute().catch(() => undefined);
+        else await micPub.unmute().catch(() => undefined);
+      }
     }
     setIsLiveMicMuted(nextMuted);
     showToast(nextMuted ? 'تم كتم الميكروفون 🔇' : 'تم تشغيل الميكروفون 🎙️');
@@ -2653,10 +2673,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     videoTracks.forEach((t) => {
       t.enabled = !nextOff;
     });
-    const camPub = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
-    if (camPub) {
-      if (nextOff) await camPub.mute().catch(() => undefined);
-      else await camPub.unmute().catch(() => undefined);
+    const liveKitRoom = liveKitRoomRef.current;
+    if (liveKitRoom) {
+      const { Track } = await loadLiveKitClient();
+      const camPub = liveKitRoom.localParticipant.getTrackPublication(Track.Source.Camera);
+      if (camPub) {
+        if (nextOff) await camPub.mute().catch(() => undefined);
+        else await camPub.unmute().catch(() => undefined);
+      }
     }
     setIsLiveCameraOff(nextOff);
     showToast(nextOff ? 'تم إيقاف الكاميرا مؤقتاً' : 'تم تشغيل الكاميرا');
@@ -2769,7 +2793,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       createdStreamUid = access.streamUid;
 
-      room = new Room({
+      const { Room: LiveKitRoom, Track } = await loadLiveKitClient();
+      room = new LiveKitRoom({
         adaptiveStream: true,
         dynacast: true,
       });
@@ -2969,7 +2994,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let room: Room | null = null;
     try {
       const access = await getLiveStreamAccess(currentUser, selectedRoom.streamUid);
-      room = new Room({
+      const { Room: LiveKitRoom, Track } = await loadLiveKitClient();
+      room = new LiveKitRoom({
         adaptiveStream: true,
         dynacast: true,
       });
@@ -2986,7 +3012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPinnedLiveComment(null);
       setActiveLivePoll(null);
       setLiveGuests([]);
-      attachLiveKitListeners(room, selectedRoom.streamUid, isHostAccess);
+      await attachLiveKitListeners(room, selectedRoom.streamUid, isHostAccess);
 
       if (access.role === 'guest') {
         try {
