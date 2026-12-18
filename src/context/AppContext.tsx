@@ -2852,7 +2852,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setBroadcastStartTime(Date.now());
       setUserProfile((previous) => ({ ...previous, isLive: true }));
       setIsSetupLiveModalOpen(false);
-      attachLiveKitListeners(room, access.streamUid, true);
+      await attachLiveKitListeners(room, access.streamUid, true);
       showToast('تم الاتصال بـ LiveKit ونشر الكاميرا والصوت. أنت الآن على الهواء! 🔴');
     } catch (error) {
       if (room) {
