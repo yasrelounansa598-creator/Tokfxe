@@ -143,7 +143,7 @@ jobs:
               test "$(id -u)" -ne 0
               test -f /app/dist/server.js
               test -f /app/dist/db/migrate.js
-              node --input-type=module -e "import('pg').then(() => console.log(''pg runtime dependency: OK''))"
+              node -e "console.log(require.resolve(\"pg\"))"
               npm run migrate
             '
 
