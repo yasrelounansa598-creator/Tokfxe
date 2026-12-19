@@ -1,5 +1,7 @@
-# Build the existing Vite web application.
-FROM node:22-alpine AS build
+# syntax=docker/dockerfile:1
+ARG NODE_VERSION=24.12.0
+
+FROM node:${NODE_VERSION}-alpine AS build
 WORKDIR /app
 
 # Firebase web settings are public client configuration, not server secrets.
@@ -16,8 +18,16 @@ ENV VITE_FIREBASE_STORAGE_BUCKET=${VITE_FIREBASE_STORAGE_BUCKET}
 ENV VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID}
 ENV VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID}
 
-COPY package.json ./
-RUN npm install --no-audit --no-fund
+# Use the committed lockfile for deterministic installs and reuse npm's cache.
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci --no-audit --no-fund \
+      --fetch-retries=5 \
+      --fetch-retry-factor=2 \
+      --fetch-retry-mintimeout=20000 \
+      --fetch-retry-maxtimeout=120000 \
+      --fetch-timeout=600000 \
+      --maxsockets=3
 
 COPY . .
 RUN npm run build
