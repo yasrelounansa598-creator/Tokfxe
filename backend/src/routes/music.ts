@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
-import { rateLimit } from 'express-rate-limit';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
 const searchSchema = z.object({
@@ -35,7 +35,7 @@ export function createMusicRouter(auth: Auth): Router {
     '/search',
     rateLimit({
       windowMs: 60_000,
-      limit: 120,
+      max: 120,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
     }),
