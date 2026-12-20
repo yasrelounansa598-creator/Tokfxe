@@ -8,7 +8,7 @@ ALTER TABLE live_streams
   ADD COLUMN IF NOT EXISTS allow_gifts BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS allow_guest_requests BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS allow_polls BOOLEAN NOT NULL DEFAULT TRUE,
-  ADD COLUMN IF NOT EXISTS allow_screen_share BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS allow_screen_share BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS play_together_mode VARCHAR(24) NOT NULL DEFAULT 'none';
 
 DO $$
@@ -16,12 +16,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'live_streams_slow_mode_seconds_check') THEN
     ALTER TABLE live_streams
       ADD CONSTRAINT live_streams_slow_mode_seconds_check
-      CHECK (slow_mode_seconds BETWEEN 0 AND 300);
+      CHECK (slow_mode_seconds BETWEEN 0 AND 120);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'live_streams_play_together_mode_check') THEN
     ALTER TABLE live_streams
       ADD CONSTRAINT live_streams_play_together_mode_check
-      CHECK (play_together_mode IN ('none', 'watch', 'listen'));
+      CHECK (play_together_mode IN ('none', 'pk', 'quiz', 'challenge'));
   END IF;
 END $$;
 
