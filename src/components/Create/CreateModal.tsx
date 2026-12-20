@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Camera,
-  Music2,
   RefreshCw,
   Zap,
   Clock,
@@ -17,12 +16,9 @@ import {
   Users,
   Layers,
   Play,
-  Search,
-  Loader2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadMediaToStorage } from '../../services/storageService';
-import { searchOpenMusic, type OpenMusicTrack } from '../../services/musicService';
 import exploreBanner from '../../assets/images/fextok_explore_banner_1793478781984.jpg';
 
 export const CreateModal: React.FC = () => {
@@ -42,17 +38,6 @@ export const CreateModal: React.FC = () => {
   const [uploadedMediaUrl, setUploadedMediaUrl] = useState<string | null>(null);
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
   const [selectedMediaFiles, setSelectedMediaFiles] = useState<File[]>([]);
-  const [selectedMusicFile, setSelectedMusicFile] = useState<File | null>(null);
-  const [selectedMusicTitle, setSelectedMusicTitle] = useState('');
-  const [selectedMusicUrl, setSelectedMusicUrl] = useState('');
-  const [isMusicLibraryOpen, setIsMusicLibraryOpen] = useState(false);
-  const [musicSearchQuery, setMusicSearchQuery] = useState('');
-  const [musicSearchResults, setMusicSearchResults] = useState<OpenMusicTrack[]>([]);
-  const [isMusicSearching, setIsMusicSearching] = useState(false);
-  const [musicSearchError, setMusicSearchError] = useState('');
-  const [selectedOpenMusic, setSelectedOpenMusic] = useState<OpenMusicTrack | null>(null);
-  const [musicVolume, setMusicVolume] = useState(0.8);
-  const [originalAudioVolume, setOriginalAudioVolume] = useState(0.35);
   const [isUploading, setIsUploading] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraFacingMode, setCameraFacingMode] =
@@ -61,7 +46,6 @@ export const CreateModal: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const musicInputRef = useRef<HTMLInputElement>(null);
   const cameraPreviewRef = useRef<HTMLVideoElement>(null);
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const recordIntervalRef = useRef<number | null>(null);
@@ -466,48 +450,6 @@ export const CreateModal: React.FC = () => {
     }
   };
 
-  const handleOpenMusicSearch = async () => {
-    if (musicSearchQuery.trim().length < 2) { setMusicSearchError('اكتب كلمتين على الأقل للبحث.'); return; }
-    setIsMusicSearching(true);
-    setMusicSearchError('');
-    try {
-      setMusicSearchResults(await searchOpenMusic(musicSearchQuery.trim()));
-    } catch (error) {
-      setMusicSearchError(error instanceof Error ? error.message : 'تعذر البحث عن الموسيقى.');
-    } finally {
-      setIsMusicSearching(false);
-    }
-  };
-
-  const chooseOpenMusic = (track: OpenMusicTrack) => {
-    setSelectedMusicFile(null);
-    setSelectedOpenMusic(track);
-    setSelectedMusicUrl(track.audioUrl);
-    setSelectedMusicTitle(track.title);
-    setIsMusicLibraryOpen(false);
-    showToast('تم اختيار الموسيقى المفتوحة. تأكد من ظهور بيانات الفنان والترخيص مع المنشور.');
-  };
-
-  const handleMusicUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('audio/')) {
-      showToast('اختر ملفاً صوتياً مثل MP3 أو M4A أو WAV.');
-      event.target.value = '';
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      showToast('حجم الموسيقى يجب ألا يتجاوز 20 ميغابايت.');
-      event.target.value = '';
-      return;
-    }
-    setSelectedMusicFile(file);
-    setSelectedOpenMusic(null);
-    setSelectedMusicUrl('');
-    setSelectedMusicTitle(file.name.replace(/\\.[^.]+$/, ''));
-    showToast('تم اختيار الموسيقى. ستُرفق بالمحتوى عند النشر.');
-  };
-
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     stopPhotoCamera();
     const files = e.target.files;
@@ -533,7 +475,6 @@ export const CreateModal: React.FC = () => {
         textContent: thoughtText,
         mediaType: 'text',
         posterUrl: exploreBanner,
-        musicTitle: 'خواطر نيون هادئة - Tok Fxe',
         hashtags: ['#TokFxe', '#خواطر', '#منشور'],
         privacy,
       });
@@ -557,24 +498,12 @@ export const CreateModal: React.FC = () => {
           ? (await Promise.all(selectedMediaFiles.map((file) => uploadMediaToStorage(file, 'photos', currentUser.uid))))
               .map((result) => result.downloadUrl)
           : uploadedPhotos;
-        const musicUrl = currentUser && selectedMusicFile
-          ? (await uploadMediaToStorage(selectedMusicFile, 'audio', currentUser.uid)).downloadUrl
-          : selectedMusicUrl;
 
         addNewVideo({
         caption: caption || 'ألبوم صور جديد على Tok Fxe 📸✨ #TokFxe',
         mediaType: 'image',
         posterUrl: photoUrls[0],
         photos: photoUrls,
-        musicTitle: selectedMusicTitle || 'أجواء تصوير احترافي - Tok Fxe',
-        musicUrl,
-        musicVolume,
-        originalAudioVolume,
-        musicLicense: selectedOpenMusic?.license,
-        musicLicenseUrl: selectedOpenMusic?.licenseUrl,
-        musicSourceUrl: selectedOpenMusic?.sourceUrl,
-        musicAttribution: selectedOpenMusic?.attribution,
-        musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
         hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
         privacy,
         });
@@ -593,22 +522,10 @@ export const CreateModal: React.FC = () => {
       const videoUrl = currentUser && selectedMediaFiles[0]
         ? (await uploadMediaToStorage(selectedMediaFiles[0], 'videos', currentUser.uid)).downloadUrl
         : uploadedMediaUrl || '/videos/fextok_cyber_city.mp4';
-      const musicUrl = currentUser && selectedMusicFile
-        ? (await uploadMediaToStorage(selectedMusicFile, 'audio', currentUser.uid)).downloadUrl
-        : selectedMusicUrl;
       addNewVideo({
       caption: caption || 'تحدي جديد مع Tok Fxe 🚀✨ #TokFxe',
       videoUrl,
       posterUrl: '/posters/fextok_cyber_city.jpg',
-      musicTitle: selectedMusicTitle || 'الصوت الأصلي - أحدث صوت ترند',
-      musicAuthor: selectedMusicFile ? currentUser?.displayName || 'موسيقى المستخدم' : 'Tok Fxe',
-      musicUrl,
-      musicVolume,
-      originalAudioVolume,
-      musicLicense: selectedOpenMusic?.license,
-      musicLicenseUrl: selectedOpenMusic?.licenseUrl,
-      musicSourceUrl: selectedOpenMusic?.sourceUrl,
-      musicAttribution: selectedOpenMusic?.attribution,
       mediaType: 'video',
       hashtags: ['#TokFxe', '#ترند', '#إبداع'],
       privacy,
@@ -785,16 +702,7 @@ export const CreateModal: React.FC = () => {
             <X className="w-5 h-5" />
           </button>
 
-          {/* Sound Picker Pill */}
-          <button
-            onClick={() => showToast('اختيار نغمات وأصوات Tok Fxe')}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-xs text-white font-bold hover:border-[#00F2FE] transition-colors cursor-pointer"
-          >
-            <Music2 className="w-3.5 h-3.5 text-[#00F2FE]" />
-            <span>إضافة صوت وموسيقى</span>
-          </button>
-
-          <div className="w-9" />
+          <div className="w-9" />          <div className="w-9" />
         </div>
 
         {/* Right Camera Tools Rail (in video mode) */}
@@ -943,59 +851,7 @@ export const CreateModal: React.FC = () => {
         </div>
       )}
 
-      {createMode !== 'thought' && (
-        <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-[#090d17] px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-sm font-bold text-white"><Music2 className="h-4 w-4 text-[#00F2FE]" /> إضافة موسيقى</div>
-            <p className="truncate text-[11px] text-slate-400">{selectedMusicTitle || 'اختر صوتاً من هاتفك لإضافته إلى الفيديو أو الصور'}</p>
-          </div>
-          <input ref={musicInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" onChange={handleMusicUpload} className="hidden" />
-          <button type="button" onClick={() => setIsMusicLibraryOpen(true)} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-cyan-500/15 px-3 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25">
-            <Music2 className="h-4 w-4" /> المكتبة
-          </button>
-          <button type="button" onClick={() => musicInputRef.current?.click()} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20">
-            <Upload className="h-4 w-4" /> الهاتف
-          </button>
-          {(selectedMusicFile || selectedMusicUrl) && <button type="button" onClick={() => { setSelectedMusicFile(null); setSelectedOpenMusic(null); setSelectedMusicUrl(''); setSelectedMusicTitle(''); if (musicInputRef.current) musicInputRef.current.value = ''; }} className="rounded-lg p-2 text-slate-400" aria-label="إزالة الموسيقى"><X className="h-4 w-4" /></button>}
-          {(selectedMusicFile || selectedMusicUrl) && <div className="grid w-full grid-cols-2 gap-3 pt-2 text-[10px] text-slate-300">
-            <label className="flex flex-col gap-1">مستوى الموسيقى <input type="range" min="0" max="1" step="0.05" value={musicVolume} onChange={(event) => setMusicVolume(Number(event.target.value))} className="w-full accent-cyan-400" /></label>
-            <label className="flex flex-col gap-1">صوت الفيديو الأصلي <input type="range" min="0" max="1" step="0.05" value={originalAudioVolume} onChange={(event) => setOriginalAudioVolume(Number(event.target.value))} className="w-full accent-rose-400" /></label>
-          </div>}
-        </div>
-      )}
-
-      {isMusicLibraryOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="مكتبة الموسيقى">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/15 bg-[#101522] text-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 p-4"><div><h3 className="font-bold">مكتبة أصوات Tok Fxe</h3><p className="mt-1 text-[10px] text-slate-400">الأصوات المرفقة بمقاطع منشورة داخل التطبيق</p></div><button onClick={() => setIsMusicLibraryOpen(false)} className="rounded-full bg-white/10 p-2"><X className="h-4 w-4" /></button></div>
-            <div className="space-y-3 p-3">
-              <div className="flex gap-2"><input value={musicSearchQuery} onChange={(event) => setMusicSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleOpenMusicSearch(); }} placeholder="ابحث عن موسيقى أو فنان..." className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none" /><button onClick={() => void handleOpenMusicSearch()} disabled={isMusicSearching} className="rounded-xl bg-cyan-500 px-3 text-white disabled:opacity-50">{isMusicSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}</button></div>
-              <p className="text-[10px] leading-5 text-slate-400">نتائج مفتوحة من Openverse بترخيص CC0 أو Public Domain أو CC BY. تحقق من صفحة المصدر وحقوق المقطع قبل النشر التجاري؛ معلومات الترخيص قد تحتاج إلى مراجعة.</p>
-              {musicSearchError && <p className="text-xs text-rose-300">{musicSearchError}</p>}
-              <div className="max-h-[34vh] space-y-2 overflow-y-auto">
-                {musicSearchResults.map((track) => (
-                  <div key={track.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
-                    <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold">{track.title}</p><p className="truncate text-[10px] text-slate-400">{track.artist} · {track.license}</p></div><button onClick={() => chooseOpenMusic(track)} className="rounded-lg bg-cyan-500/20 px-3 py-2 text-[10px] font-bold text-cyan-100">اختيار</button></div>
-                    <audio controls preload="none" src={track.audioUrl} className="mt-2 h-8 w-full" />
-                    <a href={track.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 block truncate text-[10px] text-cyan-300 underline">المصدر والترخيص: {track.licenseUrl}</a>
-                  </div>
-                ))}
-                {musicSearchResults.length === 0 && !isMusicSearching && <p className="py-3 text-center text-[11px] text-slate-400">ابحث عن موسيقى للعثور على مقاطع مفتوحة.</p>}
-              </div>
-              <div className="border-t border-white/10 pt-3"><p className="mb-2 text-[10px] font-bold text-slate-300">أصوات Tok Fxe المنشورة</p>
-              {videos.filter((item) => Boolean(item.musicUrl)).map((item) => (
-                <button key={item.id} onClick={() => { setSelectedMusicFile(null); setSelectedOpenMusic(null); setSelectedMusicUrl(item.musicUrl || ''); setSelectedMusicTitle(item.musicTitle); setIsMusicLibraryOpen(false); showToast('تم اختيار الصوت من مكتبة Tok Fxe.'); }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-right hover:bg-white/10">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-400/15"><Music2 className="h-5 w-5 text-cyan-300" /></span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{item.musicTitle}</span><span className="mt-1 block truncate text-[10px] text-slate-400">{item.musicAuthor || item.creator.name}</span></span><Play className="h-4 w-4 text-cyan-300" />
-                </button>
-              ))}
-              {videos.every((item) => !item.musicUrl) && <div className="py-2 text-center text-[10px] text-slate-500">لا توجد أصوات منشورة بعد.</div>}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Control Bar or Post Drawer */}
+      {/* Bottom Control Bar or Post Drawer */}      {/* Bottom Control Bar or Post Drawer */}
       <div className="bg-[#07090E] p-4 border-t border-white/10 z-20">
         {!isReadyToPost ? (
           createMode === 'video' ? (
