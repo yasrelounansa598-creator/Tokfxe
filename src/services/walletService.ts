@@ -196,8 +196,14 @@ export async function sendWalletGift(
   giftId: string,
   receiverUid: string,
   quantity = 1,
+  streamUid?: string,
 ): Promise<GiftInventoryActionResult> {
-  const payload = await postInventoryAction(user, 'send', { giftId, receiverUid, quantity });
+  const payload = await postInventoryAction(user, 'send', {
+    giftId,
+    receiverUid,
+    quantity,
+    ...(streamUid ? { streamUid } : {}),
+  });
   const remainingQuantity = Number(payload.remainingQuantity);
   if (!Number.isSafeInteger(remainingQuantity) || remainingQuantity < 0) throw new Error('كمية الهدية المتبقية غير صالحة.');
   return { remainingQuantity };
