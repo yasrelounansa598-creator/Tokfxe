@@ -212,3 +212,16 @@ export async function closeLivePoll(
   );
   return result.poll;
 }
+
+
+export async function activateLiveGuestPublishing(
+  user: User,
+  streamUid: string,
+): Promise<void> {
+  await authenticatedRequest<{ canPublish: boolean }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/guests/publish`,
+    'POST',
+    {},
+  );
+}
