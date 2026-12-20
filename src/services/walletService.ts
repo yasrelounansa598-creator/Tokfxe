@@ -188,7 +188,7 @@ async function postInventoryAction(
   return payload as GiftInventoryActionResult;
 }
 
-export async function purchaseWalletGift(user: User, giftId: string, quantity = 1, idempotencyKey = crypto.randomUUID()): Promise<GiftInventoryActionResult> {
+export async function purchaseWalletGift(user: User, giftId: string, quantity = 1, idempotencyKey: string = crypto.randomUUID()): Promise<GiftInventoryActionResult> {
   const payload = await postInventoryAction(user, 'purchase', { giftId, quantity }, idempotencyKey);
   const coinBalance = Number(payload.coinBalance);
   if (!Number.isSafeInteger(coinBalance) || coinBalance < 0) throw new Error('رصيد العملات المستلم غير صالح.');
@@ -201,7 +201,7 @@ export async function sendWalletGift(
   receiverUid: string,
   quantity = 1,
   streamUid?: string,
-  idempotencyKey = crypto.randomUUID(),
+  idempotencyKey: string = crypto.randomUUID(),
 ): Promise<GiftInventoryActionResult> {
   const payload = await postInventoryAction(user, 'send', {
     giftId,
