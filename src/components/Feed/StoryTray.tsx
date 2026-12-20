@@ -17,7 +17,7 @@ export const StoryTray: React.FC = () => {
 
   useEffect(() => subscribeToActiveStories(setStories), []);
 
-  const groupedStories  const groupedStories = useMemo(() => {
+  const groupedStories = useMemo(() => {
     const groups = new Map<string, StoryItem[]>();
     stories.forEach((story) => {
       const group = groups.get(story.userId) || [];
@@ -27,7 +27,7 @@ export const StoryTray: React.FC = () => {
     return Array.from(groups.values()).map((items) => items[items.length - 1]);
   }, [stories]);
 
-  const handleCreate  const handleCreate = async (file?: File) => {
+  const handleCreate = async (file?: File) => {
     if (!file || !currentUser || !userProfile) return;
     const isVideo = file.type.startsWith('video/');
     if (!isVideo && !file.type.startsWith('image/')) {
