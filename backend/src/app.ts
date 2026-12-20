@@ -80,7 +80,7 @@ export function createApp(
   });
 
   app.use(createHealthRouter(deps.health ?? { checkDatabaseHealth }));
-  app.use('/api/music', createMusicRouter());
+  app.use('/api/music', createMusicRouter(firebaseAuth));
 
   app.get(
     '/api/auth/me',
