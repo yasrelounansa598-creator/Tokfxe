@@ -803,6 +803,8 @@ export function createLiveRouter(auth: Auth): Router {
         );
 
         if (!infoRes.rowCount || infoRes.rows[0].status !== 'live' || infoRes.rows[0].is_private) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(404).json({ error: 'البث غير موجود أو انتهى أو الحساب غير متزامن' });
           return;
         }
@@ -810,11 +812,13 @@ export function createLiveRouter(auth: Auth): Router {
         const info = infoRes.rows[0];
         const isHost = Number(info.host_id) === Number(info.user_id);
 
-        const banRes = await getPool().query(
+        const banRes = await client.query(
           'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
           [info.stream_id, info.user_id],
         );
         if (banRes.rowCount) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(403).json({ error: 'تم حظرك من التعليق في هذا البث' });
           return;
         }
@@ -853,6 +857,8 @@ export function createLiveRouter(auth: Auth): Router {
           if (lastCommentRes.rowCount) {
             const elapsedSec = (Date.now() - new Date(lastCommentRes.rows[0].created_at).getTime()) / 1000;
             if (elapsedSec < slowMode) {
+              await client.query('ROLLBACK');
+              transactionStarted = false;
               res.status(429).json({
                 error: `الوضع البطيء مفعّل: انتظر ${Math.ceil(slowMode - elapsedSec)} ثوانٍ قبل التعليق التالي.`,
               });
