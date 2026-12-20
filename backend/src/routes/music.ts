@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
-import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { requireAuth } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
