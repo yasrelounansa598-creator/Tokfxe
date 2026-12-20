@@ -147,7 +147,9 @@ export async function updateLiveKitHostScreenSharePermission(params: {
   allowScreenShare: boolean;
 }): Promise<void> {
   const config = getLiveKitConfig();
-  if (!config) return;
+  if (!config) {
+    throw new Error('LiveKit configuration is required to change active screen-share permissions');
+  }
 
   const {
     roomName,
@@ -161,6 +163,8 @@ export async function updateLiveKitHostScreenSharePermission(params: {
   } = params;
 
   try {
+    // LiveKit removes publications whose source is no longer permitted.
+    // Keep camera/microphone publishing while excluding both screen-share sources.
     await createRoomServiceClient(config).updateParticipant(roomName, `u_${userId}`, {
       metadata: JSON.stringify({
         role: 'host',
@@ -185,12 +189,13 @@ export async function updateLiveKitHostScreenSharePermission(params: {
       },
     });
   } catch (error) {
-    logger.warn('Failed to update LiveKit host screen-share permission', {
+    logger.error('Failed to update LiveKit host screen-share permission', {
       roomName,
       identity: `u_${userId}`,
       allowScreenShare,
       error: error instanceof Error ? error.message : 'UNKNOWN',
     });
+    throw error;
   }
 }
 
