@@ -210,7 +210,7 @@ export async function updateLiveKitParticipantPublishPermission(params: {
   canPublish: boolean;
 }): Promise<void> {
   const config = getLiveKitConfig();
-  if (!config) return;
+  if (!config) throw new Error('LIVEKIT_NOT_CONFIGURED');
 
   const {
     roomName,
@@ -241,12 +241,13 @@ export async function updateLiveKitParticipantPublishPermission(params: {
       },
     });
   } catch (error) {
-    logger.warn('Failed to update LiveKit participant permissions', {
+    logger.error('Failed to update LiveKit participant permissions', {
       roomName,
       identity: `u_${userId}`,
       canPublish,
       error: error instanceof Error ? error.message : 'UNKNOWN',
     });
+    throw error;
   }
 }
 
