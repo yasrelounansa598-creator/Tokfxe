@@ -234,8 +234,12 @@ export const LiveRoomView: React.FC = () => {
   // Live polls are synchronized through the LiveKit data channel.
   useEffect(() => {
     if (!liveKitRoom) return;
-    const handlePollData = (payload: Uint8Array, _participant: unknown, _kind: unknown, topic?: string) => {
+    const handlePollData = (payload: Uint8Array, participant: unknown, _kind: unknown, topic?: string) => {
       if (topic !== 'tokfxe-live-polls') return;
+      // Only the authenticated host participant may author poll lifecycle and
+      // vote events. Never trust arbitrary viewer data-channel publications.
+      const senderIdentity = (participant as { identity?: string } | undefined)?.identity;
+      if (!activeLiveRoom?.host?.id || senderIdentity !== activeLiveRoom.host.id) return;
       try {
         const message = JSON.parse(new TextDecoder().decode(payload)) as {
           type?: string; poll?: { id: string; question: string; options: string[]; votes?: number[]; voterIds?: string[] };
@@ -259,7 +263,7 @@ export const LiveRoomView: React.FC = () => {
     };
     liveKitRoom.on('dataReceived', handlePollData);
     return () => { liveKitRoom.off('dataReceived', handlePollData); };
-  }, [liveKitRoom]);
+  }, [liveKitRoom, activeLiveRoom?.host?.id]);
 
   const publishPollEvent = async (event: Record<string, unknown>) => {
     if (!liveKitRoom) { showToast('اتصال البث غير متاح حالياً.'); return; }
