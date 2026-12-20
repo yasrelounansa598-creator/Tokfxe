@@ -89,7 +89,8 @@ export const StoryTray: React.FC = () => {
         mediaType: isVideo ? 'video' : 'image',
         caption,
         ...(() => {
-          const musicUrl = selectedStoryOpenMusic?.audioUrl || uploadedMusic?.downloadUrl;
+          const candidateMusicUrl = selectedStoryOpenMusic?.audioUrl || uploadedMusic?.downloadUrl;
+          const musicUrl = candidateMusicUrl?.startsWith('https://') ? candidateMusicUrl : undefined;
           const musicTitle = storyMusicTitle.trim();
           return {
             ...(musicUrl ? { musicUrl } : {}),
