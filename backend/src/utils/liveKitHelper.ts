@@ -136,6 +136,64 @@ export async function broadcastLiveRoomEvent(
   }
 }
 
+export async function updateLiveKitHostScreenSharePermission(params: {
+  roomName: string;
+  userId: number;
+  firebaseUid: string;
+  username: string;
+  displayName: string;
+  photoUrl?: string | null;
+  streamUid: string;
+  allowScreenShare: boolean;
+}): Promise<void> {
+  const config = getLiveKitConfig();
+  if (!config) return;
+
+  const {
+    roomName,
+    userId,
+    firebaseUid,
+    username,
+    displayName,
+    photoUrl,
+    streamUid,
+    allowScreenShare,
+  } = params;
+
+  try {
+    await createRoomServiceClient(config).updateParticipant(roomName, `u_${userId}`, {
+      metadata: JSON.stringify({
+        role: 'host',
+        streamUid,
+        uid: firebaseUid,
+        username,
+        displayName: displayName || username,
+        photoUrl: photoUrl || '',
+      }),
+      permission: {
+        canPublish: true,
+        canSubscribe: true,
+        canPublishData: true,
+        canPublishSources: allowScreenShare
+          ? [
+              TrackSource.CAMERA,
+              TrackSource.MICROPHONE,
+              TrackSource.SCREEN_SHARE,
+              TrackSource.SCREEN_SHARE_AUDIO,
+            ]
+          : [TrackSource.CAMERA, TrackSource.MICROPHONE],
+      },
+    });
+  } catch (error) {
+    logger.warn('Failed to update LiveKit host screen-share permission', {
+      roomName,
+      identity: `u_${userId}`,
+      allowScreenShare,
+      error: error instanceof Error ? error.message : 'UNKNOWN',
+    });
+  }
+}
+
 export async function updateLiveKitParticipantPublishPermission(params: {
   roomName: string;
   userId: number;
