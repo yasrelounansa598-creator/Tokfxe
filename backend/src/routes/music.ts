@@ -1,8 +1,8 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/requireAuth.js';
-import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const searchSchema = z.object({
   q: z.string().trim().min(2).max(100),
@@ -30,10 +30,25 @@ const OPENVERSE_API = 'https://api.openverse.org/v1/audio/';
 
 const responseCache = new Map<string, { expiresAt: number; payload: { tracks: unknown[]; total: number; page: number } }>();
 
+// express-rate-limit is used directly here so automated security analysis can
+// verify that the authenticated Openverse search endpoint is rate limited.
+const musicSearchRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  keyGenerator: (_req, res) => (res.locals.authUser as { uid: string }).uid,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({
+      error: { code: 'RATE_LIMITED', message: 'تجاوزت عدد الطلبات المسموح. حاول مجدداً بعد قليل.' },
+    });
+  },
+});
+
 export function createMusicRouter(auth: Auth): Router {
   const router = Router();
   router.use(requireAuth(auth));
-  router.get('/search', userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }), async (req, res) => {
+  router.get('/search', musicSearchRateLimit, async (req, res) => {
     const parsed = searchSchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'اكتب كلمتين على الأقل للبحث عن الموسيقى.' });
