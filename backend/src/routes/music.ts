@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -32,8 +33,18 @@ const responseCache = new Map<string, { expiresAt: number; payload: { tracks: un
 
 export function createMusicRouter(auth: Auth): Router {
   const router = Router();
-  router.use(requireAuth(auth));
-  router.get('/search', userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }), async (req, res) => {
+  router.use(
+    requireAuth(auth),
+    rateLimit({
+      windowMs: 60_000,
+      limit: 20,
+      keyGenerator: (_req, res) => (res.locals.authUser as { uid: string }).uid,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+    }),
+    userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }),
+  );
+  router.get('/search', async (req, res) => {
     const parsed = searchSchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'اكتب كلمتين على الأقل للبحث عن الموسيقى.' });
