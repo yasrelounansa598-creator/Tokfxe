@@ -14,6 +14,7 @@ import {
   issueLiveKitParticipantToken,
   kickLiveKitParticipant,
   updateLiveKitParticipantPublishPermission,
+  updateLiveKitHostScreenSharePermission,
 } from '../utils/liveKitHelper.js';
 
 const safeUrlSchema = z
@@ -548,7 +549,8 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Host-only stream settings update
+  // Host-only stream settings update. Apply LiveKit permissions before
+  // committing the persisted setting, and serialize concurrent updates.
   router.patch('/streams/:streamUid/settings', async (req, res) => {
     const parsed = settingsSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -556,19 +558,28 @@ export function createLiveRouter(auth: Auth): Router {
       return;
     }
 
+    const client = await getPool().connect();
+    let transactionStarted = false;
     try {
       const user = currentUser(res);
-      const streamRes = await getPool().query(
+      await client.query('BEGIN');
+      transactionStarted = true;
+      const streamRes = await client.query(
         `SELECT s.id, s.room_name, s.allow_comments, s.comments_followers_only,
                 s.slow_mode_seconds, s.allow_gifts, s.allow_guest_requests,
-                s.allow_polls, s.allow_screen_share, s.play_together_mode
+                s.allow_polls, s.allow_screen_share, s.play_together_mode,
+                host.id AS host_user_id, host.firebase_uid AS host_uid,
+                host.username, host.display_name, host.photo_url
          FROM live_streams s
          JOIN users host ON host.id = s.host_id
-         WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'`,
+         WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'
+         FOR UPDATE OF s`,
         [req.params.streamUid, user.uid],
       );
 
       if (!streamRes.rowCount) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(403).json({ error: 'المضيف فقط يمكنه تعديل إعدادات البث' });
         return;
       }
@@ -576,20 +587,29 @@ export function createLiveRouter(auth: Auth): Router {
       const current = streamRes.rows[0];
       const nextSettings = {
         allowComments: parsed.data.allowComments ?? Boolean(current.allow_comments),
-        commentsFollowersOnly:
-          parsed.data.commentsFollowersOnly ?? Boolean(current.comments_followers_only),
+        commentsFollowersOnly: parsed.data.commentsFollowersOnly ?? Boolean(current.comments_followers_only),
         slowModeSeconds: parsed.data.slowModeSeconds ?? Number(current.slow_mode_seconds),
         allowGifts: parsed.data.allowGifts ?? Boolean(current.allow_gifts),
-        allowGuestRequests:
-          parsed.data.allowGuestRequests ?? Boolean(current.allow_guest_requests),
+        allowGuestRequests: parsed.data.allowGuestRequests ?? Boolean(current.allow_guest_requests),
         allowPolls: parsed.data.allowPolls ?? Boolean(current.allow_polls),
-        allowScreenShare:
-          parsed.data.allowScreenShare ?? Boolean(current.allow_screen_share),
-        playTogetherMode:
-          parsed.data.playTogetherMode ?? String(current.play_together_mode || 'none'),
+        allowScreenShare: parsed.data.allowScreenShare ?? Boolean(current.allow_screen_share),
+        playTogetherMode: parsed.data.playTogetherMode ?? String(current.play_together_mode || 'none'),
       };
 
-      await getPool().query(
+      if (nextSettings.allowScreenShare !== Boolean(current.allow_screen_share)) {
+        await updateLiveKitHostScreenSharePermission({
+          roomName: String(current.room_name),
+          userId: Number(current.host_user_id),
+          firebaseUid: String(current.host_uid),
+          username: String(current.username),
+          displayName: String(current.display_name || current.username),
+          photoUrl: current.photo_url ? String(current.photo_url) : '',
+          streamUid: req.params.streamUid,
+          allowScreenShare: nextSettings.allowScreenShare,
+        });
+      }
+
+      await client.query(
         `UPDATE live_streams
          SET allow_comments = $1,
              comments_followers_only = $2,
@@ -601,26 +621,29 @@ export function createLiveRouter(auth: Auth): Router {
              play_together_mode = $8
          WHERE id = $9`,
         [
-          nextSettings.allowComments,
-          nextSettings.commentsFollowersOnly,
-          nextSettings.slowModeSeconds,
-          nextSettings.allowGifts,
-          nextSettings.allowGuestRequests,
-          nextSettings.allowPolls,
-          nextSettings.allowScreenShare,
-          nextSettings.playTogetherMode,
-          current.id,
+          nextSettings.allowComments, nextSettings.commentsFollowersOnly,
+          nextSettings.slowModeSeconds, nextSettings.allowGifts,
+          nextSettings.allowGuestRequests, nextSettings.allowPolls,
+          nextSettings.allowScreenShare, nextSettings.playTogetherMode, current.id,
         ],
       );
+      await client.query('COMMIT');
+      transactionStarted = false;
 
       await broadcastLiveRoomEvent(String(current.room_name), 'tokfxe_settings', {
         streamUid: req.params.streamUid,
         settings: nextSettings,
       });
-
       res.json({ settings: nextSettings });
-    } catch {
+    } catch (error) {
+      if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+      logger.error('Live settings update failed', {
+        streamUid: req.params.streamUid,
+        error: error instanceof Error ? error.message : 'UNKNOWN',
+      });
       res.status(500).json({ error: 'تعذر تحديث إعدادات البث' });
+    } finally {
+      client.release();
     }
   });
 
