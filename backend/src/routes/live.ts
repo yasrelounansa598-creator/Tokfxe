@@ -1310,17 +1310,30 @@ export function createLiveRouter(auth: Auth): Router {
       const isHost = row.host_uid === user.uid;
       const isTarget = targetUid === user.uid;
 
-      if (!(isHost || (isTarget && row.direction === 'invite'))) {
-        res.status(403).json({ error: 'غير مصرح لك بقبول هذه الدعوة' });
+      const canHostAcceptRequest =
+        isHost && row.direction === 'request' && row.guest_status === 'pending';
+      const canTargetAcceptInvite =
+        isTarget && row.direction === 'invite' && row.guest_status === 'pending';
+
+      if (!(canHostAcceptRequest || canTargetAcceptInvite)) {
+        res.status(409).json({ error: 'هذه الدعوة لم تعد معلّقة أو لم تعد صالحة للقبول' });
         return;
       }
 
-      await getPool().query(
+      // Conditional transition makes acceptance one-way: a removed/rejected guest
+      // cannot reuse an old invite, and concurrent accept requests cannot both win.
+      const accepted = await getPool().query(
         `UPDATE live_stream_guests
          SET status = 'accepted', updated_at = NOW()
-         WHERE stream_id = $1 AND user_id = $2`,
-        [row.stream_id, row.target_user_id],
+         WHERE stream_id = $1 AND user_id = $2
+           AND direction = $3 AND status = 'pending'
+         RETURNING user_id`,
+        [row.stream_id, row.target_user_id, row.direction],
       );
+      if (!accepted.rowCount) {
+        res.status(409).json({ error: 'تمت معالجة طلب الضيف مسبقاً' });
+        return;
+      }
 
       await updateLiveKitParticipantPublishPermission({
         roomName: String(row.room_name),
