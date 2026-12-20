@@ -1428,7 +1428,7 @@ export function createLiveRouter(auth: Auth): Router {
       if (transactionCommitted) {
         logger.warn('Guest acceptance committed but post-commit notification failed', {
           streamUid: req.params.streamUid,
-          targetUid,
+          targetUid: String(req.params.targetUid || ''),
           error: error instanceof Error ? error.message : 'UNKNOWN',
         });
         res.json({ accepted: true });
