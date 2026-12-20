@@ -65,6 +65,7 @@ export const LiveRoomView: React.FC = () => {
   const liveMusicAudioRef = useRef<HTMLAudioElement | null>(null);
   const liveMusicContextRef = useRef<AudioContext | null>(null);
   const liveMusicTrackRef = useRef<MediaStreamTrack | null>(null);
+  const liveMusicObjectUrlRef = useRef<string | null>(null);
 
   const [chatText, setChatText] = useState('');
   const [floatingHearts, setFloatingHearts] = useState<FloatingHeartItem[]>([]);
@@ -94,6 +95,10 @@ export const LiveRoomView: React.FC = () => {
       liveMusicAudioRef.current.src = '';
       liveMusicAudioRef.current = null;
     }
+    if (liveMusicObjectUrlRef.current) {
+      URL.revokeObjectURL(liveMusicObjectUrlRef.current);
+      liveMusicObjectUrlRef.current = null;
+    }
     await liveMusicContextRef.current?.close().catch(() => undefined);
     liveMusicContextRef.current = null;
     setIsLiveMusicPlaying(false);
@@ -111,7 +116,9 @@ export const LiveRoomView: React.FC = () => {
 
     try {
       await stopLiveMusic();
-      const audio = new Audio(URL.createObjectURL(file));
+      const objectUrl = URL.createObjectURL(file);
+      liveMusicObjectUrlRef.current = objectUrl;
+      const audio = new Audio(objectUrl);
       audio.loop = true;
       audio.preload = 'auto';
       const context = new AudioContext();
@@ -211,6 +218,9 @@ export const LiveRoomView: React.FC = () => {
     if (track && liveKitRoom) void liveKitRoom.localParticipant.unpublishTrack(track).catch(() => undefined);
     track?.stop();
     liveMusicAudioRef.current?.pause();
+    if (liveMusicAudioRef.current) liveMusicAudioRef.current.src = '';
+    if (liveMusicObjectUrlRef.current) URL.revokeObjectURL(liveMusicObjectUrlRef.current);
+    liveMusicObjectUrlRef.current = null;
     void liveMusicContextRef.current?.close().catch(() => undefined);
   }, [liveKitRoom, activeLiveRoom?.host?.id, activeLiveRoom?.streamUid]);
 
@@ -336,18 +346,21 @@ export const LiveRoomView: React.FC = () => {
     }
     if (!isBroadcasting || !liveKitRoom) { showToast('مشاركة الشاشة متاحة لصاحب البث فقط.'); return; }
     if (!navigator.mediaDevices?.getDisplayMedia) { showToast('متصفحك أو هاتفك لا يدعم مشاركة الشاشة.'); return; }
+    let captureStream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      const track = stream.getVideoTracks()[0];
+      captureStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const track = captureStream.getVideoTracks()[0];
       if (!track) throw new Error('SCREEN_TRACK_MISSING');
       track.onended = () => {
         setScreenShareStream(null);
         void liveKitRoom.localParticipant.unpublishTrack(track).catch(() => undefined);
       };
       await liveKitRoom.localParticipant.publishTrack(track, { source: Track.Source.ScreenShare });
-      setScreenShareStream(stream);
+      setScreenShareStream(captureStream);
       showToast('بدأت مشاركة الشاشة مع مشاهدي البث.');
     } catch (error) {
+      captureStream?.getTracks().forEach((item) => item.stop());
+      setScreenShareStream(null);
       console.warn('[Tok Fxe Live] Screen share unavailable:', error);
       showToast(error instanceof Error && error.name === 'NotAllowedError' ? 'ألغيت مشاركة الشاشة.' : 'تعذر بدء مشاركة الشاشة على هذا الجهاز.');
     }
