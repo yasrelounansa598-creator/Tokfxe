@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
-import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { requireAuth } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const searchSchema = z.object({
