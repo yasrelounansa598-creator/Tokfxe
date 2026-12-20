@@ -76,7 +76,7 @@ export async function issueLiveKitParticipantToken(params: {
   });
 
   token.metadata = JSON.stringify({
-    role,
+    role: role === 'guest' ? 'viewer' : role,
     streamUid,
     uid: firebaseUid,
     username,
@@ -84,7 +84,9 @@ export async function issueLiveKitParticipantToken(params: {
     photoUrl: photoUrl || '',
   });
 
-  const canPublish = role === 'host' || role === 'guest';
+  // Guest JWTs are viewer-only. Publishing is granted only after a server-side
+  // membership check on the connected participant, so stale JWTs cannot restore it.
+  const canPublish = role === 'host';
   const canPublishSources: TrackSource[] =
     role === 'host'
       ? allowScreenShare
@@ -95,9 +97,7 @@ export async function issueLiveKitParticipantToken(params: {
             TrackSource.SCREEN_SHARE_AUDIO,
           ]
         : [TrackSource.CAMERA, TrackSource.MICROPHONE]
-      : role === 'guest'
-        ? [TrackSource.CAMERA, TrackSource.MICROPHONE]
-        : [];
+      : [];
 
   token.addGrant({
     roomJoin: true,
@@ -199,6 +199,26 @@ export async function updateLiveKitHostScreenSharePermission(params: {
     });
     throw error;
   }
+}
+
+export async function updateLiveKitParticipantPublishPermissionIfPresent(params: {
+  roomName: string;
+  userId: number;
+  firebaseUid: string;
+  username: string;
+  displayName: string;
+  photoUrl?: string | null;
+  streamUid: string;
+  canPublish: boolean;
+}): Promise<boolean> {
+  const config = getLiveKitConfig();
+  if (!config) throw new Error('LIVEKIT_NOT_CONFIGURED');
+  const participants = await createRoomServiceClient(config).listParticipants(params.roomName);
+  if (!participants.some((participant) => participant.identity === `u_${params.userId}`)) {
+    return false;
+  }
+  await updateLiveKitParticipantPublishPermission(params);
+  return true;
 }
 
 export async function updateLiveKitParticipantPublishPermission(params: {
