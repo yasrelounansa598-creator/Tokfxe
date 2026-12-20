@@ -31,20 +31,17 @@ const OPENVERSE_API = 'https://api.openverse.org/v1/audio/';
 
 export function createMusicRouter(auth: Auth): Router {
   const router = Router();
-  router.use(
-    // Apply a standard network-level limiter before authentication so the
-    // endpoint is protected even against repeated unauthenticated requests.
+  router.get(
+    '/search',
     rateLimit({
       windowMs: 60_000,
-      limit: 20,
+      limit: 120,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
     }),
     requireAuth(auth),
     userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }),
-  );
-
-  router.get('/search', async (req, res) => {
+    async (req, res) => {
     const parsed = searchSchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'اكتب كلمتين على الأقل للبحث عن الموسيقى.' });
@@ -93,7 +90,8 @@ export function createMusicRouter(auth: Auth): Router {
     } catch (error) {
       res.status(502).json({ error: 'تعذر الاتصال بمكتبة الموسيقى المفتوحة.' });
     }
-  });
+    },
+  );
 
   return router;
 }
