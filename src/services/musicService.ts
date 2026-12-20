@@ -26,10 +26,10 @@ export async function searchOpenMusic(query: string, page = 1): Promise<OpenMusi
   if (!base) throw new Error('خادم Tok Fxe غير مضبوط للبحث في مكتبة الموسيقى.');
   const user = auth?.currentUser;
   if (!user) throw new Error('سجّل الدخول للبحث في مكتبة الموسيقى.');
-  const token = await user.getIdToken();
+  const idToken = await user.getIdToken();
   const response = await fetch(
     `${base}/api/music/search?q=${encodeURIComponent(query)}&page=${page}`,
-    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${idToken}` } },
   );
   const payload = await response.json().catch(() => null) as
     | { tracks?: OpenMusicTrack[]; error?: string }

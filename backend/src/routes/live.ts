@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -15,7 +14,6 @@ import {
   issueLiveKitParticipantToken,
   kickLiveKitParticipant,
   updateLiveKitParticipantPublishPermission,
-  updateLiveKitParticipantPublishPermissionIfPresent,
   updateLiveKitHostScreenSharePermission,
 } from '../utils/liveKitHelper.js';
 
@@ -598,6 +596,8 @@ export function createLiveRouter(auth: Auth): Router {
         playTogetherMode: parsed.data.playTogetherMode ?? String(current.play_together_mode || 'none'),
       };
 
+      // Apply LiveKit's source-level revocation first. If LiveKit rejects it,
+      // leave the database setting unchanged so the host can retry safely.
       if (nextSettings.allowScreenShare !== Boolean(current.allow_screen_share)) {
         await updateLiveKitHostScreenSharePermission({
           roomName: String(current.room_name),
@@ -836,10 +836,10 @@ export function createLiveRouter(auth: Auth): Router {
         const user = currentUser(res);
         await client.query('BEGIN');
         transactionStarted = true;
+        // Serialize comment admission for this stream so slow-mode checks cannot race.
         const infoRes = await client.query(
           `SELECT s.id AS stream_id, s.room_name, s.host_id, s.status, s.is_private,
                   s.allow_comments, s.comments_followers_only, s.slow_mode_seconds,
-                  host.firebase_uid AS host_uid,
                   u.id AS user_id, u.username, u.display_name, u.photo_url
            FROM live_streams s
            JOIN users host ON host.id = s.host_id
@@ -858,6 +858,7 @@ export function createLiveRouter(auth: Auth): Router {
 
         const info = infoRes.rows[0];
         const isHost = Number(info.host_id) === Number(info.user_id);
+
         const banRes = await client.query(
           'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
           [info.stream_id, info.user_id],
@@ -877,12 +878,17 @@ export function createLiveRouter(auth: Auth): Router {
         }
 
         if (!isHost && info.comments_followers_only) {
-          const follow = await getFirestore().collection('follows')
-            .doc(`${user.uid}_${info.host_uid}`).get();
-          if (!follow.exists || follow.get('status') !== 'active') {
+          const followRes = await client.query(
+            `SELECT 1
+             FROM follows f
+             JOIN users follower ON follower.id = f.follower_id
+             WHERE follower.id = $1 AND f.following_id = $2 AND f.status = 'active'`,
+            [info.user_id, info.host_id],
+          );
+          if (!followRes.rowCount) {
             await client.query('ROLLBACK');
             transactionStarted = false;
-            res.status(403).json({ error: 'التعليقات متاحة لمتابعي المضيف فقط' });
+            res.status(403).json({ error: 'التعليقات متاحة لمتابعي المضيف فقط.' });
             return;
           }
         }
@@ -917,6 +923,9 @@ export function createLiveRouter(auth: Auth): Router {
         await client.query('COMMIT');
         transactionStarted = false;
 
+        await client.query('COMMIT');
+        transactionStarted = false;
+
         const commentPayload = {
           id: inserted.rows[0].id,
           text: inserted.rows[0].text,
@@ -936,12 +945,8 @@ export function createLiveRouter(auth: Auth): Router {
           comment: commentPayload,
         });
         res.status(201).json({ comment: commentPayload });
-      } catch (error) {
+      } catch {
         if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
-        logger.error('Live comment creation failed', {
-          streamUid: req.params.streamUid,
-          error: error instanceof Error ? error.message : 'UNKNOWN',
-        });
         res.status(500).json({ error: 'تعذر حفظ التعليق' });
       } finally {
         client.release();
@@ -1140,7 +1145,7 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Vote on an active poll. Locking the poll row serializes votes with host closure.
+  // Vote on an active live poll. Locking the poll row serializes votes with host closure.
   router.post(
     '/streams/:streamUid/polls/:pollUid/vote',
     userRateLimit({ scope: 'live-poll-vote', maxRequests: 20, windowMs: 60_000 }),
@@ -1226,12 +1231,8 @@ export function createLiveRouter(auth: Auth): Router {
           });
         }
         res.json({ poll });
-      } catch (error) {
+      } catch {
         if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
-        logger.error('Live poll vote failed', {
-          streamUid: req.params.streamUid,
-          error: error instanceof Error ? error.message : 'UNKNOWN',
-        });
         res.status(500).json({ error: 'تعذر تسجيل صوتك' });
       } finally {
         client.release();
@@ -1239,34 +1240,44 @@ export function createLiveRouter(auth: Auth): Router {
     },
   );
 
-  // Close live poll (host only)
+  // Close live poll (host only), using the same row lock as voting.
   router.post('/streams/:streamUid/polls/:pollUid/close', async (req, res) => {
+    const client = await getPool().connect();
+    let transactionStarted = false;
     try {
       const user = currentUser(res);
-      const result = await getPool().query(
-        `UPDATE live_stream_polls p
-         SET status = 'closed', closed_at = NOW()
-         FROM live_streams s
+      await client.query('BEGIN');
+      transactionStarted = true;
+      const lookup = await client.query(
+        `SELECT p.id AS poll_id, p.stream_id, s.room_name, host.id AS host_user_id
+         FROM live_stream_polls p
+         JOIN live_streams s ON s.id = p.stream_id
          JOIN users host ON host.id = s.host_id
-         WHERE p.stream_id = s.id
-           AND s.stream_uid = $1
-           AND p.poll_uid = $2
-           AND host.firebase_uid = $3
-         RETURNING s.id AS stream_id, s.room_name, host.id AS host_user_id`,
+         WHERE s.stream_uid = $1 AND p.poll_uid = $2 AND host.firebase_uid = $3
+         FOR UPDATE OF p`,
         [req.params.streamUid, req.params.pollUid, user.uid],
       );
 
-      if (!result.rowCount) {
+      if (!lookup.rowCount) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(403).json({ error: 'المضيف فقط يمكنه إغلاق التصويت' });
         return;
       }
 
-      const poll = await buildPollPayload(
-        Number(result.rows[0].stream_id),
-        Number(result.rows[0].host_user_id),
+      const row = lookup.rows[0];
+      await client.query(
+        `UPDATE live_stream_polls
+         SET status = 'closed', closed_at = COALESCE(closed_at, NOW())
+         WHERE id = $1 AND status = 'active'`,
+        [row.poll_id],
       );
+      await client.query('COMMIT');
+      transactionStarted = false;
+
+      const poll = await buildPollPayload(Number(row.stream_id), Number(row.host_user_id));
       if (poll) {
-        await broadcastLiveRoomEvent(String(result.rows[0].room_name), 'tokfxe_poll', {
+        await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_poll', {
           streamUid: req.params.streamUid,
           poll: { ...poll, myVoteOptionId: null },
         });
@@ -1274,7 +1285,10 @@ export function createLiveRouter(auth: Auth): Router {
 
       res.json({ poll });
     } catch {
+      if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
       res.status(500).json({ error: 'تعذر إغلاق التصويت' });
+    } finally {
+      client.release();
     }
   });
 
@@ -1389,8 +1403,6 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // A guest JWT never grants publishing. After connecting as a viewer, the
-  // guest must exchange accepted membership for a server-side permission upgrade.
   router.post(
     '/streams/:streamUid/guests/publish',
     userRateLimit({ scope: 'live-guest-publish', maxRequests: 12, windowMs: 60_000 }),
@@ -1446,8 +1458,8 @@ export function createLiveRouter(auth: Auth): Router {
     },
   );
 
-  // Accept a pending guest request/invite. Lock the row and apply LiveKit
-  // permission before committing acceptance, so removed guests cannot re-enter.
+
+  // Accept guest request/invite while holding the guest row lock through the LiveKit update.
   router.post('/streams/:streamUid/guests/:targetUid/accept', async (req, res) => {
     const client = await getPool().connect();
     let transactionStarted = false;
@@ -1479,32 +1491,36 @@ export function createLiveRouter(auth: Auth): Router {
       const row = lookup.rows[0];
       const isHost = row.host_uid === user.uid;
       const isTarget = targetUid === user.uid;
-      const canApproveRequest = isHost && row.direction === 'request' && row.guest_status === 'pending';
-      const canAcceptInvite = isTarget && row.direction === 'invite' && row.guest_status === 'pending';
-      if (!(canApproveRequest || canAcceptInvite)) {
+      const canHostAcceptRequest =
+        isHost && row.direction === 'request' && row.guest_status === 'pending';
+      const canTargetAcceptInvite =
+        isTarget && row.direction === 'invite' && row.guest_status === 'pending';
+
+      if (!(canHostAcceptRequest || canTargetAcceptInvite)) {
         await client.query('ROLLBACK');
         transactionStarted = false;
-        res.status(403).json({ error: 'هذه الدعوة لم تعد معلّقة أو لا تملك صلاحية قبولها' });
+        res.status(409).json({ error: 'هذه الدعوة لم تعد معلّقة أو لم تعد صالحة للقبول' });
         return;
       }
 
       const accepted = await client.query(
         `UPDATE live_stream_guests
          SET status = 'accepted', updated_at = NOW()
-         WHERE stream_id = $1 AND user_id = $2 AND status = 'pending'
+         WHERE stream_id = $1 AND user_id = $2
+           AND direction = $3 AND status = 'pending'
          RETURNING user_id`,
-        [row.stream_id, row.target_user_id],
+        [row.stream_id, row.target_user_id, row.direction],
       );
       if (!accepted.rowCount) {
         await client.query('ROLLBACK');
         transactionStarted = false;
-        res.status(409).json({ error: 'تم تغيير حالة طلب الضيف؛ حدّث القائمة وحاول مجدداً.' });
+        res.status(409).json({ error: 'تمت معالجة طلب الضيف مسبقاً' });
         return;
       }
 
-      // If the invitee is already connected, upgrade them now. Otherwise their
-      // viewer-only JWT is safe; they will request the upgrade after connecting.
-      await updateLiveKitParticipantPublishPermissionIfPresent({
+      // Keep the row lock until LiveKit has received the matching permission,
+      // preventing a concurrent removal from being overwritten by a late grant.
+      await updateLiveKitParticipantPublishPermission({
         roomName: String(row.room_name),
         userId: Number(row.target_user_id),
         firebaseUid: targetUid,
@@ -1523,20 +1539,15 @@ export function createLiveRouter(auth: Auth): Router {
         guests,
       });
       res.json({ accepted: true, guests });
-    } catch (error) {
+    } catch {
       if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
-      logger.error('Guest acceptance failed', {
-        streamUid: req.params.streamUid,
-        error: error instanceof Error ? error.message : 'UNKNOWN',
-      });
       res.status(500).json({ error: 'تعذر قبول الضيف' });
     } finally {
       client.release();
     }
   });
 
-  // Remove/reject a guest. Revoke LiveKit publishing before committing
-  // the removed state so a failed revocation never reports a successful removal.
+  // Remove/reject guest while holding the same row lock through LiveKit revocation.
   router.post('/streams/:streamUid/guests/:targetUid/remove', async (req, res) => {
     const client = await getPool().connect();
     let transactionStarted = false;
@@ -1573,9 +1584,13 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
-      // If connected, revoke and disconnect. If offline, the old JWT is still
-      // viewer-only and the membership check below prevents a later upgrade.
-      const participantWasPresent = await updateLiveKitParticipantPublishPermissionIfPresent({
+      await client.query(
+        `UPDATE live_stream_guests
+         SET status = 'removed', updated_at = NOW()
+         WHERE stream_id = $1 AND user_id = $2`,
+        [row.stream_id, row.target_user_id],
+      );
+      await updateLiveKitParticipantPublishPermission({
         roomName: String(row.room_name),
         userId: Number(row.target_user_id),
         firebaseUid: targetUid,
@@ -1585,16 +1600,6 @@ export function createLiveRouter(auth: Auth): Router {
         streamUid: req.params.streamUid,
         canPublish: false,
       });
-      if (participantWasPresent) {
-        await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
-      }
-
-      await client.query(
-        `UPDATE live_stream_guests
-         SET status = 'removed', updated_at = NOW()
-         WHERE stream_id = $1 AND user_id = $2`,
-        [row.stream_id, row.target_user_id],
-      );
       await client.query('COMMIT');
       transactionStarted = false;
 
@@ -1604,13 +1609,9 @@ export function createLiveRouter(auth: Auth): Router {
         guests,
       });
       res.json({ removed: true, guests });
-    } catch (error) {
+    } catch {
       if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
-      logger.error('Guest removal failed', {
-        streamUid: req.params.streamUid,
-        error: error instanceof Error ? error.message : 'UNKNOWN',
-      });
-      res.status(500).json({ error: 'تعذر إزالة الضيف' });
+      res.status(500).json({ error: 'تعذر إزالة هذا الضيف' });
     } finally {
       client.release();
     }

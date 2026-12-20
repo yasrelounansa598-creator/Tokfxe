@@ -70,13 +70,11 @@ export async function issueLiveKitParticipantToken(params: {
   const token = new AccessToken(config.apiKey, config.apiSecret, {
     identity: `u_${userId}`,
     name: displayName || username,
-    // Guest JWTs carry viewer-only grants, so a stale token cannot restore
-    // publishing; the server rechecks membership before every permission upgrade.
     ttl: '15m',
   });
 
   token.metadata = JSON.stringify({
-    role: role === 'guest' ? 'viewer' : role,
+    role,
     streamUid,
     uid: firebaseUid,
     username,
@@ -84,8 +82,6 @@ export async function issueLiveKitParticipantToken(params: {
     photoUrl: photoUrl || '',
   });
 
-  // Guest JWTs are viewer-only. Publishing is granted only after a server-side
-  // membership check on the connected participant, so stale JWTs cannot restore it.
   const canPublish = role === 'host';
   const canPublishSources: TrackSource[] =
     role === 'host'
@@ -199,26 +195,6 @@ export async function updateLiveKitHostScreenSharePermission(params: {
     });
     throw error;
   }
-}
-
-export async function updateLiveKitParticipantPublishPermissionIfPresent(params: {
-  roomName: string;
-  userId: number;
-  firebaseUid: string;
-  username: string;
-  displayName: string;
-  photoUrl?: string | null;
-  streamUid: string;
-  canPublish: boolean;
-}): Promise<boolean> {
-  const config = getLiveKitConfig();
-  if (!config) throw new Error('LIVEKIT_NOT_CONFIGURED');
-  const participants = await createRoomServiceClient(config).listParticipants(params.roomName);
-  if (!participants.some((participant) => participant.identity === `u_${params.userId}`)) {
-    return false;
-  }
-  await updateLiveKitParticipantPublishPermission(params);
-  return true;
 }
 
 export async function updateLiveKitParticipantPublishPermission(params: {

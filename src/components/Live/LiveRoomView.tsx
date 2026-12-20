@@ -21,7 +21,7 @@ import {
   Play,
   Music2,
 } from 'lucide-react';
-import { Track } from 'livekit-client';
+import { RoomEvent, Track } from 'livekit-client';
 import { useApp } from '../../context/AppContext';
 import { GiftDrawer } from './GiftDrawer';
 import { InviteCoHostDrawer } from './InviteCoHostDrawer';
@@ -258,28 +258,14 @@ export const LiveRoomView: React.FC = () => {
     }
   }, [currentUser, activeLiveRoom?.streamUid, toActivePoll]);
 
-  // Load the persisted active poll on entry/reconnect so late viewers see it.
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentUser || !activeLiveRoom?.streamUid) {
-      setActivePoll(null);
-      return;
-    }
-    void fetchLiveRoomState(currentUser, activeLiveRoom.streamUid)
-      .then((state) => {
-        if (!cancelled) setActivePoll(toActivePoll(state.activePoll));
-      })
-      .catch((error) => {
-        if (!cancelled) console.warn('[Tok Fxe Live] Active poll load failed:', error);
-      });
-    return () => { cancelled = true; };
-  }, [currentUser, activeLiveRoom?.streamUid, toActivePoll]);
-
-  // Only server-originated LiveKit events may trigger a state refresh.
+  // Load persisted poll state for late joiners and after reconnects.
   useEffect(() => {
     if (!liveKitRoom || !currentUser || !activeLiveRoom?.streamUid) return;
     const streamUid = activeLiveRoom.streamUid;
+    void refreshActivePoll();
+    liveKitRoom.on(RoomEvent.Reconnected, refreshActivePoll);
     const handlePollData = (payload: Uint8Array, participant: unknown, _kind: unknown, topic?: string) => {
+      // Only accept room-service broadcasts; client-originated data is untrusted.
       if (topic !== 'tokfxe_poll' || participant) return;
       try {
         const message = JSON.parse(new TextDecoder().decode(payload)) as { streamUid?: string };
@@ -289,8 +275,12 @@ export const LiveRoomView: React.FC = () => {
       }
     };
     liveKitRoom.on('dataReceived', handlePollData);
-    return () => { liveKitRoom.off('dataReceived', handlePollData); };
+    return () => {
+      liveKitRoom.off('dataReceived', handlePollData);
+      liveKitRoom.off(RoomEvent.Reconnected, refreshActivePoll);
+    };
   }, [liveKitRoom, currentUser, activeLiveRoom?.streamUid, refreshActivePoll]);
+
 
   const startPoll = async () => {
     const question = pollQuestion.trim();

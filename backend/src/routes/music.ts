@@ -1,9 +1,8 @@
 import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
+import { z } from 'zod';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
-import rateLimit from 'express-rate-limit';
-import { z } from 'zod';
 
 const searchSchema = z.object({
   q: z.string().trim().min(2).max(100),
@@ -29,19 +28,12 @@ type OpenverseAudio = {
 const ALLOWED_LICENSES = new Set(['cc0', 'pdm', 'by']);
 const OPENVERSE_API = 'https://api.openverse.org/v1/audio/';
 
+const responseCache = new Map<string, { expiresAt: number; payload: { tracks: unknown[]; total: number; page: number } }>();
+
 export function createMusicRouter(auth: Auth): Router {
   const router = Router();
-  router.get(
-    '/search',
-    rateLimit({
-      windowMs: 60_000,
-      max: 120,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-    }),
-    requireAuth(auth),
-    userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }),
-    async (req, res) => {
+  router.use(requireAuth(auth));
+  router.get('/search', userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }), async (req, res) => {
     const parsed = searchSchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'اكتب كلمتين على الأقل للبحث عن الموسيقى.' });
@@ -49,6 +41,14 @@ export function createMusicRouter(auth: Auth): Router {
     }
 
     try {
+      const cacheKey = `${parsed.data.q.toLowerCase()}:${parsed.data.page}`;
+      const cached = responseCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Cache-Control', 'private, max-age=60');
+        res.json(cached.payload);
+        return;
+      }
+
       const url = new URL(OPENVERSE_API);
       url.searchParams.set('q', parsed.data.q);
       url.searchParams.set('page', String(parsed.data.page));
@@ -68,7 +68,7 @@ export function createMusicRouter(auth: Auth): Router {
       const payload = await response.json() as { results?: OpenverseAudio[]; result_count?: number };
       const tracks = (payload.results ?? [])
         .filter((track) => ALLOWED_LICENSES.has(String(track.license).toLowerCase()))
-        .filter((track) => /^https?:\/\//i.test(track.url) && /^https?:\/\//i.test(track.foreign_landing_url))
+        .filter((track) => /^https:\/\//i.test(track.url) && /^https:\/\//i.test(track.foreign_landing_url))
         .map((track) => ({
           id: track.id,
           title: track.title,
@@ -85,13 +85,18 @@ export function createMusicRouter(auth: Auth): Router {
           licenseReviewRequired: true,
         }));
 
-      res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
-      res.json({ tracks, total: payload.result_count ?? tracks.length, page: parsed.data.page });
+      const result = { tracks, total: payload.result_count ?? tracks.length, page: parsed.data.page };
+      if (responseCache.size >= 500) {
+        const oldestKey = responseCache.keys().next().value;
+        if (oldestKey) responseCache.delete(oldestKey);
+      }
+      responseCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, payload: result });
+      res.setHeader('Cache-Control', 'private, max-age=60');
+      res.json(result);
     } catch (error) {
       res.status(502).json({ error: 'تعذر الاتصال بمكتبة الموسيقى المفتوحة.' });
     }
-    },
-  );
+  });
 
   return router;
 }

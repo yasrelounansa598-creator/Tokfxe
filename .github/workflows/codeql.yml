@@ -129,7 +129,26 @@ jobs:
       if: matrix.language == 'java-kotlin'
       shell: bash
       run: |
-        gradle -p android --no-daemon --stacktrace assembleDebug
+        # Maven Central occasionally returns transient HTTP 429 responses.
+        # Retry only dependency-rate-limit/server errors; fail immediately on real build errors.
+        for attempt in 1 2 3; do
+          log_file="$RUNNER_TEMP/codeql-android-build-$attempt.log"
+          set +e
+          gradle -p android --no-daemon --stacktrace assembleDebug 2>&1 | tee "$log_file"
+          build_status=${PIPESTATUS[0]}
+          set -e
+          if [ "$build_status" -eq 0 ]; then
+            exit 0
+          fi
+          if ! grep -Eqi 'HTTP.*(429|5[0-9][0-9])|status code (429|5[0-9][0-9])|Too Many Requests' "$log_file"; then
+            exit "$build_status"
+          fi
+          if [ "$attempt" -lt 3 ]; then
+            echo "Transient Maven/Gradle repository error; retrying in $((attempt * 30)) seconds."
+            sleep $((attempt * 30))
+          fi
+        done
+        exit 1
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4

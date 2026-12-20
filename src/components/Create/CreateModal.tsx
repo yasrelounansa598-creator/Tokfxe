@@ -312,15 +312,18 @@ export const CreateModal: React.FC = () => {
     }
 
     let stream: MediaStream | null = cameraStream;
+    let microphoneStream: MediaStream | null = null;
 
     try {
-      // Reuse the active camera preview. Photo mode may have acquired video
-      // without audio, so acquire only the missing microphone track on demand.
-      if (!stream || !stream.getVideoTracks().some((track) => track.readyState === 'live')) {
+      if (!stream || !stream.getVideoTracks().length) {
         throw new Error('CAMERA_STREAM_NOT_READY');
       }
+
+      // Keep the initial preview camera-only. Request microphone access only
+      // when the user explicitly starts recording, then combine its audio
+      // track with the already-authorized camera video track.
       if (!stream.getAudioTracks().some((track) => track.readyState === 'live')) {
-        const audioOnly = await navigator.mediaDevices.getUserMedia({
+        microphoneStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
@@ -328,19 +331,15 @@ export const CreateModal: React.FC = () => {
           },
           video: false,
         });
-        // The permission prompt may resolve after the create screen unmounts.
-        // Release the newly granted microphone instead of starting a recorder.
+        // The permission prompt may resolve after the modal has unmounted.
+        // Never start a recorder in that case; release the newly granted mic.
         if (!isMountedRef.current) {
-          audioOnly.getTracks().forEach((track) => track.stop());
+          microphoneStream.getTracks().forEach((track) => track.stop());
           return;
         }
-        const microphoneTracks = audioOnly.getAudioTracks();
-        if (!microphoneTracks.length) {
-          audioOnly.getTracks().forEach((track) => track.stop());
-          throw new Error('MICROPHONE_TRACK_NOT_AVAILABLE');
-        }
-        stream = new MediaStream([...stream.getVideoTracks(), ...microphoneTracks]);
-        setCameraStream(stream);
+        const audioTrack = microphoneStream.getAudioTracks()[0];
+        if (!audioTrack) throw new Error('MICROPHONE_TRACK_NOT_AVAILABLE');
+        stream = new MediaStream([...stream.getVideoTracks(), audioTrack]);
       }
 
       const supportedMimeType = [
