@@ -34,8 +34,11 @@ export async function createStory(input: Omit<StoryItem, 'id' | 'createdAt' | 'e
     throw new Error('بيانات القصة أو رابط الوسائط غير صالح.');
   }
   const now = Date.now();
+  const storyData = Object.fromEntries(
+    Object.entries(input).filter(([, value]) => value !== undefined),
+  );
   await addDoc(collection(db, 'stories'), {
-    ...input,
+    ...storyData,
     visibility: 'public',
     caption: input.caption.trim().slice(0, 180),
     createdAt: new Date(now).toISOString(),
