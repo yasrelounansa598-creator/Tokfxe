@@ -45,7 +45,7 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             PR="$PR_INPUT"
           else
-            PR="$(gh api "repos/$REPOSITORY/actions/runs/${{ github.event.workflow_run.id }}/pull_requests" --jq '.[0].number // empty')"
+            PR="$(gh api "repos/$REPOSITORY/commits/$RUN_SHA/pulls" --jq '.[0].number // empty')"
           fi
           if [[ -z "${PR:-}" ]]; then
             echo "No associated pull request; nothing to do."
