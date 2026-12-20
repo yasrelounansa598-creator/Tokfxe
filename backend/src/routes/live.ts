@@ -1035,7 +1035,7 @@ export function createLiveRouter(auth: Auth): Router {
       const user = currentUser(res);
       await client.query('BEGIN');
       const streamRes = await client.query(
-        `SELECT s.id, s.room_name, host.id AS host_user_id
+        `SELECT s.id, s.room_name, s.allow_polls, host.id AS host_user_id
          FROM live_streams s
          JOIN users host ON host.id = s.host_id
          WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'
@@ -1052,6 +1052,11 @@ export function createLiveRouter(auth: Auth): Router {
       const streamId = Number(streamRes.rows[0].id);
       const hostUserId = Number(streamRes.rows[0].host_user_id);
       const roomName = String(streamRes.rows[0].room_name);
+      if (!streamRes.rows[0].allow_polls) {
+        await client.query('ROLLBACK');
+        res.status(403).json({ error: 'المضيف عطّل التصويت في هذا البث.' });
+        return;
+      }
 
       await client.query(
         `UPDATE live_stream_polls
