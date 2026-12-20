@@ -69,6 +69,7 @@ export const CreateModal: React.FC = () => {
   const recordedChunksRef = useRef<Blob[]>([]);
   const previewUrlRef = useRef<string | null>(null);
   const cameraRequestRef = useRef(0);
+  const isMountedRef = useRef(true);
 
   const stopPhotoCamera = () => {
     cameraRequestRef.current += 1;
@@ -330,6 +331,12 @@ export const CreateModal: React.FC = () => {
           },
           video: false,
         });
+        // The permission prompt may resolve after the modal has unmounted.
+        // Never start a recorder in that case; release the newly granted mic.
+        if (!isMountedRef.current) {
+          microphoneStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         const audioTrack = microphoneStream.getAudioTracks()[0];
         if (!audioTrack) throw new Error('MICROPHONE_TRACK_NOT_AVAILABLE');
         stream = new MediaStream([...stream.getVideoTracks(), audioTrack]);
@@ -615,7 +622,9 @@ export const CreateModal: React.FC = () => {
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (recordIntervalRef.current !== null) {
         window.clearInterval(recordIntervalRef.current);
       }
