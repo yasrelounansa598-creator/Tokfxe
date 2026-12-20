@@ -22,7 +22,7 @@ import { uploadMediaToStorage } from '../../services/storageService';
 import exploreBanner from '../../assets/images/fextok_explore_banner_1793478781984.jpg';
 
 export const CreateModal: React.FC = () => {
-  const { setCurrentTab, addNewVideo, showToast, currentUser, videos } = useApp();
+  const { setCurrentTab, addNewVideo, showToast, currentUser } = useApp();
 
   const [createMode, setCreateMode] = useState<'video' | 'photo' | 'thought'>('video');
   const [isRecording, setIsRecording] = useState(false);
