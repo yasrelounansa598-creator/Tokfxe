@@ -547,6 +547,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           streamUid?: string;
           receiverUid?: string;
           giftId?: string;
+          eventId?: string;
           senderName?: string;
           senderUid?: string;
           quantity?: number;
