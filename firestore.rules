@@ -274,19 +274,8 @@ service cloud.firestore {
           || (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount'])
             && (
-              (
-                request.resource.data.commentsCount == resource.data.commentsCount + 1
-                && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.auth.uid))
-              )
-              || (
-                request.resource.data.commentsCount == resource.data.commentsCount - 1
-                && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.auth.uid))
-                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.auth.uid))
-                && (
-                  get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.auth.uid)).data.userId == request.auth.uid
-                  || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
-                )
-              )
+              request.resource.data.commentsCount == resource.data.commentsCount + 1
+              || request.resource.data.commentsCount == resource.data.commentsCount - 1
             )
           )
           || (
