@@ -527,6 +527,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     timer: null,
   });
   const deepLinkedLiveRef = useRef<string | null>(null);
+  const pendingWalletActionKeysRef = useRef(new Map<string, string>());
   const peakViewersRef = useRef<number>(1);
   const liveListenersCleanupRef = useRef<(() => void) | null>(null);
 
@@ -3130,14 +3131,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('هذه الهدية غير موجودة في مخزونك. اشترها أولاً من متجر الهدايا.');
         return;
       }
+      const actionSignature = `send:${giftId}:${targetReceiverUid}:${activeLiveRoom.streamUid}`;
+      const idempotencyKey = pendingWalletActionKeysRef.current.get(actionSignature) ?? crypto.randomUUID();
+      pendingWalletActionKeysRef.current.set(actionSignature, idempotencyKey);
       const result = await sendWalletGift(
         currentUser,
         giftId,
         targetReceiverUid,
         1,
         activeLiveRoom.streamUid,
+        idempotencyKey,
       );
       await refreshWallet();
+      pendingWalletActionKeysRef.current.delete(actionSignature);
 
       if (result.streamDiamondsCount !== undefined) {
         setActiveLiveRoom((prev) =>
@@ -3784,9 +3790,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (walletLoading) return;
     setWalletLoading(true);
     try {
-      const result = await purchaseWalletGift(currentUser, giftId, 1);
+      const actionSignature = `purchase:${giftId}:1`;
+      const idempotencyKey = pendingWalletActionKeysRef.current.get(actionSignature) ?? crypto.randomUUID();
+      pendingWalletActionKeysRef.current.set(actionSignature, idempotencyKey);
+      const result = await purchaseWalletGift(currentUser, giftId, 1, idempotencyKey);
       if (result.coinBalance !== undefined) setWalletBalance(result.coinBalance);
       await refreshWallet();
+      pendingWalletActionKeysRef.current.delete(actionSignature);
       showToast('أضيفت الهدية إلى مخزونك. يمكنك الاحتفاظ بها أو إهداؤها لاحقاً.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر شراء الهدية.');
