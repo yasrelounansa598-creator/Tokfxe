@@ -1113,7 +1113,7 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Vote on an active live poll (server-authoritative 1 vote per authenticated user)
+  // Vote on an active poll. Locking the poll row serializes votes with host closure.
   router.post(
     '/streams/:streamUid/polls/:pollUid/vote',
     userRateLimit({ scope: 'live-poll-vote', maxRequests: 20, windowMs: 60_000 }),
@@ -1124,57 +1124,73 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
+      const client = await getPool().connect();
+      let transactionStarted = false;
       try {
         const user = currentUser(res);
-        const lookup = await getPool().query(
+        await client.query('BEGIN');
+        transactionStarted = true;
+        const lookup = await client.query(
           `SELECT p.id AS poll_id, p.stream_id, p.options, p.status, p.ends_at,
                   s.room_name, s.status AS stream_status, u.id AS user_id
            FROM live_stream_polls p
            JOIN live_streams s ON s.id = p.stream_id
            JOIN users u ON u.firebase_uid = $3
-           WHERE s.stream_uid = $1 AND p.poll_uid = $2`,
+           WHERE s.stream_uid = $1 AND p.poll_uid = $2
+           FOR UPDATE OF p`,
           [req.params.streamUid, req.params.pollUid, user.uid],
         );
 
         if (!lookup.rowCount || lookup.rows[0].stream_status !== 'live') {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(404).json({ error: 'التصويت غير موجود أو انتهى البث' });
           return;
         }
 
         const row = lookup.rows[0];
-        const banRes = await getPool().query(
+        const banRes = await client.query(
           'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
           [row.stream_id, row.user_id],
         );
         if (banRes.rowCount) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(403).json({ error: 'لا يمكنك التصويت لأنك محظور من هذا البث' });
           return;
         }
 
         if (row.status !== 'active' || (row.ends_at && new Date(row.ends_at).getTime() <= Date.now())) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(409).json({ error: 'انتهى وقت هذا التصويت' });
           return;
         }
 
         const options = Array.isArray(row.options) ? (row.options as PollOptionRow[]) : [];
         if (!options.some((opt) => opt.id === parsed.data.optionId)) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(400).json({ error: 'خيار التصويت غير موجود' });
           return;
         }
 
-        const voteInsert = await getPool().query(
+        const voteInsert = await client.query(
           `INSERT INTO live_poll_votes (poll_id, user_id, option_id)
            VALUES ($1, $2, $3)
            ON CONFLICT (poll_id, user_id) DO NOTHING
            RETURNING option_id`,
           [row.poll_id, row.user_id, parsed.data.optionId],
         );
-
         if (!voteInsert.rowCount) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(409).json({ error: 'لقد صوّت في هذا الاستطلاع مسبقاً' });
           return;
         }
 
+        await client.query('COMMIT');
+        transactionStarted = false;
         const poll = await buildPollPayload(Number(row.stream_id), Number(row.user_id));
         if (poll) {
           await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_poll', {
@@ -1182,10 +1198,16 @@ export function createLiveRouter(auth: Auth): Router {
             poll: { ...poll, myVoteOptionId: null },
           });
         }
-
         res.json({ poll });
-      } catch {
+      } catch (error) {
+        if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+        logger.error('Live poll vote failed', {
+          streamUid: req.params.streamUid,
+          error: error instanceof Error ? error.message : 'UNKNOWN',
+        });
         res.status(500).json({ error: 'تعذر تسجيل صوتك' });
+      } finally {
+        client.release();
       }
     },
   );
