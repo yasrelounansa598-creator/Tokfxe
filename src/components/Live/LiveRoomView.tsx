@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
   X,
   Users,
@@ -232,7 +232,7 @@ export const LiveRoomView: React.FC = () => {
     };
   }, [userCameraStream, screenShareStream]);
 
-  const toActivePoll = (poll: LivePollRecord | null) => {
+  const toActivePoll = useCallback((poll: LivePollRecord | null) => {
     if (!poll || poll.status !== 'active') return null;
     return {
       id: poll.pollUid,
@@ -242,9 +242,9 @@ export const LiveRoomView: React.FC = () => {
       votes: poll.options.map((option) => option.votes),
       voterIds: poll.myVoteOptionId && currentUser?.uid ? [currentUser.uid] : [],
     };
-  };
+  }, [currentUser?.uid]);
 
-  const refreshActivePoll = async () => {
+  const refreshActivePoll = useCallback(async () => {
     if (!currentUser || !activeLiveRoom?.streamUid) {
       setActivePoll(null);
       return;
@@ -255,7 +255,7 @@ export const LiveRoomView: React.FC = () => {
     } catch (error) {
       console.warn('[Tok Fxe Live] Could not load authoritative poll state:', error);
     }
-  };
+  }, [currentUser, activeLiveRoom?.streamUid, toActivePoll]);
 
   // Load the persisted active poll on entry/reconnect so late viewers see it.
   useEffect(() => {
@@ -272,7 +272,7 @@ export const LiveRoomView: React.FC = () => {
         if (!cancelled) console.warn('[Tok Fxe Live] Active poll load failed:', error);
       });
     return () => { cancelled = true; };
-  }, [currentUser, activeLiveRoom?.streamUid]);
+  }, [currentUser, activeLiveRoom?.streamUid, toActivePoll]);
 
   // Only server-originated LiveKit events may trigger a state refresh.
   useEffect(() => {
@@ -289,7 +289,7 @@ export const LiveRoomView: React.FC = () => {
     };
     liveKitRoom.on('dataReceived', handlePollData);
     return () => { liveKitRoom.off('dataReceived', handlePollData); };
-  }, [liveKitRoom, currentUser, activeLiveRoom?.streamUid]);
+  }, [liveKitRoom, currentUser, activeLiveRoom?.streamUid, refreshActivePoll]);
 
   const startPoll = async () => {
     const question = pollQuestion.trim();
