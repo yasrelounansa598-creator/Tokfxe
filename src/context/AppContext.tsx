@@ -2540,7 +2540,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('هذه الهدية غير موجودة في مخزونك. اشترها أولاً من متجر الهدايا.');
         return;
       }
-      await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id, 1);
+      await sendWalletGift(currentUser, giftId, activeLiveRoom.host.id, 1, activeLiveRoom.streamUid || undefined);
       await refreshWallet();
 
       const giftEventId = crypto.randomUUID();
