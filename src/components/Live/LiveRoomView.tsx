@@ -238,8 +238,28 @@ export const LiveRoomView: React.FC = () => {
       if (topic !== 'tokfxe-live-polls') return;
       // Only the authenticated host participant may author poll lifecycle and
       // vote events. Never trust arbitrary viewer data-channel publications.
-      const senderIdentity = (participant as { identity?: string } | undefined)?.identity;
-      if (!activeLiveRoom?.host?.id || senderIdentity !== activeLiveRoom.host.id) return;
+      const sender = participant as { metadata?: string } | undefined;
+      let senderMetadata: { role?: string; uid?: string; streamUid?: string } | null = null;
+      try {
+        senderMetadata = sender?.metadata ? JSON.parse(sender.metadata) as {
+          role?: string;
+          uid?: string;
+          streamUid?: string;
+        } : null;
+      } catch {
+        return;
+      }
+
+      // LiveKit identities use the database ID (u_<numeric id>), while the
+      // room host ID in the client is the Firebase UID. Verify the server-issued
+      // participant metadata instead; clients cannot update their own metadata.
+      if (
+        !activeLiveRoom?.host?.id ||
+        !activeLiveRoom.streamUid ||
+        senderMetadata?.role !== 'host' ||
+        senderMetadata.uid !== activeLiveRoom.host.id ||
+        senderMetadata.streamUid !== activeLiveRoom.streamUid
+      ) return;
       try {
         const message = JSON.parse(new TextDecoder().decode(payload)) as {
           type?: string; poll?: { id: string; question: string; options: string[]; votes?: number[]; voterIds?: string[] };
