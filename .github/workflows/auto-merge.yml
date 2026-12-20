@@ -1,0 +1,101 @@
+name: Tok Fxe Safe Auto Merge
+
+on:
+  workflow_run:
+    workflows:
+      - Tok Fxe Web Build
+      - CodeQL Advanced
+      - Validate Firestore Rules
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number to evaluate
+        required: true
+        type: number
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+  checks: read
+
+concurrency:
+  group: tokfxe-auto-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve eligible pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_INPUT: ${{ inputs.pull_request }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            PR="$PR_INPUT"
+          else
+            PR="$(gh api "repos/$REPOSITORY/commits/$RUN_SHA/pulls" --jq '.[0].number // empty')"
+          fi
+          if [[ -z "${PR:-}" ]]; then
+            echo "No associated pull request; nothing to do."
+            exit 0
+          fi
+          DATA="$(gh api "repos/$REPOSITORY/pulls/$PR")"
+          STATE="$(jq -r '.state' <<<"$DATA")"
+          DRAFT="$(jq -r '.draft' <<<"$DATA")"
+          BASE="$(jq -r '.base.ref' <<<"$DATA")"
+          HEAD_REPO="$(jq -r '.head.repo.full_name // empty' <<<"$DATA")"
+          AUTHOR="$(jq -r '.user.login' <<<"$DATA")"
+          LABEL="$(jq -r '[.labels[].name] | index("automerge") != null' <<<"$DATA")"
+          SHA="$(jq -r '.head.sha' <<<"$DATA")"
+          if [[ "$STATE" != "open" || "$DRAFT" == "true" || "$BASE" != "main" || "$HEAD_REPO" != "$REPOSITORY" || "$AUTHOR" != "yasrelounansa598-creator" || "$LABEL" != "true" ]]; then
+            echo "PR is not eligible (must be open, ready, same-repo, owner-authored, target main, and labelled automerge)."
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" != "workflow_dispatch" && "$SHA" != "$RUN_SHA" ]]; then
+            echo "PR head changed since the workflow completed; waiting for fresh checks."
+            exit 0
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Verify all checks and security scans
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
+          TOTAL="$(jq '.check_runs | length' <<<"$CHECKS")"
+          BAD="$(jq '[.check_runs[] | select(.status != "completed" or .conclusion != "success")] | length' <<<"$CHECKS")"
+          HAS_WEB="$(jq '[.check_runs[].name] | any(. == "Build React/Vite app")' <<<"$CHECKS")"
+          HAS_JS_CODEQL="$(jq '[.check_runs[].name] | any(. == "Analyze (javascript-typescript)")' <<<"$CHECKS")"
+          HAS_ANDROID_CODEQL="$(jq '[.check_runs[].name] | any(. == "Analyze (java-kotlin)")' <<<"$CHECKS")"
+          if (( TOTAL == 0 || BAD != 0 )) || [[ "$HAS_WEB" != "true" || "$HAS_JS_CODEQL" != "true" || "$HAS_ANDROID_CODEQL" != "true" ]]; then
+            echo "::error::Auto-merge blocked: checks are missing, pending, or failing. Found $TOTAL checks; $BAD not successful."
+            exit 1
+          fi
+          echo "All reported checks, including web build and both CodeQL scans, passed."
+
+      - name: Squash-merge eligible pull request
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: gh pr merge "$PR" --repo "$REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
