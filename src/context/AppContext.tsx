@@ -533,18 +533,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!liveKitRoom || !activeLiveRoom?.streamUid) return;
 
-    const handleGiftData = (payload: Uint8Array) => {
+    const handleGiftData = (
+      payload: Uint8Array,
+      participant?: { identity?: string } | null,
+      _kind?: unknown,
+      topic?: string,
+    ) => {
       try {
+        // Paid-gift announcements must originate from the LiveKit server.
+        // Ignore client-published packets, even if they imitate the server payload.
+        if (participant || topic !== 'tokfxe_gift') return;
         const event = JSON.parse(new TextDecoder().decode(payload)) as {
-          type?: string;
           streamUid?: string;
           receiverUid?: string;
           giftId?: string;
           senderName?: string;
-          eventId?: string;
+          senderUid?: string;
+          quantity?: number;
         };
         if (
-          event.type !== 'tokfxe-live-gift' ||
           event.streamUid !== activeLiveRoom.streamUid ||
           event.receiverUid !== activeLiveRoom.host.id ||
           typeof event.giftId !== 'string'
@@ -2549,26 +2556,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveGiftBanner((current) => current?.id === giftEventId ? null : current);
       }, 5200);
 
-      // LiveKit data is used for the visual entrance only; the server has already
-      // committed the gift transfer before this announcement is published.
-      if (liveKitRoom && activeLiveRoom.streamUid) {
-        try {
-          const announcement = new TextEncoder().encode(JSON.stringify({
-            type: 'tokfxe-live-gift',
-            eventId: giftEventId,
-            streamUid: activeLiveRoom.streamUid,
-            receiverUid: activeLiveRoom.host.id,
-            giftId: gift.id,
-            senderName: userProfile.name,
-          }));
-          await liveKitRoom.localParticipant.publishData(announcement, {
-            reliable: true,
-            topic: 'tokfxe-live-gifts',
-          });
-        } catch (broadcastError) {
-          console.warn('[Tok Fxe Live] Gift was transferred but its visual announcement could not be broadcast:', broadcastError);
-        }
-      }
+      // The backend broadcasts the visual event after the wallet transfer commits.
 
       const newGiftComment: LiveComment = {
         id: `lc-gift-${Date.now()}`,
