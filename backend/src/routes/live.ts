@@ -1368,13 +1368,6 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
-      await getPool().query(
-        `UPDATE live_stream_guests
-         SET status = 'accepted', updated_at = NOW()
-         WHERE stream_id = $1 AND user_id = $2`,
-        [row.stream_id, row.target_user_id],
-      );
-
       await updateLiveKitParticipantPublishPermission({
         roomName: String(row.room_name),
         userId: Number(row.target_user_id),
@@ -1385,6 +1378,13 @@ export function createLiveRouter(auth: Auth): Router {
         streamUid: req.params.streamUid,
         canPublish: true,
       });
+
+      await getPool().query(
+        `UPDATE live_stream_guests
+         SET status = 'accepted', updated_at = NOW()
+         WHERE stream_id = $1 AND user_id = $2`,
+        [row.stream_id, row.target_user_id],
+      );
 
       const guests = await listStreamGuests(Number(row.stream_id));
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_guest', {
