@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import type { Auth } from 'firebase-admin/auth';
+import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { userRateLimit } from '../middleware/userRateLimit.js';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 
@@ -26,15 +29,21 @@ type OpenverseAudio = {
 const ALLOWED_LICENSES = new Set(['cc0', 'pdm', 'by']);
 const OPENVERSE_API = 'https://api.openverse.org/v1/audio/';
 
-export function createMusicRouter(): Router {
+export function createMusicRouter(auth: Auth): Router {
   const router = Router();
+  router.use(
+    requireAuth(auth),
+    rateLimit({
+      windowMs: 60_000,
+      limit: 20,
+      keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+    }),
+    userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }),
+  );
 
-  router.get('/search', rateLimit({
-    windowMs: 60_000,
-    limit: 30,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-  }), async (req, res) => {
+  router.get('/search', async (req, res) => {
     const parsed = searchSchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'اكتب كلمتين على الأقل للبحث عن الموسيقى.' });
