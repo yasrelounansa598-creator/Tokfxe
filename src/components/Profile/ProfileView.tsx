@@ -29,6 +29,19 @@ import { VideoItem, StreamReplay } from '../../types';
 import type { FirestorePost } from '../../services/postService';
 import { subscribeToUserPostAnalytics } from '../../services/postService';
 
+// Only allow image-safe URL schemes for profile images. Local blob URLs are
+// required for previews created with URL.createObjectURL during image upload.
+const getSafeAvatarSrc = (value: string): string => {
+  if (!value) return '';
+  if (value.startsWith('blob:')) return value;
+  try {
+    const parsed = new URL(value, window.location.origin);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '';
+  } catch {
+    return '';
+  }
+};
+
 export const ProfileView: React.FC = () => {
   const {
     userProfile,
@@ -783,7 +796,7 @@ export const ProfileView: React.FC = () => {
                   onClick={() => avatarInputRef.current?.click()}
                   className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-[#00F2FE] cursor-pointer group shrink-0"
                 >
-                  <img src={avatar} alt="Avatar" className="w-full h-full object-cover group-hover:opacity-50 transition-opacity" />
+                  <img src={getSafeAvatarSrc(avatar)} alt="Avatar" className="w-full h-full object-cover group-hover:opacity-50 transition-opacity" />
                   <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
                     <Camera className="w-4 h-4 text-white" />
                   </div>
