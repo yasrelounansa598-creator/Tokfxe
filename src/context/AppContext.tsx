@@ -29,6 +29,7 @@ import {
   fetchActiveLiveStreams,
   fetchLiveComments,
   getLiveStreamAccess,
+  activateLiveGuestPublishing,
 } from '../services/liveService';
 import { loadWallet, purchaseWalletGift, sendWalletGift } from '../services/walletService';
 import {
@@ -2478,6 +2479,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dynacast: true,
       });
       await room.connect(access.serverUrl, access.token);
+      if (access.role === 'guest') {
+        // Guest JWTs are viewer-only; upgrade only after the room connection
+        // and a fresh server-side accepted-membership check.
+        await activateLiveGuestPublishing(currentUser, selectedRoom.streamUid);
+      }
 
       setLiveKitRoom(room);
       setActiveLiveRoom(selectedRoom);
