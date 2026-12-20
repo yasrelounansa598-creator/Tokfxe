@@ -157,7 +157,7 @@ export const CreateModal: React.FC = () => {
         ? /front|user|fac(e|ing)/i
         : /back|rear|environment|world/i;
       const labelledDevice = videoInputs.find((device) => facingLabel.test(device.label));
-      const alternateDevice = videoInputs.length > 1
+      const alternateDevice = previousDeviceId && videoInputs.length > 1
         ? videoInputs.find((device) => device.deviceId !== previousDeviceId)
         : undefined;
       const preferredDevice = labelledDevice || alternateDevice;
@@ -175,7 +175,7 @@ export const CreateModal: React.FC = () => {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             video: { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } },
-            audio: createMode === 'video',
+            audio: false,
           });
         } catch (deviceError) {
           console.warn('[Tok Fxe Camera] Exact camera device unavailable; enforcing facingMode:', deviceError);
@@ -184,7 +184,7 @@ export const CreateModal: React.FC = () => {
       if (!stream) {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideo, facingMode: { exact: facingMode } },
-          audio: createMode === 'video',
+          audio: false,
         });
       }
       const nextTrack = stream.getVideoTracks()[0];
