@@ -272,10 +272,30 @@ service cloud.firestore {
             )
           )
           || (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'commentsCount', 'lastCommentMutationId'
+            ])
+            && request.resource.data.diff(resource.data).affectedKeys().hasAll([
+              'commentsCount', 'lastCommentMutationId'
+            ])
+            && request.resource.data.lastCommentMutationId is string
             && (
-              request.resource.data.commentsCount == resource.data.commentsCount + 1
-              || request.resource.data.commentsCount == resource.data.commentsCount - 1
+              (
+                request.resource.data.commentsCount == resource.data.commentsCount + 1
+                && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+                && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.userId == request.auth.uid
+                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.postId == postId
+              )
+              || (
+                request.resource.data.commentsCount == resource.data.commentsCount - 1
+                && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+                && (
+                  get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.userId == request.auth.uid
+                  || resource.data.userId == request.auth.uid
+                )
+              )
             )
           )
           || (
