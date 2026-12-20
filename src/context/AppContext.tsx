@@ -2465,6 +2465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('هذا البث غير متاح أو انتهى. حدّث قائمة البثوث.');
       return;
     }
+    const streamUid = selectedRoom.streamUid;
     if (!currentUser) {
       showToast('سجّل الدخول لمشاهدة البث المباشر.');
       setIsAuthModalOpen(true);
@@ -2473,14 +2474,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let room: Room | null = null;
     try {
-      const access = await getLiveStreamAccess(currentUser, selectedRoom.streamUid);
+      const access = await getLiveStreamAccess(currentUser, streamUid);
       const connectedRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
       });
       room = connectedRoom;
       const authorizeGuestPublishing = () => access.role === 'guest'
-        ? activateLiveGuestPublishing(currentUser, selectedRoom.streamUid)
+        ? activateLiveGuestPublishing(currentUser, streamUid)
         : Promise.resolve();
 
       // LiveKit may reconnect with the same viewer-only JWT. Re-check the
