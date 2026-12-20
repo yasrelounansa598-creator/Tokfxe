@@ -33,17 +33,16 @@ export function createMusicRouter(auth: Auth): Router {
   const router = Router();
   router.use(
     requireAuth(auth),
-    rateLimit({
-      windowMs: 60_000,
-      limit: 20,
-      keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-    }),
     userRateLimit({ scope: 'openverse-search', maxRequests: 20, windowMs: 60_000 }),
   );
 
-  router.get('/search', async (req, res) => {
+  router.get('/search', rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  }), async (req, res) => {
     const parsed = searchSchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'اكتب كلمتين على الأقل للبحث عن الموسيقى.' });
