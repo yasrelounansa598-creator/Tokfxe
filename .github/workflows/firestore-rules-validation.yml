@@ -3,17 +3,7 @@ name: Validate Firestore Rules
 on:
   push:
     branches: ['**']
-    paths:
-      - "firestore.rules"
-      - "firestore.indexes.json"
-      - "firebase.json"
-      - ".github/workflows/firestore-rules-validation.yml"
   pull_request:
-    paths:
-      - "firestore.rules"
-      - "firestore.indexes.json"
-      - "firebase.json"
-      - ".github/workflows/firestore-rules-validation.yml"
   workflow_dispatch:
 
 permissions:
@@ -42,7 +32,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
 
       - name: Validate Firebase JSON configuration
         run: |

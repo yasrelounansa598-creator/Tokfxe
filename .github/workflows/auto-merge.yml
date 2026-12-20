@@ -85,11 +85,12 @@ jobs:
           HAS_WEB="$(jq '[.check_runs[].name] | any(. == "Build React/Vite app")' <<<"$CHECKS")"
           HAS_JS_CODEQL="$(jq '[.check_runs[].name] | any(. == "Analyze (javascript-typescript)")' <<<"$CHECKS")"
           HAS_ANDROID_CODEQL="$(jq '[.check_runs[].name] | any(. == "Analyze (java-kotlin)")' <<<"$CHECKS")"
-          if (( TOTAL == 0 || BAD != 0 )) || [[ "$HAS_WEB" != "true" || "$HAS_JS_CODEQL" != "true" || "$HAS_ANDROID_CODEQL" != "true" ]]; then
-            echo "::error::Auto-merge blocked: checks are missing, pending, or failing. Found $TOTAL checks; $BAD not successful."
+          HAS_FIRESTORE="$(jq '[.check_runs[].name] | any(. == "Compile Firestore rules in emulator")' <<<"$CHECKS")"
+          if (( TOTAL == 0 || BAD != 0 )) || [[ "$HAS_WEB" != "true" || "$HAS_JS_CODEQL" != "true" || "$HAS_ANDROID_CODEQL" != "true" || "$HAS_FIRESTORE" != "true" ]]; then
+            echo "::error::Auto-merge blocked: required checks are missing, pending, or failing. Found $TOTAL checks; $BAD not successful. Required: web build, both CodeQL scans, and Firestore rules validation."
             exit 1
           fi
-          echo "All reported checks, including web build and both CodeQL scans, passed."
+          echo "All reported checks, including web build, both CodeQL scans, and Firestore rules validation, passed."
 
       - name: Squash-merge eligible pull request
         if: steps.pr.outputs.number != ''
