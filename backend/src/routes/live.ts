@@ -1442,39 +1442,43 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Remove/reject guest (host or self) + revoke LiveKit publish permission
+  // Remove/reject a guest. Revoke LiveKit publishing before committing
+  // the removed state so a failed revocation never reports a successful removal.
   router.post('/streams/:streamUid/guests/:targetUid/remove', async (req, res) => {
+    const client = await getPool().connect();
+    let transactionStarted = false;
     try {
       const user = currentUser(res);
       const targetUid = String(req.params.targetUid || '').trim();
-
-      const lookup = await getPool().query(
+      await client.query('BEGIN');
+      transactionStarted = true;
+      const lookup = await client.query(
         `SELECT s.id AS stream_id, s.room_name, host.firebase_uid AS host_uid,
+                g.status AS guest_status,
                 target.id AS target_user_id, target.username, target.display_name, target.photo_url
          FROM live_streams s
          JOIN users host ON host.id = s.host_id
          JOIN users target ON target.firebase_uid = $2
-         WHERE s.stream_uid = $1`,
+         JOIN live_stream_guests g ON g.stream_id = s.id AND g.user_id = target.id
+         WHERE s.stream_uid = $1
+         FOR UPDATE OF g`,
         [req.params.streamUid, targetUid],
       );
 
       if (!lookup.rowCount) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(404).json({ error: 'البث أو الضيف غير موجود' });
         return;
       }
 
       const row = lookup.rows[0];
       if (row.host_uid !== user.uid && targetUid !== user.uid) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(403).json({ error: 'غير مصرح لك بإزالة هذا الضيف' });
         return;
       }
-
-      await getPool().query(
-        `UPDATE live_stream_guests
-         SET status = 'removed', updated_at = NOW()
-         WHERE stream_id = $1 AND user_id = $2`,
-        [row.stream_id, row.target_user_id],
-      );
 
       await updateLiveKitParticipantPublishPermission({
         roomName: String(row.room_name),
@@ -1487,15 +1491,30 @@ export function createLiveRouter(auth: Auth): Router {
         canPublish: false,
       });
 
+      await client.query(
+        `UPDATE live_stream_guests
+         SET status = 'removed', updated_at = NOW()
+         WHERE stream_id = $1 AND user_id = $2`,
+        [row.stream_id, row.target_user_id],
+      );
+      await client.query('COMMIT');
+      transactionStarted = false;
+
       const guests = await listStreamGuests(Number(row.stream_id));
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_guest', {
         streamUid: req.params.streamUid,
         guests,
       });
-
       res.json({ removed: true, guests });
-    } catch {
+    } catch (error) {
+      if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+      logger.error('Guest removal failed', {
+        streamUid: req.params.streamUid,
+        error: error instanceof Error ? error.message : 'UNKNOWN',
+      });
       res.status(500).json({ error: 'تعذر إزالة الضيف' });
+    } finally {
+      client.release();
     }
   });
 
