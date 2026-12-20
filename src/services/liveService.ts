@@ -96,7 +96,7 @@ export async function fetchActiveLiveStreams(user: User): Promise<LiveStreamReco
 
 export async function createLiveStream(
   user: User,
-  input: { title: string; category: string; isPrivate: boolean; coverUrl?: string },
+  input: { title: string; category: string; isPrivate: boolean; coverUrl?: string; allowComments?: boolean },
 ): Promise<LiveStreamAccess> {
   await syncLiveAccount(user);
   return authenticatedRequest<LiveStreamAccess>(user, '/api/live/streams', 'POST', input);
