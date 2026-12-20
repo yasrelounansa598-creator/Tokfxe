@@ -97,6 +97,8 @@ export const ProfileView: React.FC = () => {
   const [avatarPreview, setAvatarPreview] = useState<File | null>(null);
   const avatarPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
   const [coverImage, setCoverImage] = useState(userProfile.coverImage || '');
+  const [coverPreview, setCoverPreview] = useState<File | null>(null);
+  const coverPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = avatarPreviewCanvasRef.current;
@@ -119,6 +121,26 @@ export const ProfileView: React.FC = () => {
     return () => { cancelled = true; };
   }, [avatarPreview]);
 
+  useEffect(() => {
+    const canvas = coverPreviewCanvasRef.current;
+    if (!canvas || !coverPreview) return;
+    let cancelled = false;
+    createImageBitmap(coverPreview).then((bitmap) => {
+      if (cancelled) { bitmap.close(); return; }
+      const context = canvas.getContext('2d');
+      if (context) {
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0);
+      }
+      bitmap.close();
+    }).catch(() => {
+      const context = canvas.getContext('2d');
+      context?.clearRect(0, 0, canvas.width, canvas.height);
+    });
+    return () => { cancelled = true; };
+  }, [coverPreview]);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
@@ -153,6 +175,7 @@ export const ProfileView: React.FC = () => {
     if (file) {
       const url = URL.createObjectURL(file);
       setCoverImage(url);
+      setCoverPreview(file);
       showToast('تم اختيار صورة الغلاف الجديدة');
     }
   };
@@ -806,7 +829,7 @@ export const ProfileView: React.FC = () => {
                   onClick={() => coverInputRef.current?.click()}
                   className="relative h-24 rounded-2xl overflow-hidden bg-slate-900 border border-white/15 cursor-pointer group flex items-center justify-center"
                 >
-                  <img src={coverImage || userProfile.coverImage} alt="Cover" className="w-full h-full object-cover opacity-60 group-hover:opacity-40 transition-opacity" />
+                  {coverPreview ? <canvas ref={coverPreviewCanvasRef} aria-label="Cover preview" className="w-full h-full object-cover opacity-60 group-hover:opacity-40 transition-opacity" /> : <img src={userProfile.coverImage || ''} alt="Cover" className="w-full h-full object-cover opacity-60 group-hover:opacity-40 transition-opacity" />}
                   <div className="absolute inset-0 flex items-center justify-center gap-1.5 text-xs text-white font-bold bg-black/40">
                     <Camera className="w-4 h-4" />
                     <span>تغيير الغلاف</span>
