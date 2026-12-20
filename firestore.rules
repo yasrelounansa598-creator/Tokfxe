@@ -748,8 +748,16 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly([
           'userId', 'displayName', 'username', 'avatar', 'mediaUrl',
-          'mediaType', 'caption', 'createdAt', 'expiresAt', 'visibility'
+          'mediaType', 'caption', 'musicUrl', 'musicTitle', 'musicAttribution',
+          'musicSourceUrl', 'musicLicense', 'musicLicenseUrl',
+          'createdAt', 'expiresAt', 'visibility'
         ])
+        && (!('musicUrl' in request.resource.data) || request.resource.data.musicUrl is string)
+        && (!('musicTitle' in request.resource.data) || request.resource.data.musicTitle is string)
+        && (!('musicAttribution' in request.resource.data) || request.resource.data.musicAttribution is string)
+        && (!('musicSourceUrl' in request.resource.data) || request.resource.data.musicSourceUrl.matches('^https://.*'))
+        && (!('musicLicense' in request.resource.data) || request.resource.data.musicLicense in ['CC0', 'PDM', 'BY'])
+        && (!('musicLicenseUrl' in request.resource.data) || request.resource.data.musicLicenseUrl.matches('^https://.*'))
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.displayName is string
         && request.resource.data.username is string
