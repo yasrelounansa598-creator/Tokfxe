@@ -11,7 +11,7 @@ This change removes email addresses from public `users/{uid}` documents and stor
    ```bash
    FIREBASE_PROJECT_ID=tok-fxe \
    GOOGLE_APPLICATION_CREDENTIALS=/secure/path/firebase-service-account.json \
-   npm run migrate:private-user-data
+   npm run migrate:private-user-data -- --apply
    ```
 
    The command is idempotent: it copies any remaining public profile email into `privateUsers/{uid}` and removes the email field from the public document. It does not print email addresses.
