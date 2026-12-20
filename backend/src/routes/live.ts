@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -796,7 +797,7 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Create live comment (checks ban, allow_comments, slow mode)
+  // Create live comment with serialized slow-mode checks and follower-only enforcement.
   router.post(
     '/streams/:streamUid/comments',
     userRateLimit({ scope: 'live-comments', maxRequests: 30, windowMs: 60_000 }),
@@ -807,43 +808,66 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
+      const client = await getPool().connect();
+      let transactionStarted = false;
       try {
         const user = currentUser(res);
-        const infoRes = await getPool().query(
+        await client.query('BEGIN');
+        transactionStarted = true;
+        const infoRes = await client.query(
           `SELECT s.id AS stream_id, s.room_name, s.host_id, s.status, s.is_private,
-                  s.allow_comments, s.slow_mode_seconds,
+                  s.allow_comments, s.comments_followers_only, s.slow_mode_seconds,
+                  host.firebase_uid AS host_uid,
                   u.id AS user_id, u.username, u.display_name, u.photo_url
            FROM live_streams s
+           JOIN users host ON host.id = s.host_id
            JOIN users u ON u.firebase_uid = $2
-           WHERE s.stream_uid = $1`,
+           WHERE s.stream_uid = $1
+           FOR UPDATE OF s`,
           [req.params.streamUid, user.uid],
         );
 
         if (!infoRes.rowCount || infoRes.rows[0].status !== 'live' || infoRes.rows[0].is_private) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(404).json({ error: 'البث غير موجود أو انتهى أو الحساب غير متزامن' });
           return;
         }
 
         const info = infoRes.rows[0];
         const isHost = Number(info.host_id) === Number(info.user_id);
-
-        const banRes = await getPool().query(
+        const banRes = await client.query(
           'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
           [info.stream_id, info.user_id],
         );
         if (banRes.rowCount) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(403).json({ error: 'تم حظرك من التعليق في هذا البث' });
           return;
         }
 
         if (!isHost && !info.allow_comments) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
           res.status(403).json({ error: 'المضيف أوقف التعليقات في هذا البث حالياً' });
           return;
         }
 
+        if (!isHost && info.comments_followers_only) {
+          const follow = await getFirestore().collection('follows')
+            .doc(`${user.uid}_${info.host_uid}`).get();
+          if (!follow.exists || follow.get('status') !== 'active') {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            res.status(403).json({ error: 'التعليقات متاحة لمتابعي المضيف فقط' });
+            return;
+          }
+        }
+
         const slowMode = Number(info.slow_mode_seconds) || 0;
         if (!isHost && slowMode > 0) {
-          const lastCommentRes = await getPool().query(
+          const lastCommentRes = await client.query(
             `SELECT created_at FROM live_stream_comments
              WHERE stream_id = $1 AND user_id = $2 AND is_gift = FALSE
              ORDER BY created_at DESC LIMIT 1`,
@@ -852,6 +876,8 @@ export function createLiveRouter(auth: Auth): Router {
           if (lastCommentRes.rowCount) {
             const elapsedSec = (Date.now() - new Date(lastCommentRes.rows[0].created_at).getTime()) / 1000;
             if (elapsedSec < slowMode) {
+              await client.query('ROLLBACK');
+              transactionStarted = false;
               res.status(429).json({
                 error: `الوضع البطيء مفعّل: انتظر ${Math.ceil(slowMode - elapsedSec)} ثوانٍ قبل التعليق التالي.`,
               });
@@ -860,12 +886,14 @@ export function createLiveRouter(auth: Auth): Router {
           }
         }
 
-        const inserted = await getPool().query(
+        const inserted = await client.query(
           `INSERT INTO live_stream_comments (stream_id, user_id, text)
            VALUES ($1, $2, $3)
            RETURNING id, text, created_at, is_pinned, is_gift, gift_id`,
           [info.stream_id, info.user_id, parsed.data.text],
         );
+        await client.query('COMMIT');
+        transactionStarted = false;
 
         const commentPayload = {
           id: inserted.rows[0].id,
@@ -885,10 +913,16 @@ export function createLiveRouter(auth: Auth): Router {
           streamUid: req.params.streamUid,
           comment: commentPayload,
         });
-
         res.status(201).json({ comment: commentPayload });
-      } catch {
+      } catch (error) {
+        if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+        logger.error('Live comment creation failed', {
+          streamUid: req.params.streamUid,
+          error: error instanceof Error ? error.message : 'UNKNOWN',
+        });
         res.status(500).json({ error: 'تعذر حفظ التعليق' });
+      } finally {
+        client.release();
       }
     },
   );
