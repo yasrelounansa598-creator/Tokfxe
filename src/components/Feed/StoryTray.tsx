@@ -132,7 +132,7 @@ export const StoryTray: React.FC = () => {
             <span>{uploading ? 'جارٍ الرفع' : 'قصتك'}</span>
           </button>
           <input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={180} placeholder="تعليق قصير للقصة" className="shrink-0 w-28 bg-black/35 border border-white/15 rounded-full px-3 py-2 text-[10px] text-white placeholder:text-white/50 outline-none" aria-label="تعليق القصة" />
-          {groupedStories          {groupedStories.filter((story) => story.userId !== currentUser?.uid).map((story) => (
+          {groupedStories.filter((story) => story.userId !== currentUser?.uid).map((story) => (
             <button key={story.userId} onClick={() => setActiveStory(stories.find((item) => item.userId === story.userId) || story)} className="shrink-0 flex flex-col items-center gap-1 w-16 text-[10px] text-white">
               <span className="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-amber-400 via-fuchsia-500 to-cyan-400">
                 <img src={story.avatar || '/images/default-avatar.png'} alt="" className="w-full h-full rounded-full object-cover border-2 border-[#080b12]" />
@@ -145,7 +145,7 @@ export const StoryTray: React.FC = () => {
         <input ref={fileRef} type="file" accept="image/*,video/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void handleCreate(file); }} />
       </section>
 
-      {activeStory && (      {activeStory && (
+      {activeStory && (
         <div className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="عرض القصة">
           <button onClick={() => setActiveStory(null)} className="absolute top-5 right-5 z-10 p-2 rounded-full bg-black/50"><X className="w-6 h-6" /></button>
           <div className="relative w-full max-w-md h-[82vh] rounded-3xl overflow-hidden bg-slate-950">
