@@ -3,6 +3,7 @@ import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const actionSchema = z.object({
   action: z.enum(['follow', 'unfollow', 'accept', 'reject', 'removeFollower']),
@@ -20,7 +21,10 @@ function counter(value: unknown): number {
 
 export function createFollowsRouter(auth: Auth): Router {
   const router = Router();
-  router.use(requireAuth(auth));
+  router.use(
+    requireAuth(auth),
+    userRateLimit({ scope: 'follows-api', maxRequests: 30, windowMs: 60_000 }),
+  );
 
   router.post('/', async (req, res) => {
     const parsed = actionSchema.safeParse(req.body);
