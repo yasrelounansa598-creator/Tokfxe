@@ -150,6 +150,8 @@ export function createWalletRouter(auth:Auth):Router{
     const streamRes=await client.query("SELECT id,host_id,room_name,status,allow_gifts FROM live_streams WHERE stream_uid=$1 FOR UPDATE",[streamUid]);
     if(!streamRes.rowCount||streamRes.rows[0].status!=='live'){await client.query('ROLLBACK');res.status(404).json({error:{code:'STREAM_NOT_LIVE',message:'البث المباشر غير نشط حالياً.'}});return;}
     if(!streamRes.rows[0].allow_gifts){await client.query('ROLLBACK');res.status(403).json({error:{code:'GIFTS_DISABLED',message:'المضيف أوقف الهدايا في هذا البث.'}});return;}
+    const banCheck=await client.query('SELECT 1 FROM live_stream_bans WHERE stream_id=$1 AND user_id=$2',[streamRes.rows[0].id,sr.id]);
+    if(banCheck.rowCount){await client.query('ROLLBACK');res.status(403).json({error:{code:'LIVE_GIFT_BANNED',message:'لا يمكن للحسابات المحظورة إرسال هدايا في هذا البث.'}});return;}
     const isHostReceiver=Number(streamRes.rows[0].host_id)===Number(rr.id);
     if(!isHostReceiver){
      const guestCheck=await client.query("SELECT 1 FROM live_stream_guests WHERE stream_id=$1 AND user_id=$2 AND status='accepted'",[streamRes.rows[0].id,rr.id]);
@@ -168,8 +170,7 @@ export function createWalletRouter(auth:Auth):Router{
    // cannot award fresh XP to the same pair in the opposite direction.
    const pairAward=await client.query(
     `SELECT 1 FROM gift_progress_awards
-     WHERE award_date=CURRENT_DATE
-       AND ((sender_user_id=$1 AND receiver_user_id=$2)
+     WHERE ((sender_user_id=$1 AND receiver_user_id=$2)
          OR (sender_user_id=$2 AND receiver_user_id=$1))
      LIMIT 1`,
     [sr.id,rr.id],
