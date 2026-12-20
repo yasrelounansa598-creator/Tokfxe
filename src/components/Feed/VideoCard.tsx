@@ -108,7 +108,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
     if (videoRef.current) videoRef.current.volume = Math.max(0, Math.min(1, video.originalAudioVolume ?? 1));
     if (!audio) return;
     audio.volume = isMuted ? 0 : Math.max(0, Math.min(1, video.musicVolume ?? 1));
-    if (isActive && video.musicUrl) {
+    if (isActive && isPlaying && video.musicUrl) {
       void audio.play().catch(() => {
         // Mobile browsers may require the user's first explicit play gesture.
       });
@@ -117,7 +117,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, isActive }) => {
       audio.currentTime = 0;
     }
     return () => { audio.pause(); };
-  }, [isActive, isMuted, video.musicUrl, video.musicVolume, video.originalAudioVolume]);
+  }, [isActive, isPlaying, isMuted, video.musicUrl, video.musicVolume, video.originalAudioVolume]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
