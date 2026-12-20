@@ -15,7 +15,6 @@ import { createWalletRouter } from './routes/wallet.js';
 import { createManualPaymentsRouter } from './routes/manualPayments.js';
 import { createUsersRouter } from './routes/users.js';
 import { createFollowsRouter } from './routes/follows.js';
-import { createMusicRouter } from './routes/music.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
@@ -80,7 +79,6 @@ export function createApp(
   });
 
   app.use(createHealthRouter(deps.health ?? { checkDatabaseHealth }));
-  app.use('/api/music', createMusicRouter(firebaseAuth));
 
   app.get(
     '/api/auth/me',
