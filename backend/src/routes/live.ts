@@ -1336,6 +1336,14 @@ export function createLiveRouter(auth: Auth): Router {
       }
 
       const row = lookup.rows[0];
+      const ban = await getPool().query(
+        'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
+        [row.stream_id, row.target_user_id],
+      );
+      if (ban.rowCount) {
+        res.status(403).json({ error: 'لا يمكن قبول الضيف لأنه محظور من هذا البث', code: 'BANNED_FROM_STREAM' });
+        return;
+      }
       const isHost = row.host_uid === user.uid;
       const isTarget = targetUid === user.uid;
 
@@ -1408,16 +1416,7 @@ export function createLiveRouter(auth: Auth): Router {
         [row.stream_id, row.target_user_id],
       );
 
-      await updateLiveKitParticipantPublishPermission({
-        roomName: String(row.room_name),
-        userId: Number(row.target_user_id),
-        firebaseUid: targetUid,
-        username: String(row.username),
-        displayName: String(row.display_name || row.username),
-        photoUrl: row.photo_url ? String(row.photo_url) : '',
-        streamUid: req.params.streamUid,
-        canPublish: false,
-      });
+      await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
 
       const guests = await listStreamGuests(Number(row.stream_id));
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_guest', {
@@ -1473,7 +1472,17 @@ export function createLiveRouter(auth: Auth): Router {
         [row.stream_id, row.target_user_id],
       );
 
-      await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+      try {
+        await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+      } catch (error) {
+        logger.error('Ban persisted but LiveKit participant removal failed', {
+          streamUid: req.params.streamUid,
+          targetUid: parsed.data.targetUid,
+          error: error instanceof Error ? error.message : 'UNKNOWN',
+        });
+        res.status(503).json({ banned: true, cleanupPending: true, targetUid: parsed.data.targetUid });
+        return;
+      }
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_ban', {
         streamUid: req.params.streamUid,
         bannedUid: parsed.data.targetUid,
