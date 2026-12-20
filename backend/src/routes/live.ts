@@ -15,6 +15,7 @@ import {
   issueLiveKitParticipantToken,
   kickLiveKitParticipant,
   updateLiveKitParticipantPublishPermission,
+  updateLiveKitParticipantPublishPermissionIfPresent,
   updateLiveKitHostScreenSharePermission,
 } from '../utils/liveKitHelper.js';
 
@@ -1388,6 +1389,63 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
+  // A guest JWT never grants publishing. After connecting as a viewer, the
+  // guest must exchange accepted membership for a server-side permission upgrade.
+  router.post(
+    '/streams/:streamUid/guests/publish',
+    userRateLimit({ scope: 'live-guest-publish', maxRequests: 12, windowMs: 60_000 }),
+    async (req, res) => {
+      const client = await getPool().connect();
+      let transactionStarted = false;
+      try {
+        const user = currentUser(res);
+        await client.query('BEGIN');
+        transactionStarted = true;
+        const lookup = await client.query(
+          `SELECT s.id AS stream_id, s.room_name, s.status AS stream_status,
+                  u.id AS user_id, u.username, u.display_name, u.photo_url,
+                  g.status AS guest_status
+           FROM live_streams s
+           JOIN users u ON u.firebase_uid = $2
+           JOIN live_stream_guests g ON g.stream_id = s.id AND g.user_id = u.id
+           WHERE s.stream_uid = $1
+           FOR UPDATE OF g`,
+          [req.params.streamUid, user.uid],
+        );
+        if (!lookup.rowCount || lookup.rows[0].stream_status !== 'live' || lookup.rows[0].guest_status !== 'accepted') {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
+          res.status(403).json({ error: 'لا تملك صلاحية النشر كضيف في هذا البث.' });
+          return;
+        }
+
+        const row = lookup.rows[0];
+        await updateLiveKitParticipantPublishPermission({
+          roomName: String(row.room_name),
+          userId: Number(row.user_id),
+          firebaseUid: user.uid,
+          username: String(row.username),
+          displayName: String(row.display_name || row.username),
+          photoUrl: row.photo_url ? String(row.photo_url) : '',
+          streamUid: req.params.streamUid,
+          canPublish: true,
+        });
+        await client.query('COMMIT');
+        transactionStarted = false;
+        res.json({ canPublish: true });
+      } catch (error) {
+        if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+        logger.error('Guest publish authorization failed', {
+          streamUid: req.params.streamUid,
+          error: error instanceof Error ? error.message : 'UNKNOWN',
+        });
+        res.status(409).json({ error: 'تعذر تفعيل صلاحية النشر للضيف. أعد الاتصال وحاول مجدداً.' });
+      } finally {
+        client.release();
+      }
+    },
+  );
+
   // Accept a pending guest request/invite. Lock the row and apply LiveKit
   // permission before committing acceptance, so removed guests cannot re-enter.
   router.post('/streams/:streamUid/guests/:targetUid/accept', async (req, res) => {
@@ -1444,7 +1502,9 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
-      await updateLiveKitParticipantPublishPermission({
+      // If the invitee is already connected, upgrade them now. Otherwise their
+      // viewer-only JWT is safe; they will request the upgrade after connecting.
+      await updateLiveKitParticipantPublishPermissionIfPresent({
         roomName: String(row.room_name),
         userId: Number(row.target_user_id),
         firebaseUid: targetUid,
@@ -1513,7 +1573,9 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
-      await updateLiveKitParticipantPublishPermission({
+      // If connected, revoke and disconnect. If offline, the old JWT is still
+      // viewer-only and the membership check below prevents a later upgrade.
+      const participantWasPresent = await updateLiveKitParticipantPublishPermissionIfPresent({
         roomName: String(row.room_name),
         userId: Number(row.target_user_id),
         firebaseUid: targetUid,
@@ -1523,10 +1585,9 @@ export function createLiveRouter(auth: Auth): Router {
         streamUid: req.params.streamUid,
         canPublish: false,
       });
-      // Revoke current publication permission and disconnect the active guest.
-      // A removed guest cannot obtain a fresh publishing token; old guest JWTs
-      // are limited to a one-minute lifetime.
-      await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+      if (participantWasPresent) {
+        await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+      }
 
       await client.query(
         `UPDATE live_stream_guests
