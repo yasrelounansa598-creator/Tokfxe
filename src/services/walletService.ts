@@ -170,7 +170,7 @@ async function postInventoryAction(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }),
   });
 
   const payload = await response.json().catch(() => null) as
