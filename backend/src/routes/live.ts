@@ -14,6 +14,7 @@ import {
   issueLiveKitParticipantToken,
   kickLiveKitParticipant,
   updateLiveKitParticipantPublishPermission,
+  updateLiveKitHostScreenSharePermission,
 } from '../utils/liveKitHelper.js';
 
 const safeUrlSchema = z
@@ -561,7 +562,9 @@ export function createLiveRouter(auth: Auth): Router {
       const streamRes = await getPool().query(
         `SELECT s.id, s.room_name, s.allow_comments, s.comments_followers_only,
                 s.slow_mode_seconds, s.allow_gifts, s.allow_guest_requests,
-                s.allow_polls, s.allow_screen_share, s.play_together_mode
+                s.allow_polls, s.allow_screen_share, s.play_together_mode,
+                host.id AS host_user_id, host.firebase_uid AS host_uid,
+                host.username, host.display_name, host.photo_url
          FROM live_streams s
          JOIN users host ON host.id = s.host_id
          WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'`,
@@ -612,6 +615,19 @@ export function createLiveRouter(auth: Auth): Router {
           current.id,
         ],
       );
+
+      if (nextSettings.allowScreenShare !== Boolean(current.allow_screen_share)) {
+        await updateLiveKitHostScreenSharePermission({
+          roomName: String(current.room_name),
+          userId: Number(current.host_user_id),
+          firebaseUid: String(current.host_uid),
+          username: String(current.username),
+          displayName: String(current.display_name || current.username),
+          photoUrl: current.photo_url ? String(current.photo_url) : '',
+          streamUid: req.params.streamUid,
+          allowScreenShare: nextSettings.allowScreenShare,
+        });
+      }
 
       await broadcastLiveRoomEvent(String(current.room_name), 'tokfxe_settings', {
         streamUid: req.params.streamUid,
