@@ -70,6 +70,14 @@ CREATE TABLE IF NOT EXISTS live_stream_reports (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE live_stream_bans
+  ALTER COLUMN reason TYPE VARCHAR(500);
+ALTER TABLE live_stream_reports
+  ALTER COLUMN reason TYPE VARCHAR(120),
+  ALTER COLUMN details TYPE VARCHAR(1000);
+ALTER TABLE live_stream_comments
+  ALTER COLUMN gift_id TYPE VARCHAR(64);
+
 CREATE INDEX IF NOT EXISTS idx_live_stream_comments_slow_mode
   ON live_stream_comments(stream_id, user_id, created_at DESC)
   WHERE is_gift = FALSE;
