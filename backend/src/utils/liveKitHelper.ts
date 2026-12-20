@@ -70,7 +70,10 @@ export async function issueLiveKitParticipantToken(params: {
   const token = new AccessToken(config.apiKey, config.apiSecret, {
     identity: `u_${userId}`,
     name: displayName || username,
-    ttl: '15m',
+    // Guest tokens are short-lived so a removed guest's previously issued
+    // JWT cannot be reused for a long reconnect window. New guest tokens are
+    // also gated by the current accepted membership in the API route.
+    ttl: role === 'guest' ? '1m' : '15m',
   });
 
   token.metadata = JSON.stringify({
