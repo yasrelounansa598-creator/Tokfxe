@@ -94,7 +94,13 @@ export const ProfileView: React.FC = () => {
   const [bio, setBio] = useState(userProfile.bio);
   const [website, setWebsite] = useState(userProfile.website);
   const [avatar, setAvatar] = useState(userProfile.avatar);
+  const [avatarPreview, setAvatarPreview] = useState('');
   const [coverImage, setCoverImage] = useState(userProfile.coverImage || '');
+
+  useEffect(() => {
+    if (!avatarPreview) return;
+    return () => URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -120,6 +126,7 @@ export const ProfileView: React.FC = () => {
     if (file) {
       const url = URL.createObjectURL(file);
       setAvatar(url);
+      setAvatarPreview(url);
       showToast('تم اختيار الصورة الشخصية الجديدة');
     }
   };
@@ -352,6 +359,7 @@ export const ProfileView: React.FC = () => {
               setBio(userProfile.bio);
               setWebsite(userProfile.website);
               setAvatar(userProfile.avatar);
+              setAvatarPreview('');
               setCoverImage(userProfile.coverImage || '');
               setIsEditModalOpen(true);
             }}
@@ -796,7 +804,11 @@ export const ProfileView: React.FC = () => {
                   onClick={() => avatarInputRef.current?.click()}
                   className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-[#00F2FE] cursor-pointer group shrink-0"
                 >
-                  <img src={getSafeAvatarSrc(avatar)} alt="Avatar" className="w-full h-full object-cover group-hover:opacity-50 transition-opacity" />
+                  {avatarPreview ? (
+                    <img src={avatarPreview} alt="Avatar preview" className="w-full h-full object-cover group-hover:opacity-50 transition-opacity" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400"><Camera className="w-6 h-6" /></div>
+                  )}
                   <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
                     <Camera className="w-4 h-4 text-white" />
                   </div>
