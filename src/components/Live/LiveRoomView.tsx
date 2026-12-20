@@ -126,7 +126,7 @@ export const LiveRoomView: React.FC = () => {
       const track = destination.stream.getAudioTracks()[0];
       if (!track) throw new Error('MUSIC_AUDIO_TRACK_MISSING');
       await liveKitRoom.localParticipant.publishTrack(track, {
-        source: Track.Source.Unknown,
+        source: Track.Source.Microphone,
         name: 'tokfxe-live-music',
       });
       liveMusicAudioRef.current = audio;
@@ -179,7 +179,7 @@ export const LiveRoomView: React.FC = () => {
       await audio.play();
       const track = destination.stream.getAudioTracks()[0];
       if (!track) throw new Error('MUSIC_AUDIO_TRACK_MISSING');
-      await liveKitRoom.localParticipant.publishTrack(track, { source: Track.Source.Unknown, name: 'tokfxe-live-music' });
+      await liveKitRoom.localParticipant.publishTrack(track, { source: Track.Source.Microphone, name: 'tokfxe-live-music' });
       liveMusicAudioRef.current = audio;
       liveMusicContextRef.current = context;
       liveMusicTrackRef.current = track;
