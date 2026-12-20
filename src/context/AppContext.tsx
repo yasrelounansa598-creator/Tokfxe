@@ -153,7 +153,7 @@ interface AppContextType {
     diamonds: number;
   } | null;
 
-  startBroadcasting: (params: { title: string; category: string; coverUrl?: string; isPrivate?: boolean; type?: 'video' | 'audio'; facingMode?: 'user' | 'environment' }) => Promise<void>;
+  startBroadcasting: (params: { title: string; category: string; coverUrl?: string; allowComments?: boolean; isPrivate?: boolean; type?: 'video' | 'audio'; facingMode?: 'user' | 'environment' }) => Promise<void>;
   switchLiveCamera: () => Promise<void>;
   endBroadcasting: () => void;
   confirmEndStreamAndSave: (saveReplay: boolean) => Promise<void>;
@@ -2232,6 +2232,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     title: string;
     category: string;
     coverUrl?: string;
+    allowComments?: boolean;
     isPrivate?: boolean;
     type?: 'video' | 'audio';
     facingMode?: 'user' | 'environment';
@@ -2315,6 +2316,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         category: params.category || 'سوالف ومواهب',
         isPrivate: false,
         coverUrl: params.coverUrl,
+        allowComments: params.allowComments ?? true,
       });
       createdStreamUid = access.streamUid;
 
