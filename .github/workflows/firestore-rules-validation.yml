@@ -3,17 +3,7 @@ name: Validate Firestore Rules
 on:
   push:
     branches: ['**']
-    paths:
-      - "firestore.rules"
-      - "firestore.indexes.json"
-      - "firebase.json"
-      - ".github/workflows/firestore-rules-validation.yml"
   pull_request:
-    paths:
-      - "firestore.rules"
-      - "firestore.indexes.json"
-      - "firebase.json"
-      - ".github/workflows/firestore-rules-validation.yml"
   workflow_dispatch:
 
 permissions:
