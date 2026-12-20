@@ -1310,8 +1310,13 @@ export function createLiveRouter(auth: Auth): Router {
       const isHost = row.host_uid === user.uid;
       const isTarget = targetUid === user.uid;
 
-      if (!(isHost || (isTarget && row.direction === 'invite'))) {
-        res.status(403).json({ error: 'غير مصرح لك بقبول هذه الدعوة' });
+      const canApproveRequest = isHost &&
+        row.direction === 'request' && row.guest_status === 'pending';
+      const canAcceptInvite = isTarget &&
+        row.direction === 'invite' && row.guest_status === 'pending';
+
+      if (!(canApproveRequest || canAcceptInvite)) {
+        res.status(403).json({ error: 'هذه الدعوة لم تعد معلّقة أو لا تملك صلاحية قبولها' });
         return;
       }
 
