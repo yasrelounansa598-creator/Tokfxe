@@ -3,10 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { initializeFirebaseAdmin } from '../config/firebase.js';
 
-const projectId = process.env.FIREBASE_PROJECT_ID || 'tok-fxe';
-initializeFirebaseAdmin(projectId);
+const projectId = process.env.FIREBASE_PROJECT_ID;
 
 export async function migratePrivateUserData(): Promise<number> {
+  if (!projectId) {
+    throw new Error('FIREBASE_PROJECT_ID must be set explicitly; refusing to guess the target project.');
+  }
+  initializeFirebaseAdmin(projectId);
   const firestore = getFirestore();
   const users = await firestore.collection('users').get();
   let batch = firestore.batch();
@@ -64,7 +67,10 @@ export async function migratePrivateUserData(): Promise<number> {
 const isCliRun = process.argv[1]
   && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-if (isCliRun) {
+if (isCliRun && !process.argv.includes('--apply')) {
+  console.error('Refusing to modify Firestore without explicit --apply. Use --apply only after backup and project verification.');
+  process.exitCode = 1;
+} else if (isCliRun) {
   migratePrivateUserData()
     .then((count) => {
       console.info(`Private user-data migration completed. Accounts migrated: ${count}.`);
