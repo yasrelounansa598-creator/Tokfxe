@@ -70,9 +70,9 @@ export async function issueLiveKitParticipantToken(params: {
   const token = new AccessToken(config.apiKey, config.apiSecret, {
     identity: `u_${userId}`,
     name: displayName || username,
-    // Guest tokens are very short-lived to minimize the stale-JWT reconnect
-    // window after removal. Every fresh token is gated by accepted membership.
-    ttl: role === 'guest' ? '15s' : '15m',
+    // Guest JWTs carry viewer-only grants, so a stale token cannot restore
+    // publishing; the server rechecks membership before every permission upgrade.
+    ttl: '15m',
   });
 
   token.metadata = JSON.stringify({
