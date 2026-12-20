@@ -592,6 +592,21 @@ export function createLiveRouter(auth: Auth): Router {
           parsed.data.playTogetherMode ?? String(current.play_together_mode || 'none'),
       };
 
+      // Apply LiveKit's source-level revocation first. If LiveKit rejects it,
+      // leave the database setting unchanged so the host can retry safely.
+      if (nextSettings.allowScreenShare !== Boolean(current.allow_screen_share)) {
+        await updateLiveKitHostScreenSharePermission({
+          roomName: String(current.room_name),
+          userId: Number(current.host_user_id),
+          firebaseUid: String(current.host_uid),
+          username: String(current.username),
+          displayName: String(current.display_name || current.username),
+          photoUrl: current.photo_url ? String(current.photo_url) : '',
+          streamUid: req.params.streamUid,
+          allowScreenShare: nextSettings.allowScreenShare,
+        });
+      }
+
       await getPool().query(
         `UPDATE live_streams
          SET allow_comments = $1,
@@ -615,19 +630,6 @@ export function createLiveRouter(auth: Auth): Router {
           current.id,
         ],
       );
-
-      if (nextSettings.allowScreenShare !== Boolean(current.allow_screen_share)) {
-        await updateLiveKitHostScreenSharePermission({
-          roomName: String(current.room_name),
-          userId: Number(current.host_user_id),
-          firebaseUid: String(current.host_uid),
-          username: String(current.username),
-          displayName: String(current.display_name || current.username),
-          photoUrl: current.photo_url ? String(current.photo_url) : '',
-          streamUid: req.params.streamUid,
-          allowScreenShare: nextSettings.allowScreenShare,
-        });
-      }
 
       await broadcastLiveRoomEvent(String(current.room_name), 'tokfxe_settings', {
         streamUid: req.params.streamUid,
