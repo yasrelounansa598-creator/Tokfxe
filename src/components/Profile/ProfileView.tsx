@@ -94,12 +94,29 @@ export const ProfileView: React.FC = () => {
   const [bio, setBio] = useState(userProfile.bio);
   const [website, setWebsite] = useState(userProfile.website);
   const [avatar, setAvatar] = useState(userProfile.avatar);
-  const [avatarPreview, setAvatarPreview] = useState('');
+  const [avatarPreview, setAvatarPreview] = useState<File | null>(null);
+  const avatarPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
   const [coverImage, setCoverImage] = useState(userProfile.coverImage || '');
 
   useEffect(() => {
-    if (!avatarPreview) return;
-    return () => URL.revokeObjectURL(avatarPreview);
+    const canvas = avatarPreviewCanvasRef.current;
+    if (!canvas || !avatarPreview) return;
+    let cancelled = false;
+    createImageBitmap(avatarPreview).then((bitmap) => {
+      if (cancelled) { bitmap.close(); return; }
+      const context = canvas.getContext('2d');
+      if (context) {
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0);
+      }
+      bitmap.close();
+    }).catch(() => {
+      const context = canvas.getContext('2d');
+      context?.clearRect(0, 0, canvas.width, canvas.height);
+    });
+    return () => { cancelled = true; };
   }, [avatarPreview]);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -126,7 +143,7 @@ export const ProfileView: React.FC = () => {
     if (file) {
       const url = URL.createObjectURL(file);
       setAvatar(url);
-      setAvatarPreview(url);
+      setAvatarPreview(file);
       showToast('تم اختيار الصورة الشخصية الجديدة');
     }
   };
@@ -359,7 +376,7 @@ export const ProfileView: React.FC = () => {
               setBio(userProfile.bio);
               setWebsite(userProfile.website);
               setAvatar(userProfile.avatar);
-              setAvatarPreview('');
+              setAvatarPreview(null);
               setCoverImage(userProfile.coverImage || '');
               setIsEditModalOpen(true);
             }}
@@ -805,7 +822,7 @@ export const ProfileView: React.FC = () => {
                   className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-[#00F2FE] cursor-pointer group shrink-0"
                 >
                   {avatarPreview ? (
-                    <img src={avatarPreview} alt="Avatar preview" className="w-full h-full object-cover group-hover:opacity-50 transition-opacity" />
+                    <canvas ref={avatarPreviewCanvasRef} aria-label="Avatar preview" className="w-full h-full object-cover group-hover:opacity-50 transition-opacity" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400"><Camera className="w-6 h-6" /></div>
                   )}
