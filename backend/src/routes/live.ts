@@ -793,6 +793,8 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
+      const client = await getPool().connect();
+      let transactionStarted = false;
       try {
         const user = currentUser(res);
         const infoRes = await getPool().query(
@@ -837,9 +839,16 @@ export function createLiveRouter(auth: Auth): Router {
           }
         }
 
+        await client.query('BEGIN');
+        transactionStarted = true;
+        await client.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [`live-comment:${info.stream_id}:${info.user_id}`],
+        );
+
         const slowMode = Number(info.slow_mode_seconds) || 0;
         if (!isHost && slowMode > 0) {
-          const lastCommentRes = await getPool().query(
+          const lastCommentRes = await client.query(
             `SELECT created_at FROM live_stream_comments
              WHERE stream_id = $1 AND user_id = $2 AND is_gift = FALSE
              ORDER BY created_at DESC LIMIT 1`,
@@ -848,6 +857,8 @@ export function createLiveRouter(auth: Auth): Router {
           if (lastCommentRes.rowCount) {
             const elapsedSec = (Date.now() - new Date(lastCommentRes.rows[0].created_at).getTime()) / 1000;
             if (elapsedSec < slowMode) {
+              await client.query('ROLLBACK');
+              transactionStarted = false;
               res.status(429).json({
                 error: `الوضع البطيء مفعّل: انتظر ${Math.ceil(slowMode - elapsedSec)} ثوانٍ قبل التعليق التالي.`,
               });
@@ -856,12 +867,14 @@ export function createLiveRouter(auth: Auth): Router {
           }
         }
 
-        const inserted = await getPool().query(
+        const inserted = await client.query(
           `INSERT INTO live_stream_comments (stream_id, user_id, text)
            VALUES ($1, $2, $3)
            RETURNING id, text, created_at, is_pinned, is_gift, gift_id`,
           [info.stream_id, info.user_id, parsed.data.text],
         );
+        await client.query('COMMIT');
+        transactionStarted = false;
 
         const commentPayload = {
           id: inserted.rows[0].id,
@@ -884,7 +897,10 @@ export function createLiveRouter(auth: Auth): Router {
 
         res.status(201).json({ comment: commentPayload });
       } catch {
+        if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
         res.status(500).json({ error: 'تعذر حفظ التعليق' });
+      } finally {
+        client.release();
       }
     },
   );
@@ -1416,7 +1432,17 @@ export function createLiveRouter(auth: Auth): Router {
         [row.stream_id, row.target_user_id],
       );
 
-      await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+      try {
+        await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+      } catch (error) {
+        logger.error('Guest removal persisted but LiveKit removal failed', {
+          streamUid: req.params.streamUid,
+          targetUid,
+          error: error instanceof Error ? error.message : 'UNKNOWN',
+        });
+        res.status(503).json({ removed: true, cleanupPending: true });
+        return;
+      }
 
       const guests = await listStreamGuests(Number(row.stream_id));
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_guest', {
