@@ -1,3 +1,5 @@
+import { auth } from '../firebase/config';
+
 export interface OpenMusicTrack {
   id: string;
   title: string;
@@ -22,9 +24,12 @@ const apiBaseUrl = (): string => {
 export async function searchOpenMusic(query: string, page = 1): Promise<OpenMusicTrack[]> {
   const base = apiBaseUrl();
   if (!base) throw new Error('خادم Tok Fxe غير مضبوط للبحث في مكتبة الموسيقى.');
+  const user = auth?.currentUser;
+  if (!user) throw new Error('سجّل الدخول للبحث في مكتبة الموسيقى.');
+  const token = await user.getIdToken();
   const response = await fetch(
     `${base}/api/music/search?q=${encodeURIComponent(query)}&page=${page}`,
-    { headers: { Accept: 'application/json' } },
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
   );
   const payload = await response.json().catch(() => null) as
     | { tracks?: OpenMusicTrack[]; error?: string }
