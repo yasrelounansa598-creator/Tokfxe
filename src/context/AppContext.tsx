@@ -2474,18 +2474,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let room: Room | null = null;
     try {
       const access = await getLiveStreamAccess(currentUser, selectedRoom.streamUid);
-      room = new Room({
+      const connectedRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
       });
-      await room.connect(access.serverUrl, access.token);
-      if (access.role === 'guest') {
-        // Guest JWTs are viewer-only; upgrade only after the room connection
-        // and a fresh server-side accepted-membership check.
-        await activateLiveGuestPublishing(currentUser, selectedRoom.streamUid);
-      }
+      room = connectedRoom;
+      const authorizeGuestPublishing = () => access.role === 'guest'
+        ? activateLiveGuestPublishing(currentUser, selectedRoom.streamUid)
+        : Promise.resolve();
 
-      setLiveKitRoom(room);
+      // LiveKit may reconnect with the same viewer-only JWT. Re-check the
+      // current guest membership after every reconnect before restoring publish.
+      connectedRoom.on(RoomEvent.Reconnected, () => {
+        void authorizeGuestPublishing().catch((error) => {
+          console.warn('[Tok Fxe Live] Guest publish permission was not restored:', error);
+          void connectedRoom.disconnect();
+          showToast('تم سحب صلاحية الضيف أو انتهت الموافقة على النشر.');
+        });
+      });
+
+      await connectedRoom.connect(access.serverUrl, access.token);
+      // Guest JWTs are viewer-only; upgrade only after connection and a fresh
+      // server-side accepted-membership check.
+      await authorizeGuestPublishing();
+
+      setLiveKitRoom(connectedRoom);
       setActiveLiveRoom(selectedRoom);
       setIsBroadcasting(false);
       setActiveLiveComments([]);
