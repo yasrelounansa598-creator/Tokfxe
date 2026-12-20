@@ -748,16 +748,10 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly([
           'userId', 'displayName', 'username', 'avatar', 'mediaUrl',
-          'mediaType', 'caption', 'musicUrl', 'musicTitle', 'musicAttribution',
-          'musicSourceUrl', 'musicLicense', 'musicLicenseUrl',
-          'createdAt', 'expiresAt', 'visibility'
+          'mediaType', 'caption', 'createdAt', 'expiresAt', 'visibility',
+          'musicUrl', 'musicTitle', 'musicAttribution', 'musicSourceUrl',
+          'musicLicense', 'musicLicenseUrl'
         ])
-        && (!('musicUrl' in request.resource.data) || request.resource.data.musicUrl is string)
-        && (!('musicTitle' in request.resource.data) || request.resource.data.musicTitle is string)
-        && (!('musicAttribution' in request.resource.data) || request.resource.data.musicAttribution is string)
-        && (!('musicSourceUrl' in request.resource.data) || request.resource.data.musicSourceUrl.matches('^https://.*'))
-        && (!('musicLicense' in request.resource.data) || request.resource.data.musicLicense in ['CC0', 'PDM', 'BY'])
-        && (!('musicLicenseUrl' in request.resource.data) || request.resource.data.musicLicenseUrl.matches('^https://.*'))
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.displayName is string
         && request.resource.data.username is string
@@ -767,6 +761,27 @@ service cloud.firestore {
         && request.resource.data.mediaType in ['image', 'video']
         && request.resource.data.caption is string
         && request.resource.data.caption.size() <= 180
+        && (!('musicUrl' in request.resource.data)
+          || (request.resource.data.musicUrl is string
+            && request.resource.data.musicUrl.size() <= 2048
+            && request.resource.data.musicUrl.matches('^https://.*')))
+        && (!('musicTitle' in request.resource.data)
+          || (request.resource.data.musicTitle is string
+            && request.resource.data.musicTitle.size() <= 200))
+        && (!('musicAttribution' in request.resource.data)
+          || (request.resource.data.musicAttribution is string
+            && request.resource.data.musicAttribution.size() <= 1000))
+        && (!('musicSourceUrl' in request.resource.data)
+          || (request.resource.data.musicSourceUrl is string
+            && request.resource.data.musicSourceUrl.size() <= 2048
+            && request.resource.data.musicSourceUrl.matches('^https://.*')))
+        && (!('musicLicense' in request.resource.data)
+          || (request.resource.data.musicLicense is string
+            && request.resource.data.musicLicense.size() <= 40))
+        && (!('musicLicenseUrl' in request.resource.data)
+          || (request.resource.data.musicLicenseUrl is string
+            && request.resource.data.musicLicenseUrl.size() <= 2048
+            && request.resource.data.musicLicenseUrl.matches('^https://.*')))
         && request.resource.data.createdAt is string
         && request.resource.data.expiresAt is string
         && request.resource.data.visibility == 'public';
