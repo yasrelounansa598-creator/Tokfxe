@@ -6,7 +6,11 @@ import express from 'express';
 import { TokenVerifier, TrackSource, trackSourceToString } from 'livekit-server-sdk';
 import type { Auth } from 'firebase-admin/auth';
 import { createLiveRouter } from '../src/routes/live.js';
-import { issueLiveKitParticipantToken } from '../src/utils/liveKitHelper.js';
+import {
+  issueLiveKitParticipantToken,
+  kickLiveKitParticipant,
+  updateLiveKitParticipantPublishPermission,
+} from '../src/utils/liveKitHelper.js';
 
 function createMockAuth(uidByToken: Record<string, string>): Auth {
   return {
@@ -88,6 +92,44 @@ test('issueLiveKitParticipantToken enforces least-privilege grants per role', as
   assert.equal(viewerClaims.video?.roomAdmin, false);
   assert.equal(viewerClaims.video?.canPublish, false);
   assert.deepEqual(viewerClaims.video?.canPublishSources ?? [], []);
+});
+
+
+test('LiveKit enforcement fails closed when server configuration is missing', async () => {
+  const previous = {
+    url: process.env.LIVEKIT_URL,
+    key: process.env.LIVEKIT_API_KEY,
+    secret: process.env.LIVEKIT_API_SECRET,
+  };
+  delete process.env.LIVEKIT_URL;
+  delete process.env.LIVEKIT_API_KEY;
+  delete process.env.LIVEKIT_API_SECRET;
+
+  try {
+    await assert.rejects(
+      () => updateLiveKitParticipantPublishPermission({
+        roomName: 'tokfxe-room-test',
+        userId: 42,
+        firebaseUid: 'guest-uid',
+        username: 'guest',
+        displayName: 'Guest',
+        streamUid: 'stream-test',
+        canPublish: false,
+      }),
+      /not configured/,
+    );
+    await assert.rejects(
+      () => kickLiveKitParticipant('tokfxe-room-test', 42),
+      /not configured/,
+    );
+  } finally {
+    if (previous.url === undefined) delete process.env.LIVEKIT_URL;
+    else process.env.LIVEKIT_URL = previous.url;
+    if (previous.key === undefined) delete process.env.LIVEKIT_API_KEY;
+    else process.env.LIVEKIT_API_KEY = previous.key;
+    if (previous.secret === undefined) delete process.env.LIVEKIT_API_SECRET;
+    else process.env.LIVEKIT_API_SECRET = previous.secret;
+  }
 });
 
 test('live routes reject unauthenticated requests and malformed payloads', async (t) => {

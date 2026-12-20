@@ -147,7 +147,7 @@ export async function updateLiveKitParticipantPublishPermission(params: {
   canPublish: boolean;
 }): Promise<void> {
   const config = getLiveKitConfig();
-  if (!config) return;
+  if (!config) throw new Error('LiveKit is not configured; participant permissions cannot be changed.');
 
   const {
     roomName,
@@ -161,7 +161,11 @@ export async function updateLiveKitParticipantPublishPermission(params: {
   } = params;
 
   try {
-    await createRoomServiceClient(config).updateParticipant(roomName, `u_${userId}`, {
+    const service = createRoomServiceClient(config);
+    const identity = `u_${userId}`;
+    const participants = await service.listParticipants(roomName);
+    if (!participants.some((participant) => participant.identity === identity)) return;
+    await service.updateParticipant(roomName, identity, {
       metadata: JSON.stringify({
         role: canPublish ? 'guest' : 'viewer',
         streamUid,
@@ -178,12 +182,13 @@ export async function updateLiveKitParticipantPublishPermission(params: {
       },
     });
   } catch (error) {
-    logger.warn('Failed to update LiveKit participant permissions', {
+    logger.error('Failed to update LiveKit participant permissions', {
       roomName,
       identity: `u_${userId}`,
       canPublish,
       error: error instanceof Error ? error.message : 'UNKNOWN',
     });
+    throw error;
   }
 }
 
@@ -192,15 +197,20 @@ export async function kickLiveKitParticipant(
   userId: number,
 ): Promise<void> {
   const config = getLiveKitConfig();
-  if (!config) return;
+  if (!config) throw new Error('LiveKit is not configured; participant removal cannot be confirmed.');
 
   try {
-    await createRoomServiceClient(config).removeParticipant(roomName, `u_${userId}`);
+    const service = createRoomServiceClient(config);
+    const identity = `u_${userId}`;
+    const participants = await service.listParticipants(roomName);
+    if (!participants.some((participant) => participant.identity === identity)) return;
+    await service.removeParticipant(roomName, identity);
   } catch (error) {
-    logger.warn('Failed to remove LiveKit participant', {
+    logger.error('Failed to remove LiveKit participant', {
       roomName,
       identity: `u_${userId}`,
       error: error instanceof Error ? error.message : 'UNKNOWN',
     });
+    throw error;
   }
 }
