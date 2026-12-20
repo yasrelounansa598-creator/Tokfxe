@@ -163,8 +163,17 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()',[rr.id,giftId,quantity]);
    await client.query('INSERT INTO creator_progress(user_id) VALUES($1),($2) ON CONFLICT(user_id) DO NOTHING',[sr.id,rr.id]);
    const xp=GIFTS[giftId].xp*quantity;
+   // Both account rows are locked in stable ID order above, preventing
+   // reciprocal transfers from racing into two directional XP awards.
    const award=await client.query(
-    'INSERT INTO gift_progress_awards(sender_user_id,receiver_user_id,award_date,supporter_xp,creator_xp) VALUES($1,$2,CURRENT_DATE,$3,$3) ON CONFLICT(sender_user_id,receiver_user_id,award_date) DO NOTHING RETURNING sender_user_id',
+    `INSERT INTO gift_progress_awards(sender_user_id,receiver_user_id,award_date,supporter_xp,creator_xp)
+     SELECT $1,$2,CURRENT_DATE,$3,$3
+     WHERE NOT EXISTS (
+      SELECT 1 FROM gift_progress_awards
+      WHERE sender_user_id=$2 AND receiver_user_id=$1 AND award_date=CURRENT_DATE
+     )
+     ON CONFLICT(sender_user_id,receiver_user_id,award_date) DO NOTHING
+     RETURNING sender_user_id`,
     [sr.id,rr.id,xp],
    );
    const progressAwarded=award.rows.length>0;
