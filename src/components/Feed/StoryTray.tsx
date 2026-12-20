@@ -88,12 +88,27 @@ export const StoryTray: React.FC = () => {
         mediaUrl: uploaded.downloadUrl,
         mediaType: isVideo ? 'video' : 'image',
         caption,
-        musicUrl: selectedStoryOpenMusic?.audioUrl || uploadedMusic?.downloadUrl,
-        musicTitle: storyMusicTitle || undefined,
-        musicAttribution: selectedStoryOpenMusic?.attribution,
-        musicSourceUrl: selectedStoryOpenMusic?.sourceUrl,
-        musicLicense: selectedStoryOpenMusic?.license,
-        musicLicenseUrl: selectedStoryOpenMusic?.licenseUrl,
+        ...(() => {
+          const candidateMusicUrl = selectedStoryOpenMusic?.audioUrl || uploadedMusic?.downloadUrl;
+          const musicUrl = candidateMusicUrl?.startsWith('https://') ? candidateMusicUrl : undefined;
+          const musicTitle = storyMusicTitle.trim();
+          return {
+            ...(musicUrl ? { musicUrl } : {}),
+            ...(musicTitle ? { musicTitle } : {}),
+            ...(selectedStoryOpenMusic?.attribution
+              ? { musicAttribution: selectedStoryOpenMusic.attribution }
+              : {}),
+            ...(selectedStoryOpenMusic?.sourceUrl
+              ? { musicSourceUrl: selectedStoryOpenMusic.sourceUrl }
+              : {}),
+            ...(selectedStoryOpenMusic?.license
+              ? { musicLicense: selectedStoryOpenMusic.license }
+              : {}),
+            ...(selectedStoryOpenMusic?.licenseUrl
+              ? { musicLicenseUrl: selectedStoryOpenMusic.licenseUrl }
+              : {}),
+          };
+        })(),
       });
       setCaption('');
       setStoryMusicFile(null);
