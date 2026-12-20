@@ -216,7 +216,6 @@ export const CreateModal: React.FC = () => {
         }
       }
     } catch (error) {
-      microphoneStream?.getTracks().forEach((track) => track.stop());
       const name = error instanceof Error ? error.name : '';
       const message =
         name === 'NotAllowedError'
