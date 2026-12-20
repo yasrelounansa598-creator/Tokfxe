@@ -258,8 +258,17 @@ service cloud.firestore {
           (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
             && (
-              request.resource.data.likesCount == resource.data.likesCount + 1
-              || request.resource.data.likesCount == resource.data.likesCount - 1
+              (
+                request.resource.data.likesCount == resource.data.likesCount + 1
+                && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                && getAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)).data.userId == request.auth.uid
+              )
+              || (
+                request.resource.data.likesCount == resource.data.likesCount - 1
+                && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+              )
             )
           )
           || (

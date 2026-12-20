@@ -161,6 +161,7 @@ async function postInventoryAction(
   user: User,
   action: 'purchase' | 'send',
   body: Record<string, unknown>,
+  idempotencyKey: string,
 ): Promise<GiftInventoryActionResult> {
   const token = await user.getIdToken();
   const response = await fetch(`${apiBaseUrl()}/api/wallet/inventory/${action}`, {
@@ -170,7 +171,7 @@ async function postInventoryAction(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, idempotencyKey }),
   });
 
   const payload = await response.json().catch(() => null) as
@@ -187,8 +188,8 @@ async function postInventoryAction(
   return payload as GiftInventoryActionResult;
 }
 
-export async function purchaseWalletGift(user: User, giftId: string, quantity = 1): Promise<GiftInventoryActionResult> {
-  const payload = await postInventoryAction(user, 'purchase', { giftId, quantity });
+export async function purchaseWalletGift(user: User, giftId: string, quantity = 1, idempotencyKey: string = crypto.randomUUID()): Promise<GiftInventoryActionResult> {
+  const payload = await postInventoryAction(user, 'purchase', { giftId, quantity }, idempotencyKey);
   const coinBalance = Number(payload.coinBalance);
   if (!Number.isSafeInteger(coinBalance) || coinBalance < 0) throw new Error('رصيد العملات المستلم غير صالح.');
   return { coinBalance };
@@ -200,13 +201,14 @@ export async function sendWalletGift(
   receiverUid: string,
   quantity = 1,
   streamUid?: string,
+  idempotencyKey: string = crypto.randomUUID(),
 ): Promise<GiftInventoryActionResult> {
   const payload = await postInventoryAction(user, 'send', {
     giftId,
     receiverUid,
     quantity,
     ...(streamUid ? { streamUid } : {}),
-  });
+  }, idempotencyKey);
   const remainingQuantity = Number(payload.remainingQuantity);
   if (!Number.isSafeInteger(remainingQuantity) || remainingQuantity < 0) throw new Error('كمية الهدية المتبقية غير صالحة.');
   const streamDiamondsCount =
