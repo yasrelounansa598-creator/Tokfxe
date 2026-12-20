@@ -216,6 +216,7 @@ export const CreateModal: React.FC = () => {
         }
       }
     } catch (error) {
+      microphoneStream?.getTracks().forEach((track) => track.stop());
       const name = error instanceof Error ? error.name : '';
       const message =
         name === 'NotAllowedError'
@@ -311,13 +312,28 @@ export const CreateModal: React.FC = () => {
     }
 
     let stream: MediaStream | null = cameraStream;
+    let microphoneStream: MediaStream | null = null;
 
     try {
-      // Reuse the camera + microphone stream requested when the video screen
-      // opened. This avoids stopping the preview and prompting for permissions
-      // a second time when the user presses Record.
-      if (!stream || !stream.getVideoTracks().length || !stream.getAudioTracks().length) {
-        throw new Error('CAMERA_MICROPHONE_STREAM_NOT_READY');
+      if (!stream || !stream.getVideoTracks().length) {
+        throw new Error('CAMERA_STREAM_NOT_READY');
+      }
+
+      // Keep the initial preview camera-only. Request microphone access only
+      // when the user explicitly starts recording, then combine its audio
+      // track with the already-authorized camera video track.
+      if (!stream.getAudioTracks().some((track) => track.readyState === 'live')) {
+        microphoneStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+        const audioTrack = microphoneStream.getAudioTracks()[0];
+        if (!audioTrack) throw new Error('MICROPHONE_TRACK_NOT_AVAILABLE');
+        stream = new MediaStream([...stream.getVideoTracks(), audioTrack]);
       }
 
       const supportedMimeType = [
