@@ -3131,7 +3131,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('هذه الهدية غير موجودة في مخزونك. اشترها أولاً من متجر الهدايا.');
         return;
       }
-      const actionSignature = `send:${giftId}:${targetReceiverUid}:${activeLiveRoom.streamUid}`;
+      const actionSignature = `${currentUser.uid}:send:${giftId}:${targetReceiverUid}:${activeLiveRoom.streamUid}`;
       const idempotencyKey = pendingWalletActionKeysRef.current.get(actionSignature) ?? crypto.randomUUID();
       pendingWalletActionKeysRef.current.set(actionSignature, idempotencyKey);
       const result = await sendWalletGift(
@@ -3790,7 +3790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (walletLoading) return;
     setWalletLoading(true);
     try {
-      const actionSignature = `purchase:${giftId}:1`;
+      const actionSignature = `${currentUser.uid}:purchase:${giftId}:1`;
       const idempotencyKey = pendingWalletActionKeysRef.current.get(actionSignature) ?? crypto.randomUUID();
       pendingWalletActionKeysRef.current.set(actionSignature, idempotencyKey);
       const result = await purchaseWalletGift(currentUser, giftId, 1, idempotencyKey);
