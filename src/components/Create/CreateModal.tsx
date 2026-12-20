@@ -174,7 +174,7 @@ export const CreateModal: React.FC = () => {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             video: { ...baseVideo, deviceId: { exact: preferredDevice.deviceId } },
-            audio: false,
+            audio: createMode === 'video',
           });
         } catch (deviceError) {
           console.warn('[Tok Fxe Camera] Exact camera device unavailable; enforcing facingMode:', deviceError);
@@ -183,7 +183,7 @@ export const CreateModal: React.FC = () => {
       if (!stream) {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideo, facingMode: { exact: facingMode } },
-          audio: false,
+          audio: createMode === 'video',
         });
       }
       const nextTrack = stream.getVideoTracks()[0];
