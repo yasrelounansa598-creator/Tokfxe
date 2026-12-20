@@ -19,7 +19,7 @@ export interface LiveStreamAccess {
   roomName: string;
   serverUrl: string;
   token: string;
-  role: 'host' | 'viewer';
+  role: 'host' | 'guest' | 'viewer';
 }
 
 export interface LiveCommentRecord {
