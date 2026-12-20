@@ -743,6 +743,7 @@ service cloud.firestore {
     }
 
     // 9. Public 24-hour stories (media stays in Cloudinary; Firestore stores metadata only)
+    // Optional soundtrack metadata is omitted when absent and HTTPS-validated when supplied.
     match /stories/{storyId} {
       allow read: if resource.data.visibility == 'public';
       allow create: if isSignedIn()
