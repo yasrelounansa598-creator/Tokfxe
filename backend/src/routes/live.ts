@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -613,6 +614,14 @@ export function createLiveRouter(auth: Auth): Router {
         ],
       );
 
+      if (!nextSettings.allowPolls) {
+        await getPool().query(
+          `UPDATE live_stream_polls SET status = 'closed', closed_at = COALESCE(closed_at, NOW())
+           WHERE stream_id = $1 AND status = 'active'`,
+          [current.id],
+        );
+      }
+
       await broadcastLiveRoomEvent(String(current.room_name), 'tokfxe_settings', {
         streamUid: req.params.streamUid,
         settings: nextSettings,
@@ -788,9 +797,11 @@ export function createLiveRouter(auth: Auth): Router {
         const user = currentUser(res);
         const infoRes = await getPool().query(
           `SELECT s.id AS stream_id, s.room_name, s.host_id, s.status, s.is_private,
-                  s.allow_comments, s.slow_mode_seconds,
+                  s.allow_comments, s.comments_followers_only, s.slow_mode_seconds,
+                  host.firebase_uid AS host_uid,
                   u.id AS user_id, u.username, u.display_name, u.photo_url
            FROM live_streams s
+           JOIN users host ON host.id = s.host_id
            JOIN users u ON u.firebase_uid = $2
            WHERE s.stream_uid = $1`,
           [req.params.streamUid, user.uid],
@@ -816,6 +827,14 @@ export function createLiveRouter(auth: Auth): Router {
         if (!isHost && !info.allow_comments) {
           res.status(403).json({ error: 'المضيف أوقف التعليقات في هذا البث حالياً' });
           return;
+        }
+
+        if (!isHost && info.comments_followers_only) {
+          const follow = await getFirestore().collection('follows').doc(`${user.uid}_${info.host_uid}`).get();
+          if (!follow.exists || follow.get('status') !== 'active') {
+            res.status(403).json({ error: 'التعليقات متاحة لمتابعي المضيف فقط', code: 'FOLLOW_REQUIRED' });
+            return;
+          }
         }
 
         const slowMode = Number(info.slow_mode_seconds) || 0;
@@ -999,7 +1018,7 @@ export function createLiveRouter(auth: Auth): Router {
       const user = currentUser(res);
       await client.query('BEGIN');
       const streamRes = await client.query(
-        `SELECT s.id, s.room_name, host.id AS host_user_id
+        `SELECT s.id, s.room_name, s.allow_polls, host.id AS host_user_id
          FROM live_streams s
          JOIN users host ON host.id = s.host_id
          WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'
@@ -1010,6 +1029,12 @@ export function createLiveRouter(auth: Auth): Router {
       if (!streamRes.rowCount) {
         await client.query('ROLLBACK');
         res.status(403).json({ error: 'المضيف فقط يمكنه إنشاء تصويت مباشر' });
+        return;
+      }
+
+      if (!streamRes.rows[0].allow_polls) {
+        await client.query('ROLLBACK');
+        res.status(403).json({ error: 'المضيف أوقف التصويت في هذا البث حالياً' });
         return;
       }
 
@@ -1071,7 +1096,7 @@ export function createLiveRouter(auth: Auth): Router {
         const user = currentUser(res);
         const lookup = await getPool().query(
           `SELECT p.id AS poll_id, p.stream_id, p.options, p.status, p.ends_at,
-                  s.room_name, s.status AS stream_status, u.id AS user_id
+                  s.room_name, s.status AS stream_status, s.allow_polls, u.id AS user_id
            FROM live_stream_polls p
            JOIN live_streams s ON s.id = p.stream_id
            JOIN users u ON u.firebase_uid = $3
@@ -1085,6 +1110,10 @@ export function createLiveRouter(auth: Auth): Router {
         }
 
         const row = lookup.rows[0];
+        if (!row.allow_polls) {
+          res.status(403).json({ error: 'المضيف أوقف التصويت في هذا البث حالياً' });
+          return;
+        }
         const banRes = await getPool().query(
           'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
           [row.stream_id, row.user_id],
@@ -1457,7 +1486,10 @@ export function createLiveRouter(auth: Auth): Router {
   });
 
   // Report live stream / comment / participant
-  router.post('/streams/:streamUid/reports', async (req, res) => {
+  router.post(
+    '/streams/:streamUid/reports',
+    userRateLimit({ scope: 'live-reports', maxRequests: 5, windowMs: 60_000 }),
+    async (req, res) => {
     const parsed = reportSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'بيانات البلاغ غير صالحة' });
@@ -1481,6 +1513,20 @@ export function createLiveRouter(auth: Auth): Router {
       }
 
       const row = lookup.rows[0];
+      if (parsed.data.targetUid && !row.target_user_id) {
+        res.status(404).json({ error: 'الحساب المُبلّغ عنه غير موجود' });
+        return;
+      }
+      if (parsed.data.commentId) {
+        const comment = await getPool().query(
+          'SELECT 1 FROM live_stream_comments WHERE id = $1 AND stream_id = $2',
+          [parsed.data.commentId, row.stream_id],
+        );
+        if (!comment.rowCount) {
+          res.status(400).json({ error: 'التعليق لا ينتمي إلى هذا البث', code: 'COMMENT_STREAM_MISMATCH' });
+          return;
+        }
+      }
       await getPool().query(
         `INSERT INTO live_stream_reports (stream_id, reporter_user_id, target_user_id, comment_id, reason, details)
          VALUES ($1, $2, $3, $4, $5, $6)`,
