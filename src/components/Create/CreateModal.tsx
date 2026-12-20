@@ -313,11 +313,27 @@ export const CreateModal: React.FC = () => {
     let stream: MediaStream | null = cameraStream;
 
     try {
-      // Reuse the camera + microphone stream requested when the video screen
-      // opened. This avoids stopping the preview and prompting for permissions
-      // a second time when the user presses Record.
-      if (!stream || !stream.getVideoTracks().length || !stream.getAudioTracks().length) {
-        throw new Error('CAMERA_MICROPHONE_STREAM_NOT_READY');
+      // Reuse the active camera preview. Photo mode may have acquired video
+      // without audio, so acquire only the missing microphone track on demand.
+      if (!stream || !stream.getVideoTracks().some((track) => track.readyState === 'live')) {
+        throw new Error('CAMERA_STREAM_NOT_READY');
+      }
+      if (!stream.getAudioTracks().some((track) => track.readyState === 'live')) {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+        const microphoneTracks = audioOnly.getAudioTracks();
+        if (!microphoneTracks.length) {
+          audioOnly.getTracks().forEach((track) => track.stop());
+          throw new Error('MICROPHONE_TRACK_NOT_AVAILABLE');
+        }
+        stream = new MediaStream([...stream.getVideoTracks(), ...microphoneTracks]);
+        setCameraStream(stream);
       }
 
       const supportedMimeType = [
