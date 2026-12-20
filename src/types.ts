@@ -276,6 +276,56 @@ export interface UserProfile {
 }
 
 // Live Streaming
+export type PlayTogetherMode = 'none' | 'pk' | 'quiz' | 'challenge';
+
+export interface LiveStreamSettings {
+  allowComments: boolean;
+  commentsFollowersOnly: boolean;
+  slowModeSeconds: number;
+  allowGifts: boolean;
+  allowGuestRequests: boolean;
+  allowPolls: boolean;
+  allowScreenShare: boolean;
+  playTogetherMode: PlayTogetherMode;
+}
+
+export interface LivePollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+export interface LivePoll {
+  pollUid: string;
+  question: string;
+  status: 'active' | 'closed';
+  endsAt: string | null;
+  createdAt: string;
+  totalVotes: number;
+  myVoteOptionId: string | null;
+  options: LivePollOption[];
+}
+
+export interface LiveGuestEntry {
+  uid: string;
+  username: string;
+  displayName: string;
+  photoUrl: string;
+  direction: 'request' | 'invite';
+  status: 'pending' | 'accepted';
+  updatedAt: string;
+}
+
+export interface LiveViewerEntry {
+  identity: string;
+  uid: string;
+  name: string;
+  username: string;
+  photoUrl: string;
+  role: 'host' | 'guest' | 'viewer';
+  isLocal?: boolean;
+}
+
 export interface LiveComment {
   id: string;
   userId: string;
@@ -283,7 +333,9 @@ export interface LiveComment {
   userAvatar: string;
   text: string;
   isHost?: boolean;
+  isPinned?: boolean;
   isGift?: boolean;
+  giftId?: string | null;
   giftInfo?: LiveGift;
   timestamp: string;
 }
@@ -313,4 +365,8 @@ export interface LiveStreamRoom {
   pkBattle?: PKBattleState;
   startedAt: string;
   isPrivate?: boolean;
+  settings?: LiveStreamSettings;
+  activePoll?: LivePoll | null;
+  pinnedComment?: LiveComment | null;
+  guests?: LiveGuestEntry[];
 }

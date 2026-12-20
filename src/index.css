@@ -130,3 +130,42 @@ button:focus-visible {
 .animate-float-note-2 { animation: float-note-2 3.4s ease-in-out 1.2s infinite; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+@keyframes giftRoseBloom {
+  0% { transform: translateY(24px) scale(0.75) rotate(-6deg); opacity: 0; }
+  45% { transform: translateY(-4px) scale(1.06) rotate(2deg); opacity: 1; }
+  100% { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes giftNeonPulse {
+  0% { transform: scale(0.7); opacity: 0; filter: brightness(1.6); }
+  50% { transform: scale(1.08); opacity: 1; filter: drop-shadow(0 0 18px rgba(0, 242, 254, 0.85)); }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes giftCrownDrop {
+  0% { transform: translateY(-42px) scale(0.8); opacity: 0; }
+  65% { transform: translateY(4px) scale(1.05); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes giftCarDrive {
+  0% { transform: translateX(110%) skewX(-8deg); opacity: 0; }
+  70% { transform: translateX(-6px) skewX(2deg); opacity: 1; }
+  100% { transform: translateX(0) skewX(0deg); opacity: 1; }
+}
+@keyframes giftFalconSoar {
+  0% { transform: translate(40px, -40px) scale(0.6) rotate(-10deg); opacity: 0; }
+  65% { transform: translate(-4px, 4px) scale(1.08) rotate(3deg); opacity: 1; }
+  100% { transform: translate(0, 0) scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes giftRocketLaunch {
+  0% { transform: translateY(60px) scale(0.75); opacity: 0; }
+  55% { transform: translateY(-8px) scale(1.08); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.gift-anim-rose { animation: giftRoseBloom 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.gift-anim-neon-heart { animation: giftNeonPulse 0.7s ease-out forwards; }
+.gift-anim-crown { animation: giftCrownDrop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+.gift-anim-car { animation: giftCarDrive 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.gift-anim-falcon { animation: giftFalconSoar 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.gift-anim-rocket { animation: giftRocketLaunch 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+

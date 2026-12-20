@@ -3,89 +3,105 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { BottomNav } from './components/Navigation/BottomNav';
 import { FeedView } from './components/Feed/FeedView';
-import { ExploreView } from './components/Explore/ExploreView';
-import { CreateModal } from './components/Create/CreateModal';
-import { InboxView } from './components/Inbox/InboxView';
-import { ProfileView } from './components/Profile/ProfileView';
-import { LiveRoomView } from './components/Live/LiveRoomView';
-import { LiveStreamModal } from './components/Live/LiveStreamModal';
-import { IncomingCallModal } from './components/Calling/IncomingCallModal';
-import { ActiveCallModal } from './components/Calling/ActiveCallModal';
-import { AuthModal } from './components/Auth/AuthModal';
-import { WalletModal } from './components/Wallet/WalletModal';
-import { SettingsModal } from './components/Settings/SettingsModal';
-import { AdminPanelModal } from './components/Admin/AdminPanelModal';
-import { ReportModal } from './components/Feed/ReportModal';
-import { FollowersModal } from './components/Profile/FollowersModal';
-import { UserProfileModal } from './components/Profile/UserProfileModal';
-import { FollowRequestsModal } from './components/Profile/FollowRequestsModal';
 import { Toast } from './components/Common/Toast';
 import { AndroidSplashScreen } from './components/Common/AndroidSplashScreen';
 import { AuthPage } from './components/Auth/AuthPage';
 
+// Keep the first screen small. Feature screens and overlays are downloaded only
+// when the user opens them, rather than being included in the initial JS bundle.
+const ExploreView = lazy(() => import('./components/Explore/ExploreView').then((m) => ({ default: m.ExploreView })));
+const CreateModal = lazy(() => import('./components/Create/CreateModal').then((m) => ({ default: m.CreateModal })));
+const InboxView = lazy(() => import('./components/Inbox/InboxView').then((m) => ({ default: m.InboxView })));
+const ProfileView = lazy(() => import('./components/Profile/ProfileView').then((m) => ({ default: m.ProfileView })));
+const LiveRoomView = lazy(() => import('./components/Live/LiveRoomView').then((m) => ({ default: m.LiveRoomView })));
+const LiveStreamModal = lazy(() => import('./components/Live/LiveStreamModal').then((m) => ({ default: m.LiveStreamModal })));
+const IncomingCallModal = lazy(() => import('./components/Calling/IncomingCallModal').then((m) => ({ default: m.IncomingCallModal })));
+const ActiveCallModal = lazy(() => import('./components/Calling/ActiveCallModal').then((m) => ({ default: m.ActiveCallModal })));
+const AuthModal = lazy(() => import('./components/Auth/AuthModal').then((m) => ({ default: m.AuthModal })));
+const WalletModal = lazy(() => import('./components/Wallet/WalletModal').then((m) => ({ default: m.WalletModal })));
+const SettingsModal = lazy(() => import('./components/Settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const AdminPanelModal = lazy(() => import('./components/Admin/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal })));
+const ReportModal = lazy(() => import('./components/Feed/ReportModal').then((m) => ({ default: m.ReportModal })));
+const FollowersModal = lazy(() => import('./components/Profile/FollowersModal').then((m) => ({ default: m.FollowersModal })));
+const UserProfileModal = lazy(() => import('./components/Profile/UserProfileModal').then((m) => ({ default: m.UserProfileModal })));
+const FollowRequestsModal = lazy(() => import('./components/Profile/FollowRequestsModal').then((m) => ({ default: m.FollowRequestsModal })));
+
+const PageLoading: React.FC = () => (
+  <div className="flex h-full w-full items-center justify-center bg-[#080914]" role="status" aria-live="polite">
+    <div className="h-7 w-7 animate-spin rounded-full border-2 border-violet-300/25 border-t-violet-300" />
+    <span className="sr-only">جارٍ تحميل الصفحة...</span>
+  </div>
+);
+
 const AppContent: React.FC = () => {
-  const { currentTab, activeLiveRoom, isAuthenticated, setCurrentTab } = useApp();
+  const {
+    currentTab,
+    activeLiveRoom,
+    isAuthenticated,
+    setCurrentTab,
+    isSetupLiveModalOpen,
+    incomingCall,
+    activeCall,
+    isAuthModalOpen,
+    isWalletModalOpen,
+    isSettingsModalOpen,
+    isAdminPanelOpen,
+    isReportModalOpen,
+    isFollowersModalOpen,
+    selectedUserProfile,
+    isFollowRequestsModalOpen,
+  } = useApp();
 
   return (
     <div className="fixed inset-0 w-full h-full bg-[#05070B] text-white flex flex-col overflow-hidden font-arabic select-none antialiased">
-      {/* Android Native Cold-Start Splash Screen */}
       <AndroidSplashScreen />
 
-      {/* Fullscreen Live Broadcast / Spectator Room */}
       {activeLiveRoom ? (
-        <LiveRoomView />
+        <Suspense fallback={<PageLoading />}>
+          <LiveRoomView />
+        </Suspense>
       ) : currentTab === 'auth' ? (
         <AuthPage onSuccess={() => setCurrentTab('feed')} />
       ) : (
         <>
-          {/* Active Tab Screen */}
           <main className="flex-1 w-full h-full relative overflow-hidden">
             {currentTab === 'feed' && <FeedView />}
-            {currentTab === 'explore' && <ExploreView />}
-            {currentTab === 'create' &&
-              (isAuthenticated ? (
-                <CreateModal />
-              ) : (
-                <AuthPage onSuccess={() => setCurrentTab('create')} />
-              ))}
-            {currentTab === 'inbox' &&
-              (isAuthenticated ? (
-                <InboxView />
-              ) : (
-                <AuthPage onSuccess={() => setCurrentTab('inbox')} />
-              ))}
-            {currentTab === 'profile' && <ProfileView />}
+            {currentTab === 'explore' && <Suspense fallback={<PageLoading />}><ExploreView /></Suspense>}
+            {currentTab === 'create' && (
+              isAuthenticated
+                ? <Suspense fallback={<PageLoading />}><CreateModal /></Suspense>
+                : <AuthPage onSuccess={() => setCurrentTab('create')} />
+            )}
+            {currentTab === 'inbox' && (
+              isAuthenticated
+                ? <Suspense fallback={<PageLoading />}><InboxView /></Suspense>
+                : <AuthPage onSuccess={() => setCurrentTab('inbox')} />
+            )}
+            {currentTab === 'profile' && <Suspense fallback={<PageLoading />}><ProfileView /></Suspense>}
           </main>
-
-          {/* Bottom Navigation (strictly inside the app at the very bottom) */}
           {currentTab !== 'create' && <BottomNav />}
         </>
       )}
 
-      {/* Live Stream Setup Modal */}
-      <LiveStreamModal />
+      {/* Mount overlays only while open; their code is fetched on first use. */}
+      <Suspense fallback={null}>
+        {isSetupLiveModalOpen && <LiveStreamModal />}
+        {incomingCall && <IncomingCallModal />}
+        {activeCall && <ActiveCallModal />}
+        {isAuthModalOpen && <AuthModal />}
+        {isWalletModalOpen && <WalletModal />}
+        {isSettingsModalOpen && <SettingsModal />}
+        {isAdminPanelOpen && <AdminPanelModal />}
+        {isReportModalOpen && <ReportModal />}
+        {isFollowersModalOpen && <FollowersModal />}
+        {selectedUserProfile && <UserProfileModal />}
+        {isFollowRequestsModalOpen && <FollowRequestsModal />}
+      </Suspense>
 
-      {/* Calling Overlays */}
-      <IncomingCallModal />
-      <ActiveCallModal />
-
-      {/* Auth, Wallet, Settings & Admin Modals */}
-      <AuthModal />
-      <WalletModal />
-      <SettingsModal />
-      <AdminPanelModal />
-
-      {/* Safety & Social Modals */}
-      <ReportModal />
-      <FollowersModal />
-      <UserProfileModal />
-      <FollowRequestsModal />
-
-      {/* Global Toast Notifications */}
       <Toast />
     </div>
   );
