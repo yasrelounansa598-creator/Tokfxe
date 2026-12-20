@@ -28,6 +28,7 @@ import { InviteCoHostDrawer } from './InviteCoHostDrawer';
 import { EndStreamModal } from './EndStreamModal';
 import { LiveKitStage } from './LiveKitStage';
 import { searchOpenMusic, type OpenMusicTrack } from '../../services/musicService';
+import { closeLivePoll, createLivePoll, fetchLiveRoomState, voteInLivePoll, type LivePollRecord } from '../../services/liveService';
 
 interface FloatingHeartItem {
   id: number;
@@ -81,7 +82,7 @@ export const LiveRoomView: React.FC = () => {
   const [isPollComposerOpen, setIsPollComposerOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState(['نعم', 'لا']);
-  const [activePoll, setActivePoll] = useState<{ id: string; question: string; options: string[]; votes: number[]; voterIds: string[] } | null>(null);
+  const [activePoll, setActivePoll] = useState<{ id: string; question: string; options: string[]; optionIds: string[]; votes: number[]; voterIds: string[] } | null>(null);
 
   const stopLiveMusic = async () => {
     const track = liveMusicTrackRef.current;
@@ -231,86 +232,106 @@ export const LiveRoomView: React.FC = () => {
     };
   }, [userCameraStream, screenShareStream]);
 
-  // Live polls are synchronized through the LiveKit data channel.
+  const toActivePoll = (poll: LivePollRecord | null) => {
+    if (!poll || poll.status !== 'active') return null;
+    return {
+      id: poll.pollUid,
+      question: poll.question,
+      options: poll.options.map((option) => option.label),
+      optionIds: poll.options.map((option) => option.id),
+      votes: poll.options.map((option) => option.votes),
+      voterIds: poll.myVoteOptionId && currentUser?.uid ? [currentUser.uid] : [],
+    };
+  };
+
+  const refreshActivePoll = async () => {
+    if (!currentUser || !activeLiveRoom?.streamUid) {
+      setActivePoll(null);
+      return;
+    }
+    try {
+      const state = await fetchLiveRoomState(currentUser, activeLiveRoom.streamUid);
+      setActivePoll(toActivePoll(state.activePoll));
+    } catch (error) {
+      console.warn('[Tok Fxe Live] Could not load authoritative poll state:', error);
+    }
+  };
+
+  // Load the persisted active poll on entry/reconnect so late viewers see it.
   useEffect(() => {
-    if (!liveKitRoom) return;
+    let cancelled = false;
+    if (!currentUser || !activeLiveRoom?.streamUid) {
+      setActivePoll(null);
+      return;
+    }
+    void fetchLiveRoomState(currentUser, activeLiveRoom.streamUid)
+      .then((state) => {
+        if (!cancelled) setActivePoll(toActivePoll(state.activePoll));
+      })
+      .catch((error) => {
+        if (!cancelled) console.warn('[Tok Fxe Live] Active poll load failed:', error);
+      });
+    return () => { cancelled = true; };
+  }, [currentUser, activeLiveRoom?.streamUid]);
+
+  // Only server-originated LiveKit events may trigger a state refresh.
+  useEffect(() => {
+    if (!liveKitRoom || !currentUser || !activeLiveRoom?.streamUid) return;
+    const streamUid = activeLiveRoom.streamUid;
     const handlePollData = (payload: Uint8Array, participant: unknown, _kind: unknown, topic?: string) => {
-      if (topic !== 'tokfxe-live-polls') return;
-      const sender = participant as { metadata?: string } | undefined;
-      let metadata: { role?: string; uid?: string; streamUid?: string } | null = null;
+      if (topic !== 'tokfxe_poll' || participant) return;
       try {
-        metadata = sender?.metadata ? JSON.parse(sender.metadata) as {
-          role?: string; uid?: string; streamUid?: string;
-        } : null;
-      } catch {
-        return;
-      }
-      if (!activeLiveRoom?.host?.id || !activeLiveRoom.streamUid ||
-          !metadata?.uid || metadata.streamUid !== activeLiveRoom.streamUid) return;
-      try {
-        const message = JSON.parse(new TextDecoder().decode(payload)) as {
-          type?: string; poll?: { id: string; question: string; options: string[]; votes?: number[]; voterIds?: string[] };
-          pollId?: string; optionIndex?: number; voterId?: string;
-        };
-        const isHost = metadata.role === 'host' && metadata.uid === activeLiveRoom.host.id;
-        const isOwnVote = message.type === 'poll-vote' && Boolean(message.voterId) &&
-          metadata.uid === message.voterId && (metadata.role === 'viewer' || isHost);
-        if ((message.type === 'poll-created' || message.type === 'poll-ended') && !isHost) return;
-        if (message.type === 'poll-vote' && !isOwnVote) return;
-        if (message.type === 'poll-created' && message.poll) {
-          setActivePoll({ ...message.poll, votes: message.poll.votes || message.poll.options.map(() => 0), voterIds: message.poll.voterIds || [] });
-        } else if (message.type === 'poll-vote' && message.pollId && Number.isInteger(message.optionIndex) && message.voterId) {
-          setActivePoll((current) => {
-            if (!current || current.id !== message.pollId || current.voterIds.includes(message.voterId!)) return current;
-            const votes = [...current.votes];
-            if (message.optionIndex! >= 0 && message.optionIndex! < votes.length) votes[message.optionIndex!] += 1;
-            return { ...current, votes, voterIds: [...current.voterIds, message.voterId!] };
-          });
-        } else if (message.type === 'poll-ended' && message.pollId) {
-          setActivePoll((current) => current?.id === message.pollId ? null : current);
-        }
+        const message = JSON.parse(new TextDecoder().decode(payload)) as { streamUid?: string };
+        if (message.streamUid === streamUid) void refreshActivePoll();
       } catch (error) {
-        console.warn('[Tok Fxe Live] Invalid poll event:', error);
+        console.warn('[Tok Fxe Live] Invalid server poll event:', error);
       }
     };
     liveKitRoom.on('dataReceived', handlePollData);
     return () => { liveKitRoom.off('dataReceived', handlePollData); };
-  }, [liveKitRoom]);
-
-  const publishPollEvent = async (event: Record<string, unknown>) => {
-    if (!liveKitRoom) { showToast('اتصال البث غير متاح حالياً.'); return; }
-    try {
-      await liveKitRoom.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(event)), {
-        reliable: true,
-        topic: 'tokfxe-live-polls',
-      });
-    } catch (error) {
-      console.error('[Tok Fxe Live] Poll event failed:', error);
-      showToast('تعذر إرسال التصويت إلى المشاهدين.');
-    }
-  };
+  }, [liveKitRoom, currentUser, activeLiveRoom?.streamUid]);
 
   const startPoll = async () => {
     const question = pollQuestion.trim();
     const options = pollOptions.map((option) => option.trim()).filter(Boolean).slice(0, 4);
     if (!question || options.length < 2) { showToast('أدخل سؤالاً وخيارين على الأقل.'); return; }
-    const poll = { id: `poll-${Date.now()}`, question, options, votes: options.map(() => 0), voterIds: [] as string[] };
-    setActivePoll(poll);
-    setIsPollComposerOpen(false);
-    setPollQuestion('');
-    setPollOptions(['نعم', 'لا']);
-    await publishPollEvent({ type: 'poll-created', poll });
+    if (!currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      const poll = await createLivePoll(currentUser, activeLiveRoom.streamUid, {
+        question,
+        options,
+        durationSeconds: 300,
+      });
+      setActivePoll(toActivePoll(poll));
+      setIsPollComposerOpen(false);
+      setPollQuestion('');
+      setPollOptions(['نعم', 'لا']);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إنشاء التصويت.');
+    }
   };
 
   const voteInPoll = async (optionIndex: number) => {
-    if (!activePoll || !currentUser?.uid || activePoll.voterIds.includes(currentUser.uid)) return;
-    const voterId = currentUser.uid;
-    setActivePoll((current) => {
-      if (!current || current.voterIds.includes(voterId)) return current;
-      const votes = [...current.votes]; votes[optionIndex] = (votes[optionIndex] || 0) + 1;
-      return { ...current, votes, voterIds: [...current.voterIds, voterId] };
-    });
-    await publishPollEvent({ type: 'poll-vote', pollId: activePoll.id, optionIndex, voterId });
+    if (!activePoll || !currentUser || !activeLiveRoom?.streamUid) return;
+    const optionId = activePoll.optionIds[optionIndex];
+    if (!optionId || activePoll.voterIds.includes(currentUser.uid)) return;
+    try {
+      const poll = await voteInLivePoll(currentUser, activeLiveRoom.streamUid, activePoll.id, optionId);
+      setActivePoll(toActivePoll(poll));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر تسجيل صوتك.');
+      await refreshActivePoll();
+    }
+  };
+
+  const endActivePoll = async () => {
+    if (!activePoll || !currentUser || !activeLiveRoom?.streamUid) return;
+    try {
+      await closeLivePoll(currentUser, activeLiveRoom.streamUid, activePoll.id);
+      setActivePoll(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر إنهاء التصويت.');
+    }
   };
 
   const toggleScreenShare = async () => {
@@ -774,7 +795,7 @@ export const LiveRoomView: React.FC = () => {
         <div className="absolute z-40 top-24 left-4 right-4 rounded-2xl border border-white/20 bg-[#101522]/95 p-4 text-white shadow-2xl">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-black text-amber-300">تصويت مباشر</span>
-            {isBroadcasting && <button onClick={() => { void publishPollEvent({ type: 'poll-ended', pollId: activePoll.id }); setActivePoll(null); }} className="text-xs text-slate-300">إنهاء</button>}
+            {isBroadcasting && <button onClick={() => { void endActivePoll(); }} className="text-xs text-slate-300">إنهاء</button>}
           </div>
           <p className="mb-3 text-sm font-bold">{activePoll.question}</p>
           <div className="space-y-2">
