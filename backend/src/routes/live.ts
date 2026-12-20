@@ -1332,6 +1332,7 @@ export function createLiveRouter(auth: Auth): Router {
   router.post('/streams/:streamUid/guests/:targetUid/accept', async (req, res) => {
     const client = await getPool().connect();
     let transactionOpen = false;
+    let transactionCommitted = false;
     let publishGranted = false;
     let grantedRow: Record<string, unknown> | undefined;
     try {
@@ -1411,6 +1412,7 @@ export function createLiveRouter(auth: Auth): Router {
       }
       await client.query('COMMIT');
       transactionOpen = false;
+      transactionCommitted = true;
 
       const guests = await listStreamGuests(Number(row.stream_id));
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_guest', {
@@ -1418,10 +1420,19 @@ export function createLiveRouter(auth: Auth): Router {
         guests,
       });
       res.json({ accepted: true, guests });
-    } catch {
+    } catch (error) {
       if (transactionOpen) {
         await client.query('ROLLBACK').catch(() => undefined);
         transactionOpen = false;
+      }
+      if (transactionCommitted) {
+        logger.warn('Guest acceptance committed but post-commit notification failed', {
+          streamUid: req.params.streamUid,
+          targetUid,
+          error: error instanceof Error ? error.message : 'UNKNOWN',
+        });
+        res.json({ accepted: true });
+        return;
       }
       if (publishGranted && grantedRow) {
         await updateLiveKitParticipantPublishPermission({
