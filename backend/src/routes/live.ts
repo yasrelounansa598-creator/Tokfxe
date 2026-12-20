@@ -549,7 +549,8 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Host-only stream settings update
+  // Host-only stream settings update. Lock the stream row so concurrent
+  // PATCH requests cannot apply stale LiveKit permissions or overwrite settings.
   router.patch('/streams/:streamUid/settings', async (req, res) => {
     const parsed = settingsSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -557,9 +558,13 @@ export function createLiveRouter(auth: Auth): Router {
       return;
     }
 
+    const client = await getPool().connect();
+    let transactionStarted = false;
     try {
       const user = currentUser(res);
-      const streamRes = await getPool().query(
+      await client.query('BEGIN');
+      transactionStarted = true;
+      const streamRes = await client.query(
         `SELECT s.id, s.room_name, s.allow_comments, s.comments_followers_only,
                 s.slow_mode_seconds, s.allow_gifts, s.allow_guest_requests,
                 s.allow_polls, s.allow_screen_share, s.play_together_mode,
@@ -567,11 +572,14 @@ export function createLiveRouter(auth: Auth): Router {
                 host.username, host.display_name, host.photo_url
          FROM live_streams s
          JOIN users host ON host.id = s.host_id
-         WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'`,
+         WHERE s.stream_uid = $1 AND host.firebase_uid = $2 AND s.status = 'live'
+         FOR UPDATE OF s`,
         [req.params.streamUid, user.uid],
       );
 
       if (!streamRes.rowCount) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(403).json({ error: 'المضيف فقط يمكنه تعديل إعدادات البث' });
         return;
       }
@@ -592,8 +600,8 @@ export function createLiveRouter(auth: Auth): Router {
           parsed.data.playTogetherMode ?? String(current.play_together_mode || 'none'),
       };
 
-      // Apply LiveKit's source-level revocation first. If LiveKit rejects it,
-      // leave the database setting unchanged so the host can retry safely.
+      // Apply LiveKit's permission change while holding the row lock. If it
+      // fails, roll back and keep the persisted setting unchanged.
       if (nextSettings.allowScreenShare !== Boolean(current.allow_screen_share)) {
         await updateLiveKitHostScreenSharePermission({
           roomName: String(current.room_name),
@@ -607,7 +615,7 @@ export function createLiveRouter(auth: Auth): Router {
         });
       }
 
-      await getPool().query(
+      await client.query(
         `UPDATE live_streams
          SET allow_comments = $1,
              comments_followers_only = $2,
@@ -630,15 +638,31 @@ export function createLiveRouter(auth: Auth): Router {
           current.id,
         ],
       );
+      await client.query('COMMIT');
+      transactionStarted = false;
 
-      await broadcastLiveRoomEvent(String(current.room_name), 'tokfxe_settings', {
-        streamUid: req.params.streamUid,
-        settings: nextSettings,
-      });
+      try {
+        await broadcastLiveRoomEvent(String(current.room_name), 'tokfxe_settings', {
+          streamUid: req.params.streamUid,
+          settings: nextSettings,
+        });
+      } catch (broadcastError) {
+        logger.warn('Live settings saved but room broadcast failed', {
+          streamUid: req.params.streamUid,
+          error: broadcastError instanceof Error ? broadcastError.message : 'UNKNOWN',
+        });
+      }
 
       res.json({ settings: nextSettings });
-    } catch {
+    } catch (error) {
+      if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+      logger.error('Live settings update failed', {
+        streamUid: req.params.streamUid,
+        error: error instanceof Error ? error.message : 'UNKNOWN',
+      });
       res.status(500).json({ error: 'تعذر تحديث إعدادات البث' });
+    } finally {
+      client.release();
     }
   });
 
