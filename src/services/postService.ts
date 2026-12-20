@@ -176,32 +176,29 @@ export async function getUserPosts(
   const path = 'posts';
 
   try {
-    const q = query(
-      collection(db, 'posts'),
-      where('userId', '==', targetUserId),
-      orderBy('createdAt', 'desc'),
-      limit(50)
-    );
-    const snap = await getDocs(q);
-    const allPosts = snap.docs.map((d) => d.data() as FirestorePost);
-
     const isSelf = viewerUserId === targetUserId;
+    const visibilityFilter = isSelf
+      ? null
+      : isFollowerOfTarget
+        ? ['public', 'followers'] as const
+        : ['public'] as const;
 
-    // Filter by visibility:
-    // - Self sees all posts
-    // - Followers see public + followers posts
-    // - Non-followers only see public posts
-    return allPosts.filter((post) => {
-      if (isSelf) return true;
-      if (post.visibility === 'public') return true;
-      if (post.visibility === 'followers' && isFollowerOfTarget) return true;
-      return false;
-    });
+    const constraints = [
+      where('userId', '==', targetUserId),
+      ...(visibilityFilter
+        ? [visibilityFilter.length === 1
+          ? where('visibility', '==', visibilityFilter[0])
+          : where('visibility', 'in', [...visibilityFilter])]
+        : []),
+      orderBy('createdAt', 'desc'),
+      limit(50),
+    ];
+    const snap = await getDocs(query(collection(db, 'posts'), ...constraints));
+    return snap.docs.map((d) => d.data() as FirestorePost);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
-
 /**
  * Deletes a post and decrements the user's postsCount.
  */
