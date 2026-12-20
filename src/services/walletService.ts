@@ -157,11 +157,16 @@ export interface GiftInventoryActionResult {
   streamDiamondsCount?: number;
 }
 
+const pendingInventoryActionKeys = new Map<string, string>();
+
 async function postInventoryAction(
   user: User,
   action: 'purchase' | 'send',
   body: Record<string, unknown>,
-): Promise<GiftInventoryActionResult> {
+): Promise<{ result: GiftInventoryActionResult; signature: string }> {
+  const signature = `${user.uid}:${action}:${JSON.stringify(body)}`;
+  const idempotencyKey = pendingInventoryActionKeys.get(signature) ?? crypto.randomUUID();
+  pendingInventoryActionKeys.set(signature, idempotencyKey);
   const token = await user.getIdToken();
   const response = await fetch(`${apiBaseUrl()}/api/wallet/inventory/${action}`, {
     method: 'POST',
@@ -170,7 +175,7 @@ async function postInventoryAction(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }),
+    body: JSON.stringify({ ...body, idempotencyKey }),
   });
 
   const payload = await response.json().catch(() => null) as
@@ -184,13 +189,14 @@ async function postInventoryAction(
   }
 
   if (!payload) throw new Error('استجابة خادم الهدايا غير صالحة.');
-  return payload as GiftInventoryActionResult;
+  return { result: payload as GiftInventoryActionResult, signature };
 }
 
 export async function purchaseWalletGift(user: User, giftId: string, quantity = 1): Promise<GiftInventoryActionResult> {
-  const payload = await postInventoryAction(user, 'purchase', { giftId, quantity });
-  const coinBalance = Number(payload.coinBalance);
+  const action = await postInventoryAction(user, 'purchase', { giftId, quantity });
+  const coinBalance = Number(action.result.coinBalance);
   if (!Number.isSafeInteger(coinBalance) || coinBalance < 0) throw new Error('رصيد العملات المستلم غير صالح.');
+  pendingInventoryActionKeys.delete(action.signature);
   return { coinBalance };
 }
 
@@ -201,17 +207,18 @@ export async function sendWalletGift(
   quantity = 1,
   streamUid?: string,
 ): Promise<GiftInventoryActionResult> {
-  const payload = await postInventoryAction(user, 'send', {
+  const action = await postInventoryAction(user, 'send', {
     giftId,
     receiverUid,
     quantity,
     ...(streamUid ? { streamUid } : {}),
   });
-  const remainingQuantity = Number(payload.remainingQuantity);
+  const remainingQuantity = Number(action.result.remainingQuantity);
   if (!Number.isSafeInteger(remainingQuantity) || remainingQuantity < 0) throw new Error('كمية الهدية المتبقية غير صالحة.');
   const streamDiamondsCount =
-    payload.streamDiamondsCount !== undefined && Number.isSafeInteger(Number(payload.streamDiamondsCount))
-      ? Number(payload.streamDiamondsCount)
+    action.result.streamDiamondsCount !== undefined && Number.isSafeInteger(Number(action.result.streamDiamondsCount))
+      ? Number(action.result.streamDiamondsCount)
       : undefined;
+  pendingInventoryActionKeys.delete(action.signature);
   return { remainingQuantity, streamDiamondsCount };
 }
