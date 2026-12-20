@@ -153,7 +153,7 @@ interface AppContextType {
     diamonds: number;
   } | null;
 
-  startBroadcasting: (params: { title: string; category: string; coverUrl?: string; isPrivate?: boolean; type?: 'video' | 'audio' }) => Promise<void>;
+  startBroadcasting: (params: { title: string; category: string; coverUrl?: string; isPrivate?: boolean; type?: 'video' | 'audio'; facingMode?: 'user' | 'environment' }) => Promise<void>;
   switchLiveCamera: () => Promise<void>;
   endBroadcasting: () => void;
   confirmEndStreamAndSave: (saveReplay: boolean) => Promise<void>;
