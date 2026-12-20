@@ -69,6 +69,7 @@ export const CreateModal: React.FC = () => {
   const recordedChunksRef = useRef<Blob[]>([]);
   const previewUrlRef = useRef<string | null>(null);
   const cameraRequestRef = useRef(0);
+  const isMountedRef = useRef(true);
 
   const stopPhotoCamera = () => {
     cameraRequestRef.current += 1;
@@ -327,6 +328,12 @@ export const CreateModal: React.FC = () => {
           },
           video: false,
         });
+        // The permission prompt may resolve after the create screen unmounts.
+        // Release the newly granted microphone instead of starting a recorder.
+        if (!isMountedRef.current) {
+          audioOnly.getTracks().forEach((track) => track.stop());
+          return;
+        }
         const microphoneTracks = audioOnly.getAudioTracks();
         if (!microphoneTracks.length) {
           audioOnly.getTracks().forEach((track) => track.stop());
@@ -616,7 +623,9 @@ export const CreateModal: React.FC = () => {
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (recordIntervalRef.current !== null) {
         window.clearInterval(recordIntervalRef.current);
       }
