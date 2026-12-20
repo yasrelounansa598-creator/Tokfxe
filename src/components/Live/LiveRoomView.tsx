@@ -127,7 +127,8 @@ export const LiveRoomView: React.FC = () => {
       const track = destination.stream.getAudioTracks()[0];
       if (!track) throw new Error('MUSIC_AUDIO_TRACK_MISSING');
       await liveKitRoom.localParticipant.publishTrack(track, {
-        source: Track.Source.Microphone,
+        // Publish generated soundtrack audio as the allowed microphone source.
+      source: Track.Source.Microphone,
         name: 'tokfxe-live-music',
       });
       liveMusicAudioRef.current = audio;
