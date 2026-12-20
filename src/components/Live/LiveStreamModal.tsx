@@ -174,6 +174,7 @@ export const LiveStreamModal: React.FC = () => {
         title,
         category,
         coverUrl: persistentCoverUrl,
+        allowComments,
         facingMode: coverFacingMode,
       });
       if (inviteGuestAfterStart) {
