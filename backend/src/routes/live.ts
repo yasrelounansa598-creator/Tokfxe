@@ -648,7 +648,7 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
-  // Issue participant token (host / accepted guest / viewer) with ban check
+  // Issue participant tokens while serializing guest membership with accept/remove.
   router.post('/streams/:streamUid/token', async (req, res) => {
     const config = getLiveKitConfig();
     if (!config) {
@@ -656,18 +656,25 @@ export function createLiveRouter(auth: Auth): Router {
       return;
     }
 
+    const client = await getPool().connect();
+    let transactionStarted = false;
     try {
       const user = currentUser(res);
-      const result = await getPool().query(
+      await client.query('BEGIN');
+      transactionStarted = true;
+      const result = await client.query(
         `SELECT s.id AS stream_id, s.room_name, s.host_id, s.is_private, s.status, s.allow_screen_share,
                 u.id AS user_id, u.username, u.display_name, u.photo_url
          FROM live_streams s
          JOIN users u ON u.firebase_uid = $2
-         WHERE s.stream_uid = $1`,
+         WHERE s.stream_uid = $1
+         FOR SHARE OF s`,
         [req.params.streamUid, user.uid],
       );
 
       if (!result.rowCount || result.rows[0].status !== 'live') {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(404).json({ error: 'البث غير موجود أو انتهى' });
         return;
       }
@@ -675,17 +682,20 @@ export function createLiveRouter(auth: Auth): Router {
       const row = result.rows[0];
       const streamId = Number(row.stream_id);
       const userId = Number(row.user_id);
-
-      const banRes = await getPool().query(
+      const banRes = await client.query(
         'SELECT 1 FROM live_stream_bans WHERE stream_id = $1 AND user_id = $2',
         [streamId, userId],
       );
       if (banRes.rowCount) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(403).json({ error: 'تم حظرك من دخول هذا البث المباشر' });
         return;
       }
 
       if (row.is_private && Number(row.host_id) !== userId) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
         res.status(403).json({ error: 'لا تملك صلاحية مشاهدة هذا البث' });
         return;
       }
@@ -694,11 +704,13 @@ export function createLiveRouter(auth: Auth): Router {
       if (Number(row.host_id) === userId) {
         role = 'host';
       } else {
-        const guestRes = await getPool().query(
-          "SELECT 1 FROM live_stream_guests WHERE stream_id = $1 AND user_id = $2 AND status = 'accepted'",
+        const guestRes = await client.query(
+          `SELECT status FROM live_stream_guests
+           WHERE stream_id = $1 AND user_id = $2
+           FOR UPDATE`,
           [streamId, userId],
         );
-        if (guestRes.rowCount) {
+        if (guestRes.rowCount && guestRes.rows[0].status === 'accepted') {
           role = 'guest';
         }
       }
@@ -716,6 +728,8 @@ export function createLiveRouter(auth: Auth): Router {
         allowScreenShare: Boolean(row.allow_screen_share),
       });
 
+      await client.query('COMMIT');
+      transactionStarted = false;
       res.json({
         streamUid: req.params.streamUid,
         serverUrl: config.serverUrl,
@@ -723,8 +737,15 @@ export function createLiveRouter(auth: Auth): Router {
         token,
         role,
       });
-    } catch {
+    } catch (error) {
+      if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+      logger.error('LiveKit token issuance failed', {
+        streamUid: req.params.streamUid,
+        error: error instanceof Error ? error.message : 'UNKNOWN',
+      });
       res.status(500).json({ error: 'تعذر إنشاء رمز المشاهدة' });
+    } finally {
+      client.release();
     }
   });
 
@@ -1502,6 +1523,10 @@ export function createLiveRouter(auth: Auth): Router {
         streamUid: req.params.streamUid,
         canPublish: false,
       });
+      // Revoke current publication permission and disconnect the active guest.
+      // A removed guest cannot obtain a fresh publishing token; old guest JWTs
+      // are limited to a one-minute lifetime.
+      await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
 
       await client.query(
         `UPDATE live_stream_guests
