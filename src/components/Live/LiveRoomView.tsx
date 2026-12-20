@@ -210,7 +210,7 @@ export const LiveRoomView: React.FC = () => {
     track?.stop();
     liveMusicAudioRef.current?.pause();
     void liveMusicContextRef.current?.close().catch(() => undefined);
-  }, [liveKitRoom]);
+  }, [liveKitRoom, activeLiveRoom?.host?.id, activeLiveRoom?.streamUid]);
 
   // Bind the actual camera stream to the host preview.
   useEffect(() => {
@@ -234,13 +234,29 @@ export const LiveRoomView: React.FC = () => {
   // Live polls are synchronized through the LiveKit data channel.
   useEffect(() => {
     if (!liveKitRoom) return;
-    const handlePollData = (payload: Uint8Array, _participant: unknown, _kind: unknown, topic?: string) => {
+    const handlePollData = (payload: Uint8Array, participant: unknown, _kind: unknown, topic?: string) => {
       if (topic !== 'tokfxe-live-polls') return;
+      const sender = participant as { metadata?: string } | undefined;
+      let metadata: { role?: string; uid?: string; streamUid?: string } | null = null;
+      try {
+        metadata = sender?.metadata ? JSON.parse(sender.metadata) as {
+          role?: string; uid?: string; streamUid?: string;
+        } : null;
+      } catch {
+        return;
+      }
+      if (!activeLiveRoom?.host?.id || !activeLiveRoom.streamUid ||
+          !metadata?.uid || metadata.streamUid !== activeLiveRoom.streamUid) return;
       try {
         const message = JSON.parse(new TextDecoder().decode(payload)) as {
           type?: string; poll?: { id: string; question: string; options: string[]; votes?: number[]; voterIds?: string[] };
           pollId?: string; optionIndex?: number; voterId?: string;
         };
+        const isHost = metadata.role === 'host' && metadata.uid === activeLiveRoom.host.id;
+        const isOwnVote = message.type === 'poll-vote' && Boolean(message.voterId) &&
+          metadata.uid === message.voterId && (metadata.role === 'viewer' || isHost);
+        if ((message.type === 'poll-created' || message.type === 'poll-ended') && !isHost) return;
+        if (message.type === 'poll-vote' && !isOwnVote) return;
         if (message.type === 'poll-created' && message.poll) {
           setActivePoll({ ...message.poll, votes: message.poll.votes || message.poll.options.map(() => 0), voterIds: message.poll.voterIds || [] });
         } else if (message.type === 'poll-vote' && message.pollId && Number.isInteger(message.optionIndex) && message.voterId) {
