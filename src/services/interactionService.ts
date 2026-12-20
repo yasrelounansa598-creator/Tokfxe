@@ -131,7 +131,10 @@ export async function addPostComment(
       }
 
       transaction.set(commentRef, newComment);
-      transaction.update(postRef, { commentsCount: increment(1) });
+      transaction.update(postRef, {
+        commentsCount: increment(1),
+        lastCommentMutationId: commentId,
+      });
     });
 
     return newComment;
@@ -171,7 +174,10 @@ export async function deletePostComment(
       }
 
       transaction.delete(commentRef);
-      transaction.update(postRef, { commentsCount: increment(-1) });
+      transaction.update(postRef, {
+        commentsCount: increment(-1),
+        lastCommentMutationId: commentId,
+      });
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
