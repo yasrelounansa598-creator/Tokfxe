@@ -147,3 +147,68 @@ export async function createLiveComment(
     { text },
   );
 }
+
+
+export interface LivePollRecord {
+  pollUid: string;
+  question: string;
+  status: 'active' | 'closed';
+  endsAt: string | null;
+  createdAt: string;
+  totalVotes: number;
+  myVoteOptionId: string | null;
+  options: Array<{ id: string; label: string; votes: number }>;
+}
+
+export async function fetchLiveRoomState(
+  user: User,
+  streamUid: string,
+): Promise<{ activePoll: LivePollRecord | null }> {
+  return authenticatedRequest<{ activePoll: LivePollRecord | null }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/state`,
+  );
+}
+
+export async function createLivePoll(
+  user: User,
+  streamUid: string,
+  input: { question: string; options: string[]; durationSeconds?: number },
+): Promise<LivePollRecord> {
+  const result = await authenticatedRequest<{ poll: LivePollRecord }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/polls`,
+    'POST',
+    { ...input, durationSeconds: input.durationSeconds ?? 300 },
+  );
+  return result.poll;
+}
+
+export async function voteInLivePoll(
+  user: User,
+  streamUid: string,
+  pollUid: string,
+  optionId: string,
+): Promise<LivePollRecord> {
+  const result = await authenticatedRequest<{ poll: LivePollRecord }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/polls/${encodeURIComponent(pollUid)}/vote`,
+    'POST',
+    { optionId },
+  );
+  return result.poll;
+}
+
+export async function closeLivePoll(
+  user: User,
+  streamUid: string,
+  pollUid: string,
+): Promise<LivePollRecord> {
+  const result = await authenticatedRequest<{ poll: LivePollRecord }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/polls/${encodeURIComponent(pollUid)}/close`,
+    'POST',
+    {},
+  );
+  return result.poll;
+}
