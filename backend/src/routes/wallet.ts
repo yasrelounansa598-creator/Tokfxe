@@ -163,10 +163,23 @@ export function createWalletRouter(auth:Auth):Router{
    await client.query('INSERT INTO gift_inventory(user_id,gift_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,gift_id) DO UPDATE SET quantity=gift_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()',[rr.id,giftId,quantity]);
    await client.query('INSERT INTO creator_progress(user_id) VALUES($1),($2) ON CONFLICT(user_id) DO NOTHING',[sr.id,rr.id]);
    const xp=GIFTS[giftId].xp*quantity;
-   const award=await client.query(
-    'INSERT INTO gift_progress_awards(sender_user_id,receiver_user_id,award_date,supporter_xp,creator_xp) VALUES($1,$2,CURRENT_DATE,$3,$3) ON CONFLICT(sender_user_id,receiver_user_id,award_date) DO NOTHING RETURNING sender_user_id',
-    [sr.id,rr.id,xp],
+   // Both account rows are already locked in ascending ID order above. Check
+   // either direction while holding those locks so reciprocal daily gifts
+   // cannot award fresh XP to the same pair in the opposite direction.
+   const pairAward=await client.query(
+    `SELECT 1 FROM gift_progress_awards
+     WHERE award_date=CURRENT_DATE
+       AND ((sender_user_id=$1 AND receiver_user_id=$2)
+         OR (sender_user_id=$2 AND receiver_user_id=$1))
+     LIMIT 1`,
+    [sr.id,rr.id],
    );
+   const award=pairAward.rowCount
+    ? {rows:[] as Array<{sender_user_id:number}>}
+    : await client.query(
+       'INSERT INTO gift_progress_awards(sender_user_id,receiver_user_id,award_date,supporter_xp,creator_xp) VALUES($1,$2,CURRENT_DATE,$3,$3) ON CONFLICT(sender_user_id,receiver_user_id,award_date) DO NOTHING RETURNING sender_user_id',
+       [sr.id,rr.id,xp],
+      );
    const progressAwarded=award.rows.length>0;
    if(progressAwarded){
     await client.query('UPDATE creator_progress SET supporter_xp=supporter_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,sr.id]);
