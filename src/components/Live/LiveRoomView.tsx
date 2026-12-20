@@ -236,8 +236,9 @@ export const LiveRoomView: React.FC = () => {
     if (!liveKitRoom) return;
     const handlePollData = (payload: Uint8Array, participant: unknown, _kind: unknown, topic?: string) => {
       if (topic !== 'tokfxe-live-polls') return;
-      // Only the authenticated host participant may author poll lifecycle and
-      // vote events. Never trust arbitrary viewer data-channel publications.
+      // Trust only server-issued participant metadata. Hosts may create/end
+      // polls; a vote is accepted only when its voterId matches the publishing
+      // participant, so viewers can vote without impersonating another user.
       const sender = participant as { metadata?: string } | undefined;
       let senderMetadata: { role?: string; uid?: string; streamUid?: string } | null = null;
       try {
@@ -250,21 +251,19 @@ export const LiveRoomView: React.FC = () => {
         return;
       }
 
-      // LiveKit identities use the database ID (u_<numeric id>), while the
-      // room host ID in the client is the Firebase UID. Verify the server-issued
-      // participant metadata instead; clients cannot update their own metadata.
-      if (
-        !activeLiveRoom?.host?.id ||
-        !activeLiveRoom.streamUid ||
-        senderMetadata?.role !== 'host' ||
-        senderMetadata.uid !== activeLiveRoom.host.id ||
-        senderMetadata.streamUid !== activeLiveRoom.streamUid
-      ) return;
+      if (!activeLiveRoom?.host?.id || !activeLiveRoom.streamUid ||
+          !senderMetadata?.uid || senderMetadata.streamUid !== activeLiveRoom.streamUid) return;
       try {
         const message = JSON.parse(new TextDecoder().decode(payload)) as {
           type?: string; poll?: { id: string; question: string; options: string[]; votes?: number[]; voterIds?: string[] };
           pollId?: string; optionIndex?: number; voterId?: string;
         };
+        const isHost = senderMetadata.role === 'host' && senderMetadata.uid === activeLiveRoom.host.id;
+        const isOwnViewerVote = message.type === 'poll-vote' &&
+          Boolean(message.voterId) && senderMetadata.uid === message.voterId &&
+          (senderMetadata.role === 'viewer' || isHost);
+        if ((message.type === 'poll-created' || message.type === 'poll-ended') && !isHost) return;
+        if (message.type === 'poll-vote' && !isOwnViewerVote) return;
         if (message.type === 'poll-created' && message.poll) {
           setActivePoll({ ...message.poll, votes: message.poll.votes || message.poll.options.map(() => 0), voterIds: message.poll.voterIds || [] });
         } else if (message.type === 'poll-vote' && message.pollId && Number.isInteger(message.optionIndex) && message.voterId) {
