@@ -110,6 +110,7 @@ export async function addPostComment(
   const commentId = `c_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const now = new Date().toISOString();
   const path = `posts/${postId}/comments/${commentId}`;
+  const mutationId = crypto.randomUUID();
 
   const newComment: FirestoreComment = {
     commentId,
@@ -133,7 +134,8 @@ export async function addPostComment(
       transaction.set(commentRef, newComment);
       transaction.update(postRef, {
         commentsCount: increment(1),
-        lastCommentMutationId: commentId,
+        lastCommentId: commentId,
+        lastCommentMutationId: mutationId,
       });
     });
 
@@ -154,6 +156,7 @@ export async function deletePostComment(
 ): Promise<void> {
   if (!db) return;
   const path = `posts/${postId}/comments/${commentId}`;
+  const mutationId = crypto.randomUUID();
 
   try {
     const postRef = doc(db, 'posts', postId);
@@ -176,7 +179,8 @@ export async function deletePostComment(
       transaction.delete(commentRef);
       transaction.update(postRef, {
         commentsCount: increment(-1),
-        lastCommentMutationId: commentId,
+        lastCommentId: commentId,
+        lastCommentMutationId: mutationId,
       });
     });
   } catch (error) {
