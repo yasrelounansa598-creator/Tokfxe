@@ -793,7 +793,7 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
-      const client = await getPool().connect();
+      let client: import('pg').PoolClient | undefined;
       let transactionStarted = false;
       try {
         const user = currentUser(res);
@@ -839,6 +839,8 @@ export function createLiveRouter(auth: Auth): Router {
           }
         }
 
+        // Do not hold a pool connection while the preflight reads above use pool.query().
+        client = await getPool().connect();
         await client.query('BEGIN');
         transactionStarted = true;
         await client.query(
@@ -897,10 +899,10 @@ export function createLiveRouter(auth: Auth): Router {
 
         res.status(201).json({ comment: commentPayload });
       } catch {
-        if (transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
+        if (client && transactionStarted) await client.query('ROLLBACK').catch(() => undefined);
         res.status(500).json({ error: 'تعذر حفظ التعليق' });
       } finally {
-        client.release();
+        client?.release();
       }
     },
   );
@@ -1487,9 +1489,18 @@ export function createLiveRouter(auth: Auth): Router {
       );
 
       try {
-        await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
+        await updateLiveKitParticipantPublishPermission({
+          roomName: String(row.room_name),
+          userId: Number(row.target_user_id),
+          firebaseUid: targetUid,
+          username: String(row.username),
+          displayName: String(row.display_name || row.username),
+          photoUrl: row.photo_url ? String(row.photo_url) : '',
+          streamUid: req.params.streamUid,
+          canPublish: false,
+        });
       } catch (error) {
-        logger.error('Guest removal persisted but LiveKit removal failed', {
+        logger.error('Guest removal persisted but LiveKit permission revocation failed', {
           streamUid: req.params.streamUid,
           targetUid,
           error: error instanceof Error ? error.message : 'UNKNOWN',
@@ -1552,22 +1563,28 @@ export function createLiveRouter(auth: Auth): Router {
         [row.stream_id, row.target_user_id],
       );
 
+      let cleanupPending = false;
       try {
         await kickLiveKitParticipant(String(row.room_name), Number(row.target_user_id));
       } catch (error) {
+        cleanupPending = true;
         logger.error('Ban persisted but LiveKit participant removal failed', {
           streamUid: req.params.streamUid,
           targetUid: parsed.data.targetUid,
           error: error instanceof Error ? error.message : 'UNKNOWN',
         });
-        res.status(503).json({ banned: true, cleanupPending: true, targetUid: parsed.data.targetUid });
-        return;
       }
+
+      // Notify the banned participant even when server-side removal needs retrying.
       await broadcastLiveRoomEvent(String(row.room_name), 'tokfxe_ban', {
         streamUid: req.params.streamUid,
         bannedUid: parsed.data.targetUid,
       });
 
+      if (cleanupPending) {
+        res.status(503).json({ banned: true, cleanupPending: true, targetUid: parsed.data.targetUid });
+        return;
+      }
       res.status(201).json({ banned: true, targetUid: parsed.data.targetUid });
     } catch {
       res.status(500).json({ error: 'تعذر حظر المستخدم من البث' });
