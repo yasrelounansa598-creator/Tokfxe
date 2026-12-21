@@ -951,6 +951,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setActiveLiveRoom((prev) =>
               prev && prev.streamUid === streamUid ? { ...prev, settings } : prev,
             );
+            if (settings.allowPolls === false) setActiveLivePoll(null);
             break;
           }
           case 'tokfxe_gift': {
