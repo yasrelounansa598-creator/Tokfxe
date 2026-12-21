@@ -276,7 +276,7 @@ service cloud.firestore {
               'commentsCount', 'lastCommentId', 'lastCommentMutationId'
             ])
             && request.resource.data.diff(resource.data).affectedKeys().hasAll([
-              'commentsCount', 'lastCommentId', 'lastCommentMutationId'
+              'commentsCount', 'lastCommentMutationId'
             ])
             && request.resource.data.lastCommentId is string
             && request.resource.data.lastCommentMutationId is string
