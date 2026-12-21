@@ -273,26 +273,30 @@ service cloud.firestore {
           )
           || (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'commentsCount', 'lastCommentMutationId'
+              'commentsCount', 'lastCommentId', 'lastCommentMutationId'
             ])
             && request.resource.data.diff(resource.data).affectedKeys().hasAll([
-              'commentsCount', 'lastCommentMutationId'
+              'commentsCount', 'lastCommentId', 'lastCommentMutationId'
             ])
+            && request.resource.data.lastCommentId is string
             && request.resource.data.lastCommentMutationId is string
+            && request.resource.data.lastCommentMutationId != resource.data.get('lastCommentMutationId', '')
             && (
               (
                 request.resource.data.commentsCount == resource.data.commentsCount + 1
-                && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
-                && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
-                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.userId == request.auth.uid
-                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.postId == postId
+                && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId))
+                && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId))
+                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId)).data.commentId == request.resource.data.lastCommentId
+                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId)).data.userId == request.auth.uid
+                && getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId)).data.postId == postId
               )
               || (
                 request.resource.data.commentsCount == resource.data.commentsCount - 1
-                && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
-                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+                && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId))
+                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId))
+                && get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId)).data.commentId == request.resource.data.lastCommentId
                 && (
-                  get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.userId == request.auth.uid
+                  get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId)).data.userId == request.auth.uid
                   || resource.data.userId == request.auth.uid
                 )
               )
@@ -341,14 +345,28 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000
-          && request.resource.data.createdAt is string;
+          && request.resource.data.createdAt is string
+          // The comment and its parent counter must be committed atomically.
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount
+            == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentMutationId is string
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentMutationId
+            != get(/databases/$(database)/documents/posts/$(postId)).data.get('lastCommentMutationId', '');
 
         allow update: if false;
 
         allow delete: if isSignedIn() && (
           resource.data.userId == request.auth.uid
           || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
-        );
+        )
+          // The comment deletion and matching counter decrement must be atomic.
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount
+            == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount - 1
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentMutationId is string
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentMutationId
+            != get(/databases/$(database)/documents/posts/$(postId)).data.get('lastCommentMutationId', '');
       }
 
       // One durable view per authenticated viewer and post.
