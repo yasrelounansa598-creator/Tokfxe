@@ -81,16 +81,22 @@ jobs:
           CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
           required=(
             "Build React/Vite app"
+            "Build installable Android APK"
             "Analyze (javascript-typescript)"
             "Analyze (java-kotlin)"
+            "CodeQL"
             "Compile Firestore rules in emulator"
           )
           for name in "${required[@]}"; do
-            MATCHES="$(jq --arg name "$name" '[.check_runs[] | select(.name == $name)]' <<<"$CHECKS")"
-            COUNT="$(jq 'length' <<<"$MATCHES")"
-            SUCCESS="$(jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length' <<<"$MATCHES")"
-            if [[ "$COUNT" == "0" || "$COUNT" != "$SUCCESS" ]]; then
-              echo "::error::Required check missing, pending, or failing: $name"
+            LATEST="$(jq --arg name "$name" '[.check_runs[] | select(.name == $name)] | sort_by(.started_at) | last // empty' <<<"$CHECKS")"
+            if [[ -z "$LATEST" ]]; then
+              echo "::error::Required check is missing: $name"
+              exit 1
+            fi
+            STATUS="$(jq -r '.status' <<<"$LATEST")"
+            CONCLUSION="$(jq -r '.conclusion // empty' <<<"$LATEST")"
+            if [[ "$STATUS" != "completed" || "$CONCLUSION" != "success" ]]; then
+              echo "::error::Latest required check is not successful: $name ($STATUS / $CONCLUSION)"
               exit 1
             fi
           done
@@ -106,11 +112,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
-          CODEX="$(jq '[.check_runs[] | select((.name | ascii_downcase | contains("codex")))]' <<<"$CHECKS")"
-          COUNT="$(jq 'length' <<<"$CODEX")"
-          SUCCESS="$(jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length' <<<"$CODEX")"
-          if [[ "$COUNT" == "0" || "$COUNT" != "$SUCCESS" ]]; then
-            echo "::error::No successful independent Codex review check exists for this exact commit."
+          CODEX="$(jq '[.check_runs[] | select((.name | ascii_downcase | contains("codex")))] | sort_by(.started_at) | last // empty' <<<"$CHECKS")"
+          if [[ -z "$CODEX" || "$(jq -r '.status' <<<"$CODEX")" != "completed" || "$(jq -r '.conclusion // empty' <<<"$CODEX")" != "success" ]]; then
+            echo "::error::No latest successful independent Codex review check exists for this exact commit."
             exit 1
           fi
 
