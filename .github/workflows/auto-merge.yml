@@ -1,4 +1,4 @@
-name: Tok Fxe Safe Auto Merge
+name: Tok Fxe PR Merge Readiness Gate
 
 on:
   workflow_run:
@@ -15,23 +15,24 @@ on:
         type: number
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
   actions: read
   checks: read
+  security-events: read
 
 concurrency:
-  group: tokfxe-auto-merge
+  group: tokfxe-merge-readiness
   cancel-in-progress: false
 
 jobs:
-  merge:
+  readiness:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Resolve eligible pull request
+      - name: Resolve pull request and immutable head SHA
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,10 +46,10 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             PR="$PR_INPUT"
           else
-            PR="$(gh api "repos/$REPOSITORY/commits/$RUN_SHA/pulls" --jq '.[0].number // empty')"
+            PR="$(gh api "repos/$REPOSITORY/commits/$RUN_SHA/pulls" --jq '[.[] | select(.base.ref == "main" and .state == "open")][0].number // empty')"
           fi
           if [[ -z "${PR:-}" ]]; then
-            echo "No associated pull request; nothing to do."
+            echo "No open PR targeting main is associated with this run."
             exit 0
           fi
           DATA="$(gh api "repos/$REPOSITORY/pulls/$PR")"
@@ -56,21 +57,19 @@ jobs:
           DRAFT="$(jq -r '.draft' <<<"$DATA")"
           BASE="$(jq -r '.base.ref' <<<"$DATA")"
           HEAD_REPO="$(jq -r '.head.repo.full_name // empty' <<<"$DATA")"
-          AUTHOR="$(jq -r '.user.login' <<<"$DATA")"
-          LABEL="$(jq -r '[.labels[].name] | index("automerge") != null' <<<"$DATA")"
           SHA="$(jq -r '.head.sha' <<<"$DATA")"
-          if [[ "$STATE" != "open" || "$DRAFT" == "true" || "$BASE" != "main" || "$HEAD_REPO" != "$REPOSITORY" || "$AUTHOR" != "yasrelounansa598-creator" || "$LABEL" != "true" ]]; then
-            echo "PR is not eligible (must be open, ready, same-repo, owner-authored, target main, and labelled automerge)."
-            exit 0
+          if [[ "$STATE" != "open" || "$DRAFT" == "true" || "$BASE" != "main" || "$HEAD_REPO" != "$REPOSITORY" ]]; then
+            echo "::error::PR must be open, ready for review, same-repository, and target main."
+            exit 1
           fi
           if [[ "$EVENT_NAME" != "workflow_dispatch" && "$SHA" != "$RUN_SHA" ]]; then
-            echo "PR head changed since the workflow completed; waiting for fresh checks."
-            exit 0
+            echo "PR head changed since this workflow completed; wait for fresh checks."
+            exit 1
           fi
           echo "number=$PR" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Verify all checks and security scans
+      - name: Verify required build and security checks (ignore deployment checks)
         if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,23 +79,93 @@ jobs:
         run: |
           set -Eeuo pipefail
           CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
-          TOTAL="$(jq '.check_runs | length' <<<"$CHECKS")"
-          BAD="$(jq '[.check_runs[] | select(.status != "completed" or .conclusion != "success")] | length' <<<"$CHECKS")"
-          HAS_WEB="$(jq '[.check_runs[].name] | any(. == "Build React/Vite app")' <<<"$CHECKS")"
-          HAS_JS_CODEQL="$(jq '[.check_runs[].name] | any(. == "Analyze (javascript-typescript)")' <<<"$CHECKS")"
-          HAS_ANDROID_CODEQL="$(jq '[.check_runs[].name] | any(. == "Analyze (java-kotlin)")' <<<"$CHECKS")"
-          HAS_FIRESTORE="$(jq '[.check_runs[].name] | any(. == "Compile Firestore rules in emulator")' <<<"$CHECKS")"
-          if (( TOTAL == 0 || BAD != 0 )) || [[ "$HAS_WEB" != "true" || "$HAS_JS_CODEQL" != "true" || "$HAS_ANDROID_CODEQL" != "true" || "$HAS_FIRESTORE" != "true" ]]; then
-            echo "::error::Auto-merge blocked: required checks are missing, pending, or failing. Found $TOTAL checks; $BAD not successful. Required: web build, both CodeQL scans, and Firestore rules validation."
+          required=(
+            "Build React/Vite app"
+            "Analyze (javascript-typescript)"
+            "Analyze (java-kotlin)"
+            "Compile Firestore rules in emulator"
+          )
+          for name in "${required[@]}"; do
+            MATCHES="$(jq --arg name "$name" '[.check_runs[] | select(.name == $name)]' <<<"$CHECKS")"
+            COUNT="$(jq 'length' <<<"$MATCHES")"
+            SUCCESS="$(jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length' <<<"$MATCHES")"
+            if [[ "$COUNT" == "0" || "$COUNT" != "$SUCCESS" ]]; then
+              echo "::error::Required check missing, pending, or failing: $name"
+              exit 1
+            fi
+          done
+          echo "All required build/security checks passed. Optional deployment checks are not merge requirements."
+
+      - name: Require an independent Codex review check
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
+          CODEX="$(jq '[.check_runs[] | select((.name | ascii_downcase | contains("codex")))]' <<<"$CHECKS")"
+          COUNT="$(jq 'length' <<<"$CODEX")"
+          SUCCESS="$(jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length' <<<"$CODEX")"
+          if [[ "$COUNT" == "0" || "$COUNT" != "$SUCCESS" ]]; then
+            echo "::error::No successful independent Codex review check exists for this exact commit."
             exit 1
           fi
-          echo "All reported checks, including web build, both CodeQL scans, and Firestore rules validation, passed."
 
-      - name: Squash-merge eligible pull request
+      - name: Require approval and resolved review threads
         if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           PR: ${{ steps.pr.outputs.number }}
-          SHA: ${{ steps.pr.outputs.sha }}
-        run: gh pr merge "$PR" --repo "$REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          PR_DATA="$(gh api "repos/$REPOSITORY/pulls/$PR")"
+          AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
+          REVIEWS="$(gh api "repos/$REPOSITORY/pulls/$PR/reviews?per_page=100")"
+          APPROVED="$(jq --arg author "$AUTHOR" '
+            group_by(.user.login)
+            | map(sort_by(.submitted_at) | last)
+            | any(.user.login != $author and .state == "APPROVED")
+          ' <<<"$REVIEWS")"
+          [[ "$APPROVED" == "true" ]] || {
+            echo "::error::An active approval from a reviewer other than the PR author is required."
+            exit 1
+          }
+          OWNER="${REPOSITORY%%/*}"
+          NAME="${REPOSITORY#*/}"
+          THREADS="$(gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}' -F owner="$OWNER" -F name="$NAME" -F number="$PR")"
+          MORE="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' <<<"$THREADS")"
+          OPEN="$(jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length' <<<"$THREADS")"
+          [[ "$MORE" == "false" && "$OPEN" == "0" ]] || {
+            echo "::error::Unresolved review threads exist, or pagination is incomplete."
+            exit 1
+          }
+
+      - name: Block on open CodeQL alerts (fail closed if unavailable)
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ALERTS="$(gh api "repos/$REPOSITORY/code-scanning/alerts?state=open&per_page=100")"
+          OPEN="$(jq 'length' <<<"$ALERTS")"
+          if (( OPEN > 0 )); then
+            echo "::error::There are $OPEN open code-scanning alerts. Resolve them before merge."
+            exit 1
+          fi
+          if (( OPEN == 100 )); then
+            echo "::error::Alert result may be truncated; refusing to declare the repository clear."
+            exit 1
+          fi
+
+      - name: Report readiness only — merging remains a separate explicit action
+        if: steps.pr.outputs.number != ''
+        run: |
+          echo "Readiness checks passed for PR #${{ steps.pr.outputs.number }} at ${{ steps.pr.outputs.sha }}."
+          echo "This workflow never merges or deletes branches. Merge only after final human/Codex review.";
