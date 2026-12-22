@@ -58,6 +58,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install Android command line tools and SDK packages
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
