@@ -46,11 +46,11 @@ async function seed(postId, comments) {
   });
 }
 
-async function deleteCommentAtomically(db, postId, commentId, marker = commentId) {
+async function deleteCommentAtomically(db, postId, commentId, marker = commentId, nextCount = 0) {
   const batch = writeBatch(db);
   batch.delete(doc(db, "posts", postId, "comments", commentId));
   batch.update(doc(db, "posts", postId), {
-    commentsCount: 0,
+    commentsCount: nextCount,
     lastCommentMutationId: marker,
   });
   return batch.commit();
@@ -99,15 +99,13 @@ try {
     { commentId: "still-present-comment", userId: "commenter" },
   ]);
   await assertFails(
-    assertSucceeds(
-      updateDoc(
-        doc(
-          env.authenticatedContext("commenter").firestore(),
-          "posts",
-          "private-post-counter-only",
-        ),
-        { commentsCount: 0, lastCommentMutationId: "still-present-comment" },
+    updateDoc(
+      doc(
+        env.authenticatedContext("commenter").firestore(),
+        "posts",
+        "private-post-counter-only",
       ),
+      { commentsCount: 0, lastCommentMutationId: "still-present-comment" },
     ),
   );
 
@@ -122,6 +120,7 @@ try {
       "private-post-wrong-marker",
       "removed-comment",
       "different-comment",
+      1,
     ),
   );
 
