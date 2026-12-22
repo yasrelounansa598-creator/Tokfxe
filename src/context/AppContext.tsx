@@ -3344,10 +3344,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateLiveSettingsInRoom = async (settings: Partial<LiveStreamSettings>): Promise<void> => {
     if (!currentUser || !activeLiveRoom?.streamUid) return;
-    liveSettingsRevisionRef.current += 1;
+    const settingsRevision = ++liveSettingsRevisionRef.current;
+    const streamUid = activeLiveRoom.streamUid;
     try {
-      const updated = await updateLiveStreamSettings(currentUser, activeLiveRoom.streamUid, settings);
-      setActiveLiveRoom((prev) => (prev ? { ...prev, settings: updated } : null));
+      const updated = await updateLiveStreamSettings(currentUser, streamUid, settings);
+      // A later local update or LiveKit settings event supersedes this response.
+      if (settingsRevision === liveSettingsRevisionRef.current) {
+        setActiveLiveRoom((prev) =>
+          prev && prev.streamUid === streamUid ? { ...prev, settings: updated } : prev,
+        );
+      }
       showToast('تم تحديث إعدادات البث المباشر ✅');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر تحديث إعدادات البث.');
