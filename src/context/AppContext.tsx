@@ -530,6 +530,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pendingWalletActionKeysRef = useRef(new Map<string, string>());
   const peakViewersRef = useRef<number>(1);
   const liveListenersCleanupRef = useRef<(() => void) | null>(null);
+  // Invalidates in-flight state snapshots whenever newer live settings are observed or saved.
+  const liveSettingsRevisionRef = useRef(0);
 
   useEffect(() => {
     liveKitRoomRef.current = liveKitRoom;
@@ -777,6 +779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Synchronize authoritative room state (poll, guests, pinned comment, settings, comments)
   const syncLiveRoomAuthoritativeState = async (streamUid: string) => {
     if (!currentUser) return;
+    const settingsRevision = liveSettingsRevisionRef.current;
     try {
       const [snapshot, commentsRes] = await Promise.all([
         fetchLiveStreamState(currentUser, streamUid),
@@ -792,8 +795,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      // A stale backend snapshot may still contain the last poll after polls are disabled.
-      setActiveLivePoll(snapshot.stream.settings.allowPolls === false ? null : snapshot.activePoll);
+      // Ignore settings and poll data from requests that started before a newer settings change.
+      const settingsAreCurrent = settingsRevision === liveSettingsRevisionRef.current;
+      if (settingsAreCurrent) {
+        setActiveLivePoll(snapshot.stream.settings.allowPolls === false ? null : snapshot.activePoll);
+      }
       setLiveGuests(snapshot.guests);
       syncCoHostFromGuests(snapshot.guests);
       setPinnedLiveComment(snapshot.pinnedComment ? mapLiveCommentRecord(snapshot.pinnedComment) : null);
@@ -804,7 +810,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...prev,
               likesCount: Math.max(prev.likesCount, snapshot.stream.likesCount),
               diamondsCount: Math.max(prev.diamondsCount, snapshot.stream.diamondsCount),
-              settings: snapshot.stream.settings,
+              settings: settingsAreCurrent ? snapshot.stream.settings : prev.settings,
             }
           : prev,
       );
@@ -949,6 +955,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           case 'tokfxe_settings': {
             const settings = decoded.settings as LiveStreamSettings | undefined;
             if (!settings) break;
+            liveSettingsRevisionRef.current += 1;
             setActiveLiveRoom((prev) =>
               prev && prev.streamUid === streamUid ? { ...prev, settings } : prev,
             );
@@ -3337,6 +3344,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateLiveSettingsInRoom = async (settings: Partial<LiveStreamSettings>): Promise<void> => {
     if (!currentUser || !activeLiveRoom?.streamUid) return;
+    liveSettingsRevisionRef.current += 1;
     try {
       const updated = await updateLiveStreamSettings(currentUser, activeLiveRoom.streamUid, settings);
       setActiveLiveRoom((prev) => (prev ? { ...prev, settings: updated } : null));
