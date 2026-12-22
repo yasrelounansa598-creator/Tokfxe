@@ -818,6 +818,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : prev,
       );
     } catch (error) {
+      if (
+        activeStreamUidRef.current !== streamUid
+        || requestVersion !== liveStateSyncRequestRef.current
+        || mutationVersion !== liveStateMutationVersionRef.current
+      ) return;
       const msg = error instanceof Error ? error.message : '';
       if (msg.includes('حظرك')) {
         showToast(msg);
