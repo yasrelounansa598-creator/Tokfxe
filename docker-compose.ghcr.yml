@@ -1,0 +1,8 @@
+services:
+  tokfxe-web:
+    image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER to your GitHub username}/tokfxe-web:latest
+    build: !reset null
+
+  tokfxe-api:
+    image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER to your GitHub username}/tokfxe-api:latest
+    build: !reset null
