@@ -106,19 +106,35 @@ jobs:
           done
           echo "All required build/security checks passed. Optional deployment checks are not merge requirements."
 
-      - name: Require an independent Codex review check
+      - name: Require an independent Codex review for this exact commit
         if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
           SHA: ${{ steps.pr.outputs.sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
-          CODEX="$(jq '[.check_runs[] | select((.name | ascii_downcase | contains("codex")))] | sort_by(.started_at) | last // empty' <<<"$CHECKS")"
-          if [[ -z "$CODEX" || "$(jq -r '.status' <<<"$CODEX")" != "completed" || "$(jq -r '.conclusion // empty' <<<"$CODEX")" != "success" ]]; then
-            echo "::error::No latest successful independent Codex review check exists for this exact commit."
+          COMMENTS="$(gh api --paginate "repos/$REPOSITORY/issues/$PR/comments?per_page=100" | jq -s 'add')"
+          CODEX_BODY="$(jq -r '
+            [.[] | select(.user.login == "chatgpt-codex-connector[bot]" and (.body | contains("codex-review-state:v1")))]
+            | sort_by(.created_at)
+            | last
+            | .body // empty
+          ' <<<"$COMMENTS")"
+          STATE="$(sed -n 's/.*<!-- codex-review-state:v1 \({.*}\) -->.*/\1/p' <<<"$CODEX_BODY")"
+          if [[ -z "$STATE" ]]; then
+            echo "::error::No machine-readable Codex review summary was found for this PR."
+            exit 1
+          fi
+          REVIEW="$(jq '.code_review' <<<"$STATE")"
+          REVIEW_SHA="$(jq -r '.commit_sha // empty' <<<"$REVIEW")"
+          STATUS="$(jq -r '.status // empty' <<<"$REVIEW")"
+          FINDINGS="$(jq -r '.has_any_findings' <<<"$REVIEW")"
+          UNRESOLVED="$(jq -r '.has_unresolved_findings' <<<"$REVIEW")"
+          if [[ "$REVIEW_SHA" != "$SHA" || "$STATUS" != "success" || "$FINDINGS" != "false" || "$UNRESOLVED" != "false" ]]; then
+            echo "::error::Codex review must be successful, finding-free, and tied to the exact current PR head SHA."
             exit 1
           fi
 
