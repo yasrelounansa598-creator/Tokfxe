@@ -42,7 +42,12 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
 
-      - name: Compile rules with local Firestore emulator
+      - name: Install Firestore rules regression-test dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false --no-audit --no-fund @firebase/rules-unit-testing
+
+      - name: Compile and test rules with local Firestore emulator
         run: |
           firebase emulators:exec --only firestore --project demo-tokfxe --non-interactive \
-            "echo 'FIRESTORE_RULES_COMPILE_OK'"
+            "node scripts/test-firestore-rules.mjs"
