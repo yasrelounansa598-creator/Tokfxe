@@ -40,6 +40,21 @@ service cloud.firestore {
         && canAccessPost(get(/databases/$(database)/documents/posts/$(postId)).data);
     }
 
+    // A commenter must be able to remove their own comment after post visibility
+    // or follow access changes. The matching aggregate decrement is still atomic:
+    // it must delete that exact comment document in the same batch.
+    function isOwnCommentDeletion(postId, postData) {
+      return request.resource.data.diff(postData).affectedKeys().hasOnly([
+          'commentsCount', 'lastCommentMutationId'
+        ])
+        && request.resource.data.commentsCount == postData.commentsCount - 1
+        && request.resource.data.lastCommentMutationId is string
+        && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+        && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId))
+        && get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.userId == request.auth.uid
+        && get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentMutationId)).data.postId == postId;
+    }
+
     function isMutualFriend(targetUserId) {
       return isFollowingActive(targetUserId)
         && exists(/databases/$(database)/documents/follows/$(targetUserId + '_' + request.auth.uid))
@@ -248,7 +263,10 @@ service cloud.firestore {
         ])
       ) || (
         isSignedIn()
-        && canAccessPost(resource.data)
+        && (
+          canAccessPost(resource.data)
+          || isOwnCommentDeletion(postId, resource.data)
+        )
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.postId == resource.data.postId
         && request.resource.data.createdAt == resource.data.createdAt
