@@ -6,6 +6,7 @@ on:
       - Tok Fxe Web Build
       - CodeQL Advanced
       - Validate Firestore Rules
+      - Build Tokfxe Android APK
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -29,7 +30,10 @@ jobs:
   readiness:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (
+        github.event.workflow_run.conclusion == 'success' &&
+        contains(github.event.workflow_run.pull_requests.*.base.ref, 'main')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Resolve pull request and immutable head SHA
