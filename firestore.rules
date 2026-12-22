@@ -248,7 +248,15 @@ service cloud.firestore {
         ])
       ) || (
         isSignedIn()
-        && canAccessPost(resource.data)
+        && (
+          canAccessPost(resource.data)
+          || (
+            request.resource.data.commentsCount == resource.data.commentsCount - 1
+            && request.resource.data.lastCommentId is string
+            && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId))
+            && get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.lastCommentId)).data.userId == request.auth.uid
+          )
+        )
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.postId == resource.data.postId
         && request.resource.data.createdAt == resource.data.createdAt
