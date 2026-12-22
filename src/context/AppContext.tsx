@@ -792,7 +792,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      setActiveLivePoll(snapshot.activePoll);
+      // A stale backend snapshot may still contain the last poll after polls are disabled.
+      setActiveLivePoll(snapshot.stream.settings.allowPolls === false ? null : snapshot.activePoll);
       setLiveGuests(snapshot.guests);
       syncCoHostFromGuests(snapshot.guests);
       setPinnedLiveComment(snapshot.pinnedComment ? mapLiveCommentRecord(snapshot.pinnedComment) : null);
