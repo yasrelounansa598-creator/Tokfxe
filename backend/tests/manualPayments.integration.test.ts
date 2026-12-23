@@ -19,9 +19,9 @@ test('manual payment order flow enforces ownership, admin review, and exactly-on
   const otherUid = `payment-other-${suffix}`;
   const adminUid = `payment-admin-${suffix}`;
   const tokens: Record<string, string> = {
-    buyer-token: buyerUid,
-    other-token: otherUid,
-    admin-token: adminUid,
+    'buyer-token': buyerUid,
+    'other-token': otherUid,
+    'admin-token': adminUid,
   };
   const auth = {
     async verifyIdToken(token: string) {
@@ -64,7 +64,7 @@ test('manual payment order flow enforces ownership, admin review, and exactly-on
   try {
     const buyerId = await insertUser(buyerUid, 'buyer');
     const otherId = await insertUser(otherUid, 'other');
-    const adminId = await insertUser(adminUid, 'admin');
+    await insertUser(adminUid, 'admin');
 
     await pool.query(
       `INSERT INTO manual_payment_settings
