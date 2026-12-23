@@ -188,8 +188,18 @@ export type LiveReplayStatus = 'disabled' | 'starting' | 'active' | 'stopping' |
 export async function fetchLiveReplayStatus(
   user: User,
   streamUid: string,
-): Promise<{ status: LiveReplayStatus; available: boolean }> {
-  return authenticatedRequest<{ status: LiveReplayStatus; available: boolean }>(
+): Promise<{
+  status: LiveReplayStatus;
+  available: boolean;
+  playbackUrl: string | null;
+  playbackUrlExpiresAt: string | null;
+}> {
+  return authenticatedRequest<{
+    status: LiveReplayStatus;
+    available: boolean;
+    playbackUrl: string | null;
+    playbackUrlExpiresAt: string | null;
+  }>(
     user,
     `/api/live/streams/${encodeURIComponent(streamUid)}/replay`,
   );
