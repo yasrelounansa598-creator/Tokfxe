@@ -28,6 +28,7 @@ import { useApp } from '../../context/AppContext';
 import { VideoItem, StreamReplay } from '../../types';
 import type { FirestorePost } from '../../services/postService';
 import { subscribeToUserPostAnalytics } from '../../services/postService';
+import { fetchLiveReplays } from '../../services/liveService';
 
 export const ProfileView: React.FC = () => {
   const {
@@ -57,6 +58,9 @@ export const ProfileView: React.FC = () => {
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [activePostOptions, setActivePostOptions] = useState<VideoItem | null>(null);
   const [analyticsPosts, setAnalyticsPosts] = useState<FirestorePost[]>([]);
+  const [serverReplays, setServerReplays] = useState<StreamReplay[]>([]);
+  const [isLoadingReplays, setIsLoadingReplays] = useState(false);
+  const [replayLoadError, setReplayLoadError] = useState(false);
 
   useEffect(() => {
     if (!currentUser?.uid) {
@@ -65,6 +69,58 @@ export const ProfileView: React.FC = () => {
     }
     return subscribeToUserPostAnalytics(currentUser.uid, setAnalyticsPosts);
   }, [currentUser?.uid]);
+
+  useEffect(() => {
+    if (activeTab !== 'replays') return;
+    if (!currentUser) {
+      setServerReplays([]);
+      setReplayLoadError(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingReplays(true);
+    setReplayLoadError(false);
+    void fetchLiveReplays(currentUser)
+      .then((records) => {
+        if (cancelled) return;
+        setServerReplays(records.map((record) => {
+          const start = record.startedAt ? new Date(record.startedAt).getTime() : 0;
+          const end = record.endedAt || record.completedAt
+            ? new Date(record.endedAt || record.completedAt || '').getTime()
+            : start;
+          const seconds = Math.max(0, Math.floor((end - start) / 1000));
+          const hours = Math.floor(seconds / 3600);
+          const minutes = Math.floor((seconds % 3600) / 60);
+          const remainingSeconds = seconds % 60;
+          const duration = hours > 0
+            ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`
+            : `${minutes}:${String(remainingSeconds).padStart(2, '0')}`;
+
+          return {
+            id: record.streamUid,
+            title: record.title,
+            coverUrl: record.coverUrl,
+            videoUrl: record.playbackUrl,
+            duration,
+            date: record.completedAt
+              ? new Date(record.completedAt).toLocaleDateString('ar-DZ')
+              : '',
+            viewsCount: 0,
+            likesCount: 0,
+            diamondsEarned: 0,
+          };
+        }));
+      })
+      .catch(() => {
+        if (!cancelled) setReplayLoadError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingReplays(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [activeTab, currentUser?.uid]);
 
   const analyticsTotals = analyticsPosts.reduce(
     (totals, post) => ({
@@ -100,7 +156,7 @@ export const ProfileView: React.FC = () => {
   );
 
   const likedVideos = videos.filter((v) => v.isLiked);
-  const replays = userProfile.replays || [];
+  const replays = serverReplays;
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
