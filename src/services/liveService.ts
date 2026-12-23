@@ -183,6 +183,19 @@ export async function closeLiveStream(user: User, streamUid: string): Promise<vo
   );
 }
 
+export type LiveReplayStatus = 'disabled' | 'starting' | 'active' | 'stopping' | 'completed' | 'failed';
+
+export async function fetchLiveReplayStatus(
+  user: User,
+  streamUid: string,
+): Promise<{ status: LiveReplayStatus; available: boolean }> {
+  return authenticatedRequest<{ status: LiveReplayStatus; available: boolean }>(
+    user,
+    `/api/live/streams/${encodeURIComponent(streamUid)}/replay`,
+  );
+}
+
+
 export async function fetchLiveComments(
   user: User,
   streamUid: string,
