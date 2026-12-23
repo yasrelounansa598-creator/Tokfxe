@@ -3,7 +3,7 @@ import { Trophy, Clock, Users, Heart, Gem } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const EndStreamModal: React.FC = () => {
-  const { isEndStreamModalOpen, lastStreamSummary, confirmEndStreamAndSave, showToast } = useApp();
+  const { isEndStreamModalOpen, lastStreamSummary, confirmEndStreamAndSave } = useApp();
 
   if (!isEndStreamModalOpen || !lastStreamSummary) return null;
 
@@ -71,12 +71,6 @@ export const EndStreamModal: React.FC = () => {
             className="w-full py-3.5 rounded-xl bg-neon-gradient text-white text-xs font-extrabold shadow-neon-glow active:scale-98 transition-transform cursor-pointer"
           >
             إنهاء البث والتحقق من حفظ الإعادة
-          </button>
-          <button
-            onClick={() => void confirmEndStreamAndSave(false)}
-            className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 text-xs font-bold transition-colors cursor-pointer"
-          >
-            إنهاء البث
           </button>
         </div>
       </div>
