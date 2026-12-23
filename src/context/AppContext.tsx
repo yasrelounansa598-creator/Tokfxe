@@ -2930,13 +2930,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (streamUid && currentUser) {
       try {
         await closeLiveStream(currentUser, streamUid);
-        if (saveReplay) {
-          const replay = await fetchLiveReplayStatus(currentUser, streamUid);
-          replayStatus = replay.status;
-        }
       } catch (error) {
         serverClosed = false;
         console.error('[Tok Fxe Live] Server could not confirm stream shutdown:', error);
+      }
+      if (serverClosed && saveReplay) {
+        try {
+          const replay = await fetchLiveReplayStatus(currentUser, streamUid);
+          replayStatus = replay.status;
+        } catch (error) {
+          console.warn('[Tok Fxe Live] Could not verify replay status yet:', error);
+        }
       }
     }
 
@@ -2966,6 +2970,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('تم إنهاء البث، لكن تعذّر إكمال تسجيل الإعادة.');
     } else if (saveReplay && replayStatus === 'disabled') {
       showToast('تم إنهاء البث. تسجيل الإعادة غير مفعّل حالياً على الخادم.');
+    } else if (saveReplay && !replayStatus) {
+      showToast('تم إنهاء البث، لكن تعذّر التحقق من حالة الإعادة حالياً.');
     } else {
       showToast('تم إنهاء البث المباشر وإغلاق غرفة LiveKit وإيقاف الكاميرا والميكروفون.');
     }
