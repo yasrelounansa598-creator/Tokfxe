@@ -89,7 +89,6 @@ jobs:
             "Build installable Android APK"
             "Analyze (javascript-typescript)"
             "Analyze (java-kotlin)"
-            "CodeQL"
             "Compile Firestore rules in emulator"
           )
           for name in "${required[@]}"; do
@@ -105,6 +104,9 @@ jobs:
               exit 1
             fi
           done
+          # The aggregate "CodeQL" comparison check can be neutral when a PR adds a
+          # language configuration that does not yet exist on main. Require both
+          # language analysis jobs above, then independently query open alerts below.
           echo "All required build/security checks passed. Optional deployment checks are not merge requirements."
 
       - name: Require an independent Codex review for this exact commit
