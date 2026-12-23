@@ -16,6 +16,7 @@ import {
   kickLiveKitParticipant,
   updateLiveKitParticipantPublishPermission,
 } from '../utils/liveKitHelper.js';
+import { startLiveReplayRecording, stopLiveReplayRecording } from '../utils/liveReplayHelper.js';
 
 const safeUrlSchema = z
   .string()
@@ -325,6 +326,7 @@ export function createLiveRouter(auth: Auth): Router {
       const client = await getPool().connect();
       let transactionStarted = false;
       let roomCreated = false;
+      let startedReplayEgressId: string | null = null;
 
       try {
         await client.query('BEGIN');
@@ -372,12 +374,13 @@ export function createLiveRouter(auth: Auth): Router {
         roomCreated = true;
 
         const d = parsed.data;
-        await client.query(
+        const streamInsert = await client.query(
           `INSERT INTO live_streams
             (stream_uid, host_id, title, category, cover_url, room_name, is_private,
              allow_comments, comments_followers_only, slow_mode_seconds,
              allow_gifts, allow_guest_requests, allow_polls, allow_screen_share, play_together_mode)
-           VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9, $10, $11, $12, $13, $14)`,
+           VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9, $10, $11, $12, $13, $14)
+           RETURNING id`,
           [
             streamUid,
             userId,
@@ -393,6 +396,39 @@ export function createLiveRouter(auth: Auth): Router {
             d.allowPolls,
             d.allowScreenShare,
             d.playTogetherMode,
+          ],
+        );
+
+        let replayStatus: 'disabled' | 'active' | 'failed' = 'disabled';
+        let replayEgressId: string | null = null;
+        let replayObjectKey: string | null = null;
+        try {
+          const replay = await startLiveReplayRecording({ liveKit: config, roomName, streamUid });
+          if (replay) {
+            replayStatus = 'active';
+            replayEgressId = replay.egressId;
+            replayObjectKey = replay.objectKey;
+            startedReplayEgressId = replay.egressId;
+          }
+        } catch (error) {
+          replayStatus = 'failed';
+          logger.warn('Live replay recording could not start; stream will continue without replay', {
+            streamUid,
+            error: error instanceof Error ? error.message : 'UNKNOWN',
+          });
+        }
+
+        await client.query(
+          `INSERT INTO live_stream_replays
+            (stream_id, stream_uid, egress_id, object_key, status, failure_reason, started_at)
+           VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $5 = 'active' THEN NOW() ELSE NULL END)`,
+          [
+            Number(streamInsert.rows[0].id),
+            streamUid,
+            replayEgressId,
+            replayObjectKey,
+            replayStatus,
+            replayStatus === 'failed' ? 'Egress start failed; inspect backend logs.' : '',
           ],
         );
 
@@ -432,6 +468,9 @@ export function createLiveRouter(auth: Auth): Router {
       } catch (error) {
         if (transactionStarted) {
           await client.query('ROLLBACK').catch(() => undefined);
+        }
+        if (startedReplayEgressId) {
+          await stopLiveReplayRecording({ liveKit: config, egressId: startedReplayEgressId }).catch(() => undefined);
         }
         if (roomCreated) {
           await createRoomServiceClient(config).deleteRoom(roomName).catch(() => undefined);
