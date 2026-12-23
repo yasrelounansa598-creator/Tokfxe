@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, Clock, Users, Heart, Gem, Download, CheckCircle, ArrowLeft } from 'lucide-react';
+import { Trophy, Clock, Users, Heart, Gem } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const EndStreamModal: React.FC = () => {
@@ -7,8 +7,8 @@ export const EndStreamModal: React.FC = () => {
 
   if (!isEndStreamModalOpen || !lastStreamSummary) return null;
 
-  const handleDownload = () => {
-    showToast('تنزيل التسجيل غير متاح حالياً لأن التسجيل السحابي لم يُفعّل بعد.');
+  const handleSaveReplay = () => {
+    void confirmEndStreamAndSave(true);
   };
 
   return (
@@ -60,25 +60,23 @@ export const EndStreamModal: React.FC = () => {
 
         <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-right">
           <p className="text-xs text-slate-300">
-            التسجيل التلقائي وإعادة مشاهدة البث غير متاحين بعد. يلزم تفعيل خدمة التسجيل السحابي أولاً.
+            سيُحفظ التسجيل إذا كانت خدمة LiveKit Egress والتخزين الخاص مهيّأين على الخادم. بعد اكتمال المعالجة يمكن للتطبيق توفير رابط تشغيل آمن مؤقت.
           </p>
         </div>
 
-        {/* Buttons */}
+        {/* End stream and request replay */}
         <div className="space-y-2 pt-2">
           <button
-            onClick={handleDownload}
-            className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[#00F2FE]" />
-            <span>تحميل تسجيل الفيديو</span>
-          </button>
-
-          <button
-            onClick={() => void confirmEndStreamAndSave(false)}
+            onClick={handleSaveReplay}
             className="w-full py-3.5 rounded-xl bg-neon-gradient text-white text-xs font-extrabold shadow-neon-glow active:scale-98 transition-transform cursor-pointer"
           >
-            إنهاء البث والعودة إلى الصفحة الرئيسية
+            إنهاء البث والتحقق من حفظ الإعادة
+          </button>
+          <button
+            onClick={() => void confirmEndStreamAndSave(false)}
+            className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+          >
+            إنهاء البث
           </button>
         </div>
       </div>
