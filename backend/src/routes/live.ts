@@ -17,6 +17,7 @@ import {
   updateLiveKitParticipantPublishPermission,
 } from '../utils/liveKitHelper.js';
 import { getLiveReplayConfig, startLiveReplayRecording, stopLiveReplayRecording } from '../utils/liveReplayHelper.js';
+import { createLiveReplayPresignedUrl } from '../utils/liveReplayUrl.js';
 
 const safeUrlSchema = z
   .string()
@@ -766,10 +767,27 @@ export function createLiveRouter(auth: Auth): Router {
         return;
       }
 
-      const replay = result.rows[0];
+      const replay = result.rows[0] as {
+        status: string;
+        object_key: string | null;
+        started_at: Date | null;
+        ended_at: Date | null;
+        completed_at: Date | null;
+      };
+      let playbackUrl: string | null = null;
+      let playbackUrlExpiresAt: string | null = null;
+      const storage = getLiveReplayConfig();
+      if (replay.status === 'completed' && replay.object_key && storage) {
+        const signed = createLiveReplayPresignedUrl(storage, replay.object_key, 300);
+        playbackUrl = signed.url;
+        playbackUrlExpiresAt = signed.expiresAt;
+      }
+
       res.json({
         status: replay.status,
-        available: replay.status === 'completed',
+        available: playbackUrl !== null,
+        playbackUrl,
+        playbackUrlExpiresAt,
         startedAt: replay.started_at,
         endedAt: replay.ended_at,
         completedAt: replay.completed_at,
