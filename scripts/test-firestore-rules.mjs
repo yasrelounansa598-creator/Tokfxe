@@ -5,7 +5,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { deleteDoc, doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 
 const projectId = "demo-tokfxe";
 const rules = await readFile(new URL("../firestore.rules", import.meta.url), "utf8");
@@ -91,6 +91,22 @@ try {
       env.authenticatedContext("other-user").firestore(),
       "private-post-other-user",
       "protected-comment",
+    ),
+  );
+
+  // Deleting a comment alone must not leave the parent aggregate counter stale.
+  await seed("private-post-delete-only", [
+    { commentId: "delete-without-counter", userId: "commenter" },
+  ]);
+  await assertFails(
+    deleteDoc(
+      doc(
+        env.authenticatedContext("commenter").firestore(),
+        "posts",
+        "private-post-delete-only",
+        "comments",
+        "delete-without-counter",
+      ),
     ),
   );
 
