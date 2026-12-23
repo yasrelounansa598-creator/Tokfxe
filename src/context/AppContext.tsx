@@ -518,6 +518,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const liveKitRoomRef = useRef<Room | null>(null);
   const userCameraStreamRef = useRef<MediaStream | null>(null);
   const activeStreamUidRef = useRef<string | null>(null);
+  const liveStateSyncRequestRef = useRef(0);
+  const liveStateMutationVersionRef = useRef(0);
+  const liveSettingsUpdateQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const livePollMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const isBroadcastingRef = useRef(false);
   const intentionalLiveDisconnectRef = useRef(false);
   const giftBannerTimerRef = useRef<number | null>(null);
@@ -777,12 +781,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Synchronize authoritative room state (poll, guests, pinned comment, settings, comments)
   const syncLiveRoomAuthoritativeState = async (streamUid: string) => {
     if (!currentUser) return;
+    const requestVersion = ++liveStateSyncRequestRef.current;
+    const mutationVersion = liveStateMutationVersionRef.current;
     try {
       const [snapshot, commentsRes] = await Promise.all([
         fetchLiveStreamState(currentUser, streamUid),
         fetchLiveComments(currentUser, streamUid),
       ]);
-      if (activeStreamUidRef.current !== streamUid) return;
+      if (
+        activeStreamUidRef.current !== streamUid
+        || requestVersion !== liveStateSyncRequestRef.current
+        || mutationVersion !== liveStateMutationVersionRef.current
+      ) return;
       if (snapshot.stream.status === 'ended') {
         showToast('انتهى هذا البث المباشر.');
         intentionalLiveDisconnectRef.current = true;
@@ -808,6 +818,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : prev,
       );
     } catch (error) {
+      if (
+        activeStreamUidRef.current !== streamUid
+        || requestVersion !== liveStateSyncRequestRef.current
+        || mutationVersion !== liveStateMutationVersionRef.current
+      ) return;
       const msg = error instanceof Error ? error.message : '';
       if (msg.includes('حظرك')) {
         showToast(msg);
@@ -3220,9 +3235,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     durationSeconds?: number;
   }): Promise<boolean> => {
     if (!currentUser || !activeLiveRoom?.streamUid) return false;
+    const streamUid = activeLiveRoom.streamUid;
+    liveStateMutationVersionRef.current += 1;
     try {
-      const poll = await createLivePoll(currentUser, activeLiveRoom.streamUid, input);
-      setActiveLivePoll(poll);
+      const operation = livePollMutationQueueRef.current.then(() =>
+        createLivePoll(currentUser, streamUid, input),
+      );
+      livePollMutationQueueRef.current = operation.then(() => undefined, () => undefined);
+      const poll = await operation;
+      if (activeStreamUidRef.current === streamUid) {
+        liveStateMutationVersionRef.current += 1;
+        setActiveLivePoll(poll);
+      }
       showToast('تم إطلاق التصويت المباشر للمشاهدين 📊');
       return true;
     } catch (error) {
@@ -3233,9 +3257,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const voteInLivePoll = async (pollUid: string, optionId: string): Promise<void> => {
     if (!currentUser || !activeLiveRoom?.streamUid) return;
+    const streamUid = activeLiveRoom.streamUid;
+    liveStateMutationVersionRef.current += 1;
     try {
-      const poll = await voteLivePoll(currentUser, activeLiveRoom.streamUid, pollUid, optionId);
-      setActiveLivePoll(poll);
+      const operation = livePollMutationQueueRef.current.then(() =>
+        voteLivePoll(currentUser, streamUid, pollUid, optionId),
+      );
+      livePollMutationQueueRef.current = operation.then(() => undefined, () => undefined);
+      const poll = await operation;
+      if (activeStreamUidRef.current === streamUid) {
+        liveStateMutationVersionRef.current += 1;
+        setActiveLivePoll(poll);
+      }
       soundEffects.playLikePop();
       showToast('تم تسجيل صوتك بنجاح ✅');
     } catch (error) {
@@ -3245,9 +3278,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const closePollInLive = async (pollUid: string): Promise<void> => {
     if (!currentUser || !activeLiveRoom?.streamUid) return;
+    const streamUid = activeLiveRoom.streamUid;
+    liveStateMutationVersionRef.current += 1;
     try {
-      const poll = await closeLivePoll(currentUser, activeLiveRoom.streamUid, pollUid);
-      setActiveLivePoll(poll);
+      const operation = livePollMutationQueueRef.current.then(() =>
+        closeLivePoll(currentUser, streamUid, pollUid),
+      );
+      livePollMutationQueueRef.current = operation.then(() => undefined, () => undefined);
+      const poll = await operation;
+      if (activeStreamUidRef.current === streamUid) {
+        liveStateMutationVersionRef.current += 1;
+        setActiveLivePoll(poll);
+      }
       showToast('تم إغلاق التصويت وإعلان النتيجة النهائية');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر إغلاق التصويت.');
@@ -3335,9 +3377,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateLiveSettingsInRoom = async (settings: Partial<LiveStreamSettings>): Promise<void> => {
     if (!currentUser || !activeLiveRoom?.streamUid) return;
+    const streamUid = activeLiveRoom.streamUid;
+    liveStateMutationVersionRef.current += 1;
     try {
-      const updated = await updateLiveStreamSettings(currentUser, activeLiveRoom.streamUid, settings);
-      setActiveLiveRoom((prev) => (prev ? { ...prev, settings: updated } : null));
+      const operation = liveSettingsUpdateQueueRef.current.then(() =>
+        updateLiveStreamSettings(currentUser, streamUid, settings),
+      );
+      liveSettingsUpdateQueueRef.current = operation.then(() => undefined, () => undefined);
+      const updated = await operation;
+      if (activeStreamUidRef.current === streamUid) {
+        liveStateMutationVersionRef.current += 1;
+        setActiveLiveRoom((prev) =>
+          prev && prev.streamUid === streamUid ? { ...prev, settings: updated } : prev,
+        );
+      }
       showToast('تم تحديث إعدادات البث المباشر ✅');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'تعذر تحديث إعدادات البث.');
