@@ -120,7 +120,7 @@ jobs:
           COMMENTS="$(gh api --paginate "repos/$REPOSITORY/issues/$PR/comments?per_page=100" | jq -s 'add')"
           CODEX_BODY="$(jq -r '
             [.[] | select(.user.login == "chatgpt-codex-connector[bot]" and (.body | contains("codex-review-state:v1")))]
-            | sort_by(.created_at)
+            | sort_by(.updated_at // .created_at)
             | last
             | .body // empty
           ' <<<"$COMMENTS")"
@@ -134,8 +134,17 @@ jobs:
           STATUS="$(jq -r '.status // empty' <<<"$REVIEW")"
           FINDINGS="$(jq -r '.has_any_findings' <<<"$REVIEW")"
           UNRESOLVED="$(jq -r '.has_unresolved_findings' <<<"$REVIEW")"
-          if [[ "$REVIEW_SHA" != "$SHA" || "$STATUS" != "success" || "$FINDINGS" != "false" || "$UNRESOLVED" != "false" ]]; then
-            echo "::error::Codex review must be successful, finding-free, and tied to the exact current PR head SHA."
+          if [[ "$REVIEW_SHA" != "$SHA" || "$STATUS" != "completed" || "$FINDINGS" != "false" || "$UNRESOLVED" != "false" ]]; then
+            echo "::error::Codex code review must be completed, finding-free, and tied to the exact current PR head SHA."
+            exit 1
+          fi
+          SECURITY_REVIEW="$(jq '.security_review' <<<"$STATE")"
+          SECURITY_SHA="$(jq -r '.commit_sha // empty' <<<"$SECURITY_REVIEW")"
+          SECURITY_STATUS="$(jq -r '.status // empty' <<<"$SECURITY_REVIEW")"
+          SECURITY_FINDINGS="$(jq -r '.has_any_findings' <<<"$SECURITY_REVIEW")"
+          SECURITY_UNRESOLVED="$(jq -r '.has_unresolved_findings' <<<"$SECURITY_REVIEW")"
+          if [[ "$SECURITY_SHA" != "$SHA" || "$SECURITY_STATUS" != "completed" || "$SECURITY_FINDINGS" != "false" || "$SECURITY_UNRESOLVED" != "false" ]]; then
+            echo "::error::Codex security review must be completed, finding-free, and tied to the exact current PR head SHA."
             exit 1
           fi
 
@@ -145,16 +154,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.pr.outputs.sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
           PR_DATA="$(gh api "repos/$REPOSITORY/pulls/$PR")"
           AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
           REVIEWS="$(gh api "repos/$REPOSITORY/pulls/$PR/reviews?per_page=100")"
-          APPROVED="$(jq --arg author "$AUTHOR" '
+          APPROVED="$(jq --arg author "$AUTHOR" --arg sha "$SHA" '
             group_by(.user.login)
-            | map(sort_by(.submitted_at) | last)
-            | any(.user.login != $author and .state == "APPROVED")
+            | map(sort_by(.submitted_at // "") | last)
+            | any(.user.login != $author and .state == "APPROVED" and .commit_id == $sha)
           ' <<<"$REVIEWS")"
           [[ "$APPROVED" == "true" ]] || {
             echo "::error::An active approval from a reviewer other than the PR author is required."
