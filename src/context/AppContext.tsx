@@ -37,6 +37,7 @@ import {
   fetchActiveLiveStreams,
   fetchLiveComments,
   fetchLiveStreamState,
+  fetchLiveReplayStatus,
   getLiveStreamAccess,
   inviteUserToLiveAsGuest,
   pinLiveComment,
@@ -2922,12 +2923,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const confirmEndStreamAndSave = async (saveReplay: boolean): Promise<void> => {
     let serverClosed = true;
+    let replayStatus: string | null = null;
     const streamUid = activeLiveRoom?.streamUid;
     const currentRoom = liveKitRoomRef.current;
 
     if (streamUid && currentUser) {
       try {
         await closeLiveStream(currentUser, streamUid);
+        if (saveReplay) {
+          const replay = await fetchLiveReplayStatus(currentUser, streamUid);
+          replayStatus = replay.status;
+        }
       } catch (error) {
         serverClosed = false;
         console.error('[Tok Fxe Live] Server could not confirm stream shutdown:', error);
@@ -2943,10 +2949,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
-    if (saveReplay) {
-      showToast('تم إنهاء البث. لم يُحفظ تسجيل لأن التسجيل السحابي لم يُفعّل بعد.');
-    }
-
     if (activeLiveRoom) {
       setLiveRooms((previous) => previous.filter((item) => item.id !== activeLiveRoom.id));
     }
@@ -2954,9 +2956,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     resetLiveSessionState();
     setIsEndStreamModalOpen(false);
 
-    showToast(serverClosed
-      ? 'تم إنهاء البث المباشر وإغلاق غرفة LiveKit وإيقاف الكاميرا والميكروفون.'
-      : 'انتهى البث محلياً، لكن تعذر تأكيد إغلاقه على الخادم. أعد فحص قائمة البثوث.');
+    if (!serverClosed) {
+      showToast('انتهى البث محلياً، لكن تعذر تأكيد إغلاقه أو حالة الإعادة على الخادم.');
+    } else if (saveReplay && replayStatus === 'completed') {
+      showToast('تم إنهاء البث وحفظ الإعادة بنجاح.');
+    } else if (saveReplay && ['starting', 'active', 'stopping'].includes(replayStatus || '')) {
+      showToast('تم إنهاء البث. ما زالت الإعادة قيد المعالجة؛ تحقق من حالتها لاحقاً.');
+    } else if (saveReplay && replayStatus === 'failed') {
+      showToast('تم إنهاء البث، لكن تعذّر إكمال تسجيل الإعادة.');
+    } else if (saveReplay && replayStatus === 'disabled') {
+      showToast('تم إنهاء البث. تسجيل الإعادة غير مفعّل حالياً على الخادم.');
+    } else {
+      showToast('تم إنهاء البث المباشر وإغلاق غرفة LiveKit وإيقاف الكاميرا والميكروفون.');
+    }
   };
 
   const joinLiveRoom = async (roomId: string): Promise<void> => {
