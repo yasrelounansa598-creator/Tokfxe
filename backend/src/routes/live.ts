@@ -428,9 +428,12 @@ export function createLiveRouter(auth: Auth): Router {
             if (replay) {
               await getPool().query(
                 `UPDATE live_stream_replays
-                 SET egress_id = $1, object_key = $2, status = 'active',
-                     started_at = NOW(), updated_at = NOW()
-                 WHERE stream_uid = $3 AND status = 'starting'`,
+                 SET egress_id = $1,
+                     object_key = $2,
+                     status = CASE WHEN status = 'completed' THEN 'completed' ELSE 'active' END,
+                     started_at = COALESCE(started_at, NOW()),
+                     updated_at = NOW()
+                 WHERE stream_uid = $3 AND status IN ('starting', 'active', 'completed')`,
                 [replay.egressId, replay.objectKey, streamUid],
               );
             }
