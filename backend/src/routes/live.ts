@@ -821,7 +821,7 @@ export function createLiveRouter(auth: Auth): Router {
       let playbackUrlExpiresAt: string | null = null;
       const storage = getLiveReplayConfig();
       if (replay.status === 'completed' && replay.object_key && storage) {
-        const signed = createLiveReplayPresignedUrl(storage, replay.object_key, 300);
+        const signed = createLiveReplayPresignedUrl(storage, replay.object_key, 900);
         playbackUrl = signed.url;
         playbackUrlExpiresAt = signed.expiresAt;
       }
