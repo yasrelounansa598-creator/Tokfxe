@@ -206,6 +206,26 @@ export async function fetchLiveReplayStatus(
 }
 
 
+export interface LiveReplayRecord {
+  streamUid: string;
+  title: string;
+  coverUrl: string;
+  playbackUrl: string;
+  playbackUrlExpiresAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  completedAt: string | null;
+}
+
+export async function fetchLiveReplays(user: User): Promise<LiveReplayRecord[]> {
+  const result = await authenticatedRequest<{ replays: LiveReplayRecord[] }>(
+    user,
+    '/api/live/replays',
+  );
+  return Array.isArray(result.replays) ? result.replays : [];
+}
+
+
 export async function fetchLiveComments(
   user: User,
   streamUid: string,
