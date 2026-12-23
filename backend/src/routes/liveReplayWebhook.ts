@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { EgressStatus, WebhookReceiver } from 'livekit-server-sdk';
 import { getPool } from '../db/pool.js';
 import { getLiveKitConfig } from '../utils/liveKitHelper.js';
@@ -6,6 +7,12 @@ import { logger } from '../utils/logger.js';
 
 export function createLiveReplayWebhookRouter(): Router {
   const router = Router();
+  router.use(rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  }));
 
   router.post('/', async (req, res) => {
     const config = getLiveKitConfig();
