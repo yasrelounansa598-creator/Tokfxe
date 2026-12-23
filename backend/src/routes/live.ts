@@ -752,6 +752,46 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
+  // List completed replays owned by the authenticated host.
+  router.get('/replays', async (_req, res) => {
+    try {
+      const user = currentUser(res);
+      const result = await getPool().query(
+        `SELECT r.stream_uid, r.object_key, r.started_at, r.ended_at, r.completed_at,
+                s.title, s.cover_url
+         FROM live_stream_replays r
+         JOIN live_streams s ON s.id = r.stream_id
+         JOIN users host ON host.id = s.host_id
+         WHERE host.firebase_uid = $1 AND r.status = 'completed'
+           AND r.object_key IS NOT NULL
+         ORDER BY r.completed_at DESC NULLS LAST
+         LIMIT 50`,
+        [user.uid],
+      );
+
+      const storage = getLiveReplayConfig();
+      const replays = storage
+        ? result.rows.map((row) => {
+            const signed = createLiveReplayPresignedUrl(storage, String(row.object_key), 900);
+            return {
+              streamUid: String(row.stream_uid),
+              title: String(row.title || 'بث مباشر'),
+              coverUrl: row.cover_url ? String(row.cover_url) : '',
+              playbackUrl: signed.url,
+              playbackUrlExpiresAt: signed.expiresAt,
+              startedAt: row.started_at,
+              endedAt: row.ended_at,
+              completedAt: row.completed_at,
+            };
+          })
+        : [];
+
+      res.json({ replays });
+    } catch {
+      res.status(500).json({ error: 'تعذر تحميل تسجيلات البث' });
+    }
+  });
+
   // Host-only replay status. A replay is available only after a verified Egress completion webhook.
   router.get('/streams/:streamUid/replay', async (req, res) => {
     try {
