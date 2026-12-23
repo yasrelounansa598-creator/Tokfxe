@@ -88,7 +88,7 @@ test('manual payment order flow enforces ownership, admin review, and exactly-on
     const created = await request(baseUrl, 'buyer-token', '/orders', 'POST', { packageId: 'coins-70' });
     assert.equal(created.response.status, 201);
     const buyerOrderId = created.data.order.id as string;
-    assert.equal(created.data.order.amountDZD, 990);
+    assert.equal(Number(created.data.order.amountDZD), 990);
     assert.equal(created.data.order.accountIdentifier, 'TEST-ACCOUNT');
 
     // A different account cannot submit another user's pending order.
