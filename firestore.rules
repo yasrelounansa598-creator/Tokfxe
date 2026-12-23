@@ -363,10 +363,18 @@ service cloud.firestore {
 
         allow update: if false;
 
-        allow delete: if isSignedIn() && (
-          resource.data.userId == request.auth.uid
-          || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
-        );
+        allow delete: if isSignedIn()
+          && resource.data.postId == postId
+          && resource.data.commentId == commentId
+          && (
+            resource.data.userId == request.auth.uid
+            || get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid
+          )
+          // A comment cannot be deleted without the matching parent counter
+          // decrement in the same atomic batch.
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount
+            == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount - 1
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentMutationId == commentId;
       }
 
       // One durable view per authenticated viewer and post.
