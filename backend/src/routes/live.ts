@@ -752,6 +752,37 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
+  // Host-only replay status. A replay is available only after a verified Egress completion webhook.
+  router.get('/streams/:streamUid/replay', async (req, res) => {
+    try {
+      const user = currentUser(res);
+      const result = await getPool().query(
+        `SELECT r.status, r.object_key, r.started_at, r.ended_at, r.completed_at
+         FROM live_stream_replays r
+         JOIN live_streams s ON s.id = r.stream_id
+         JOIN users host ON host.id = s.host_id
+         WHERE r.stream_uid = $1 AND host.firebase_uid = $2`,
+        [req.params.streamUid, user.uid],
+      );
+
+      if (!result.rowCount) {
+        res.status(404).json({ error: 'تسجيل الإعادة غير موجود' });
+        return;
+      }
+
+      const replay = result.rows[0];
+      res.json({
+        status: replay.status,
+        available: replay.status === 'completed',
+        startedAt: replay.started_at,
+        endedAt: replay.ended_at,
+        completedAt: replay.completed_at,
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر تحميل حالة إعادة البث' });
+    }
+  });
+
   // End live stream (host only)
   router.post('/streams/:streamUid/end', async (req, res) => {
     const config = getLiveKitConfig();
@@ -780,10 +811,35 @@ export function createLiveRouter(auth: Auth): Router {
       }
 
       let cleanupPending = false;
-      try {
-        await createRoomServiceClient(config).deleteRoom(result.rows[0].room_name);
-      } catch {
-        cleanupPending = true;
+      const replayResult = await getPool().query(
+        `SELECT egress_id, status FROM live_stream_replays WHERE stream_uid = $1`,
+        [req.params.streamUid],
+      );
+      const replay = replayResult.rows[0] as { egress_id: string | null; status: string } | undefined;
+      if (replay?.egress_id && ['active', 'stopping'].includes(replay.status)) {
+        try {
+          await stopLiveReplayRecording({ liveKit: config, egressId: replay.egress_id });
+          await getPool().query(
+            `UPDATE live_stream_replays
+             SET status = 'stopping', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+             WHERE stream_uid = $1 AND egress_id = $2 AND status = 'active'`,
+            [req.params.streamUid, replay.egress_id],
+          );
+        } catch (error) {
+          cleanupPending = true;
+          logger.warn('Could not stop LiveKit replay egress cleanly', {
+            streamUid: req.params.streamUid,
+            error: error instanceof Error ? error.message : 'UNKNOWN',
+          });
+        }
+      }
+
+      if (!cleanupPending) {
+        try {
+          await createRoomServiceClient(config).deleteRoom(result.rows[0].room_name);
+        } catch {
+          cleanupPending = true;
+        }
       }
 
       res.json({ ended: true, cleanupPending });
