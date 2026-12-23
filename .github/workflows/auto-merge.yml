@@ -160,11 +160,11 @@ jobs:
           set -Eeuo pipefail
           PR_DATA="$(gh api "repos/$REPOSITORY/pulls/$PR")"
           AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
-          REVIEWS="$(gh api "repos/$REPOSITORY/pulls/$PR/reviews?per_page=100")"
+          REVIEWS="$(gh api --paginate "repos/$REPOSITORY/pulls/$PR/reviews?per_page=100" | jq -s 'add')"
           APPROVED="$(jq --arg author "$AUTHOR" --arg sha "$SHA" '
             group_by(.user.login)
             | map(sort_by(.submitted_at // "") | last)
-            | any(.user.login != $author and .state == "APPROVED" and .commit_id == $sha)
+            | any(.user.login != $author and .user.type != "Bot" and .state == "APPROVED" and .commit_id == $sha)
           ' <<<"$REVIEWS")"
           [[ "$APPROVED" == "true" ]] || {
             echo "::error::An active approval from a reviewer other than the PR author is required."
