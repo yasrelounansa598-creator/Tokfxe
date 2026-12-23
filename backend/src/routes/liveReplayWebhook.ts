@@ -34,10 +34,14 @@ export function createLiveReplayWebhookRouter(): Router {
       if (info.status === EgressStatus.EGRESS_COMPLETE) {
         await getPool().query(
           `UPDATE live_stream_replays
-           SET status = 'completed', completed_at = NOW(), ended_at = COALESCE(ended_at, NOW()),
+           SET egress_id = COALESCE(egress_id, $1),
+               status = 'completed', completed_at = NOW(), ended_at = COALESCE(ended_at, NOW()),
                failure_reason = '', updated_at = NOW()
-           WHERE egress_id = $1 AND status IN ('active', 'stopping')`,
-          [info.egressId],
+           WHERE status IN ('starting', 'active', 'stopping')
+             AND (egress_id = $1 OR (egress_id IS NULL AND stream_uid = (
+               SELECT stream_uid FROM live_streams WHERE room_name = $2 LIMIT 1
+             )))`,
+          [info.egressId, info.roomName ?? null],
         );
       } else if (
         info.status === EgressStatus.EGRESS_FAILED ||
@@ -45,11 +49,15 @@ export function createLiveReplayWebhookRouter(): Router {
       ) {
         await getPool().query(
           `UPDATE live_stream_replays
-           SET status = 'failed', ended_at = COALESCE(ended_at, NOW()),
+           SET egress_id = COALESCE(egress_id, $1),
+               status = 'failed', ended_at = COALESCE(ended_at, NOW()),
                failure_reason = 'LiveKit Egress ended without a completed recording.',
                updated_at = NOW()
-           WHERE egress_id = $1 AND status IN ('active', 'stopping')`,
-          [info.egressId],
+           WHERE status IN ('starting', 'active', 'stopping')
+             AND (egress_id = $1 OR (egress_id IS NULL AND stream_uid = (
+               SELECT stream_uid FROM live_streams WHERE room_name = $2 LIMIT 1
+             )))`,
+          [info.egressId, info.roomName ?? null],
         );
       }
 
