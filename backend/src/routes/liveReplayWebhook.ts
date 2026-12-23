@@ -26,18 +26,28 @@ export function createLiveReplayWebhookRouter(): Router {
       return;
     }
 
+    let event: Awaited<ReturnType<WebhookReceiver['receive']>>;
     try {
       const receiver = new WebhookReceiver(config.apiKey, config.apiSecret);
-      const event = await receiver.receive(
+      event = await receiver.receive(
         req.body.toString('utf8'),
         req.header('Authorization') ?? '',
       );
-      const info = event.egressInfo;
-      if (event.event !== 'egress_ended' || !info?.egressId) {
-        res.status(200).json({ received: true, ignored: true });
-        return;
-      }
+    } catch (error) {
+      logger.warn('Rejected invalid LiveKit replay webhook', {
+        error: error instanceof Error ? error.message : 'UNKNOWN',
+      });
+      res.status(401).json({ error: 'Invalid LiveKit webhook' });
+      return;
+    }
 
+    const info = event.egressInfo;
+    if (event.event !== 'egress_ended' || !info?.egressId) {
+      res.status(200).json({ received: true, ignored: true });
+      return;
+    }
+
+    try {
       if (info.status === EgressStatus.EGRESS_COMPLETE) {
         await getPool().query(
           `UPDATE live_stream_replays
@@ -70,10 +80,12 @@ export function createLiveReplayWebhookRouter(): Router {
 
       res.status(200).json({ received: true });
     } catch (error) {
-      logger.warn('Rejected or failed to process LiveKit replay webhook', {
+      logger.error('Could not persist LiveKit replay webhook event', {
         error: error instanceof Error ? error.message : 'UNKNOWN',
+        egressId: info.egressId,
       });
-      res.status(401).json({ error: 'Invalid LiveKit webhook' });
+      // A 5xx response allows LiveKit to retry a transient database failure.
+      res.status(500).json({ error: 'Could not persist replay event' });
     }
   });
 
