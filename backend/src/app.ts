@@ -59,12 +59,6 @@ export function createApp(
   );
   app.use(
     '/api/live/webhook',
-    rateLimit({
-      windowMs: 60_000,
-      limit: 300,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-    }),
     express.raw({ type: 'application/webhook+json', limit: '1mb' }),
     createLiveReplayWebhookRouter(),
   );
