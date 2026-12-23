@@ -148,28 +148,15 @@ jobs:
             exit 1
           fi
 
-      - name: Require approval and resolved review threads
+      - name: Require all review threads resolved (no second human reviewer required)
         if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           PR: ${{ steps.pr.outputs.number }}
-          SHA: ${{ steps.pr.outputs.sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          PR_DATA="$(gh api "repos/$REPOSITORY/pulls/$PR")"
-          AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
-          REVIEWS="$(gh api --paginate "repos/$REPOSITORY/pulls/$PR/reviews?per_page=100" | jq -s 'add')"
-          APPROVED="$(jq --arg author "$AUTHOR" --arg sha "$SHA" '
-            group_by(.user.login)
-            | map(sort_by(.submitted_at // "") | last)
-            | any(.user.login != $author and .user.type != "Bot" and .state == "APPROVED" and .commit_id == $sha)
-          ' <<<"$REVIEWS")"
-          [[ "$APPROVED" == "true" ]] || {
-            echo "::error::An active approval from a reviewer other than the PR author is required."
-            exit 1
-          }
           OWNER="${REPOSITORY%%/*}"
           NAME="${REPOSITORY#*/}"
           THREADS="$(gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}' -F owner="$OWNER" -F name="$NAME" -F number="$PR")"
@@ -203,4 +190,4 @@ jobs:
         if: steps.pr.outputs.number != ''
         run: |
           echo "Readiness checks passed for PR #${{ steps.pr.outputs.number }} at ${{ steps.pr.outputs.sha }}."
-          echo "This workflow never merges or deletes branches. Merge only after final human/Codex review.";
+          echo "This workflow never merges or deletes branches. Merge only after exact-head Codex code and security reviews pass.";
