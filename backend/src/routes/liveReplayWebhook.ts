@@ -7,14 +7,14 @@ import { logger } from '../utils/logger.js';
 
 export function createLiveReplayWebhookRouter(): Router {
   const router = Router();
-  router.use(rateLimit({
+  const webhookRateLimit = rateLimit({
     windowMs: 60_000,
     limit: 300,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-  }));
+  });
 
-  router.post('/', async (req, res) => {
+  router.post('/', webhookRateLimit, async (req, res) => {
     const config = getLiveKitConfig();
     if (!config) {
       res.status(503).json({ error: 'LiveKit webhook verification is not configured' });
