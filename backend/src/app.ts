@@ -15,6 +15,7 @@ import { createWalletRouter } from './routes/wallet.js';
 import { createManualPaymentsRouter } from './routes/manualPayments.js';
 import { createUsersRouter } from './routes/users.js';
 import { createFollowsRouter } from './routes/follows.js';
+import { createLiveReplayWebhookRouter } from './routes/liveReplayWebhook.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
@@ -55,6 +56,11 @@ export function createApp(
       },
       credentials: true,
     })
+  );
+  app.use(
+    '/api/live/webhook',
+    express.raw({ type: 'application/webhook+json', limit: '1mb' }),
+    createLiveReplayWebhookRouter(),
   );
   app.use(express.json({ limit: '1mb' }));
 

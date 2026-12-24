@@ -37,6 +37,7 @@ import {
   fetchActiveLiveStreams,
   fetchLiveComments,
   fetchLiveStreamState,
+  fetchLiveReplayStatus,
   getLiveStreamAccess,
   inviteUserToLiveAsGuest,
   pinLiveComment,
@@ -166,6 +167,13 @@ interface AppContextType {
   setIsSetupLiveModalOpen: (open: boolean) => void;
   isEndStreamModalOpen: boolean;
   setIsEndStreamModalOpen: (open: boolean) => void;
+  hasEndedStream: boolean;
+  lastStreamReplay: {
+    status: 'disabled' | 'starting' | 'active' | 'stopping' | 'completed' | 'failed';
+    available: boolean;
+    playbackUrl: string | null;
+    playbackUrlExpiresAt: string | null;
+  } | null;
   isGiftDrawerOpen: boolean;
   setIsGiftDrawerOpen: (open: boolean) => void;
   isInviteGuestDrawerOpen: boolean;
@@ -489,6 +497,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [broadcastStartTime, setBroadcastStartTime] = useState<number | null>(null);
   const [isSetupLiveModalOpen, setIsSetupLiveModalOpen] = useState(false);
   const [isEndStreamModalOpen, setIsEndStreamModalOpen] = useState(false);
+  const [hasEndedStream, setHasEndedStream] = useState(false);
+  const [lastStreamReplay, setLastStreamReplay] = useState<{
+    status: 'disabled' | 'starting' | 'active' | 'stopping' | 'completed' | 'failed';
+    available: boolean;
+    playbackUrl: string | null;
+    playbackUrlExpiresAt: string | null;
+  } | null>(null);
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
   const [isInviteGuestDrawerOpen, setIsInviteGuestDrawerOpen] = useState(false);
   const [activeLiveComments, setActiveLiveComments] = useState<LiveComment[]>([]);
@@ -2909,6 +2924,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const seconds = Math.floor((durationMs % 60000) / 1000);
     const durationStr = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
 
+    setHasEndedStream(false);
+    setLastStreamReplay(null);
     setLastStreamSummary({
       title: activeLiveRoom?.title || 'بث مباشر',
       duration: durationStr,
@@ -2922,6 +2939,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const confirmEndStreamAndSave = async (saveReplay: boolean): Promise<void> => {
     let serverClosed = true;
+    let replayStatus: string | null = null;
+    let replayData: {
+      status: 'disabled' | 'starting' | 'active' | 'stopping' | 'completed' | 'failed';
+      available: boolean;
+      playbackUrl: string | null;
+      playbackUrlExpiresAt: string | null;
+    } | null = null;
     const streamUid = activeLiveRoom?.streamUid;
     const currentRoom = liveKitRoomRef.current;
 
@@ -2931,6 +2955,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch (error) {
         serverClosed = false;
         console.error('[Tok Fxe Live] Server could not confirm stream shutdown:', error);
+      }
+      if (serverClosed && saveReplay) {
+        try {
+          replayData = await fetchLiveReplayStatus(currentUser, streamUid);
+          replayStatus = replayData.status;
+          setLastStreamReplay(replayData);
+        } catch (error) {
+          console.warn('[Tok Fxe Live] Could not verify replay status yet:', error);
+        }
       }
     }
 
@@ -2943,20 +2976,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
-    if (saveReplay) {
-      showToast('تم إنهاء البث. لم يُحفظ تسجيل لأن التسجيل السحابي لم يُفعّل بعد.');
-    }
-
     if (activeLiveRoom) {
       setLiveRooms((previous) => previous.filter((item) => item.id !== activeLiveRoom.id));
     }
 
     resetLiveSessionState();
-    setIsEndStreamModalOpen(false);
+    setHasEndedStream(true);
+    setIsEndStreamModalOpen(true);
 
-    showToast(serverClosed
-      ? 'تم إنهاء البث المباشر وإغلاق غرفة LiveKit وإيقاف الكاميرا والميكروفون.'
-      : 'انتهى البث محلياً، لكن تعذر تأكيد إغلاقه على الخادم. أعد فحص قائمة البثوث.');
+    // Poll briefly in the background so the post-stream modal can reveal the
+    // signed playback URL as soon as LiveKit confirms the MP4 is complete.
+    if (
+      serverClosed &&
+      saveReplay &&
+      streamUid &&
+      currentUser &&
+      replayData &&
+      ['starting', 'active', 'stopping'].includes(replayData.status)
+    ) {
+      void (async () => {
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          try {
+            const updatedReplay = await fetchLiveReplayStatus(currentUser, streamUid);
+            setLastStreamReplay(updatedReplay);
+            if (
+              updatedReplay.available ||
+              updatedReplay.status === 'failed' ||
+              updatedReplay.status === 'disabled'
+            ) break;
+          } catch (error) {
+            console.warn('[Tok Fxe Live] Replay status polling failed:', error);
+          }
+        }
+      })();
+    }
+
+    if (!serverClosed) {
+      showToast('انتهى البث محلياً، لكن تعذر تأكيد إغلاقه أو حالة الإعادة على الخادم.');
+    } else if (saveReplay && replayStatus === 'completed') {
+      showToast('تم إنهاء البث وحفظ الإعادة بنجاح.');
+    } else if (saveReplay && ['starting', 'active', 'stopping'].includes(replayStatus || '')) {
+      showToast('تم إنهاء البث. ما زالت الإعادة قيد المعالجة؛ تحقق من حالتها لاحقاً.');
+    } else if (saveReplay && replayStatus === 'failed') {
+      showToast('تم إنهاء البث، لكن تعذّر إكمال تسجيل الإعادة.');
+    } else if (saveReplay && replayStatus === 'disabled') {
+      showToast('تم إنهاء البث. تسجيل الإعادة غير مفعّل حالياً على الخادم.');
+    } else if (saveReplay && !replayStatus) {
+      showToast('تم إنهاء البث، لكن تعذّر التحقق من حالة الإعادة حالياً.');
+    } else {
+      showToast('تم إنهاء البث المباشر وإغلاق غرفة LiveKit وإيقاف الكاميرا والميكروفون.');
+    }
   };
 
   const joinLiveRoom = async (roomId: string): Promise<void> => {
@@ -4102,6 +4172,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsSetupLiveModalOpen,
         isEndStreamModalOpen,
         setIsEndStreamModalOpen,
+        hasEndedStream,
+        lastStreamReplay,
         isGiftDrawerOpen,
         setIsGiftDrawerOpen,
         isInviteGuestDrawerOpen,

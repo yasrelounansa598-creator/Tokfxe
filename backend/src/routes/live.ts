@@ -16,6 +16,8 @@ import {
   kickLiveKitParticipant,
   updateLiveKitParticipantPublishPermission,
 } from '../utils/liveKitHelper.js';
+import { getLiveReplayConfig, startLiveReplayRecording, stopLiveReplayRecording } from '../utils/liveReplayHelper.js';
+import { createLiveReplayPresignedUrl } from '../utils/liveReplayUrl.js';
 
 const safeUrlSchema = z
   .string()
@@ -372,12 +374,13 @@ export function createLiveRouter(auth: Auth): Router {
         roomCreated = true;
 
         const d = parsed.data;
-        await client.query(
+        const streamInsert = await client.query(
           `INSERT INTO live_streams
             (stream_uid, host_id, title, category, cover_url, room_name, is_private,
              allow_comments, comments_followers_only, slow_mode_seconds,
              allow_gifts, allow_guest_requests, allow_polls, allow_screen_share, play_together_mode)
-           VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9, $10, $11, $12, $13, $14)`,
+           VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9, $10, $11, $12, $13, $14)
+           RETURNING id`,
           [
             streamUid,
             userId,
@@ -396,6 +399,13 @@ export function createLiveRouter(auth: Auth): Router {
           ],
         );
 
+        const replayConfigured = getLiveReplayConfig() !== null;
+        await client.query(
+          `INSERT INTO live_stream_replays (stream_id, stream_uid, status)
+           VALUES ($1, $2, $3)`,
+          [Number(streamInsert.rows[0].id), streamUid, replayConfigured ? 'starting' : 'disabled'],
+        );
+
         const token = await issueLiveKitParticipantToken({
           config,
           roomName,
@@ -411,6 +421,35 @@ export function createLiveRouter(auth: Auth): Router {
 
         await client.query('COMMIT');
         transactionStarted = false;
+
+        if (replayConfigured) {
+          try {
+            const replay = await startLiveReplayRecording({ liveKit: config, roomName, streamUid });
+            if (replay) {
+              await getPool().query(
+                `UPDATE live_stream_replays
+                 SET egress_id = $1,
+                     object_key = $2,
+                     status = CASE WHEN status = 'completed' THEN 'completed' ELSE 'active' END,
+                     started_at = COALESCE(started_at, NOW()),
+                     updated_at = NOW()
+                 WHERE stream_uid = $3 AND status IN ('starting', 'active', 'completed')`,
+                [replay.egressId, replay.objectKey, streamUid],
+              );
+            }
+          } catch (error) {
+            await getPool().query(
+              `UPDATE live_stream_replays
+               SET status = 'failed', failure_reason = $1, updated_at = NOW()
+               WHERE stream_uid = $2 AND status = 'starting'`,
+              [error instanceof Error ? error.message.slice(0, 500) : 'Egress start failed', streamUid],
+            ).catch(() => undefined);
+            logger.warn('Live replay recording could not start; stream will continue without replay', {
+              streamUid,
+              error: error instanceof Error ? error.message : 'UNKNOWN',
+            });
+          }
+        }
 
         res.status(201).json({
           streamUid,
@@ -713,6 +752,94 @@ export function createLiveRouter(auth: Auth): Router {
     }
   });
 
+  // List completed replays owned by the authenticated host.
+  router.get('/replays', async (_req, res) => {
+    try {
+      const user = currentUser(res);
+      const result = await getPool().query(
+        `SELECT r.stream_uid, r.object_key, r.started_at, r.ended_at, r.completed_at,
+                s.title, s.cover_url
+         FROM live_stream_replays r
+         JOIN live_streams s ON s.id = r.stream_id
+         JOIN users host ON host.id = s.host_id
+         WHERE host.firebase_uid = $1 AND r.status = 'completed'
+           AND r.object_key IS NOT NULL
+         ORDER BY r.completed_at DESC NULLS LAST
+         LIMIT 50`,
+        [user.uid],
+      );
+
+      const storage = getLiveReplayConfig();
+      const replays = storage
+        ? result.rows.map((row) => {
+            const signed = createLiveReplayPresignedUrl(storage, String(row.object_key), 900);
+            return {
+              streamUid: String(row.stream_uid),
+              title: String(row.title || 'بث مباشر'),
+              coverUrl: row.cover_url ? String(row.cover_url) : '',
+              playbackUrl: signed.url,
+              playbackUrlExpiresAt: signed.expiresAt,
+              startedAt: row.started_at,
+              endedAt: row.ended_at,
+              completedAt: row.completed_at,
+            };
+          })
+        : [];
+
+      res.json({ replays });
+    } catch {
+      res.status(500).json({ error: 'تعذر تحميل تسجيلات البث' });
+    }
+  });
+
+  // Host-only replay status. A replay is available only after a verified Egress completion webhook.
+  router.get('/streams/:streamUid/replay', async (req, res) => {
+    try {
+      const user = currentUser(res);
+      const result = await getPool().query(
+        `SELECT r.status, r.object_key, r.started_at, r.ended_at, r.completed_at
+         FROM live_stream_replays r
+         JOIN live_streams s ON s.id = r.stream_id
+         JOIN users host ON host.id = s.host_id
+         WHERE r.stream_uid = $1 AND host.firebase_uid = $2`,
+        [req.params.streamUid, user.uid],
+      );
+
+      if (!result.rowCount) {
+        res.status(404).json({ error: 'تسجيل الإعادة غير موجود' });
+        return;
+      }
+
+      const replay = result.rows[0] as {
+        status: string;
+        object_key: string | null;
+        started_at: Date | null;
+        ended_at: Date | null;
+        completed_at: Date | null;
+      };
+      let playbackUrl: string | null = null;
+      let playbackUrlExpiresAt: string | null = null;
+      const storage = getLiveReplayConfig();
+      if (replay.status === 'completed' && replay.object_key && storage) {
+        const signed = createLiveReplayPresignedUrl(storage, replay.object_key, 900);
+        playbackUrl = signed.url;
+        playbackUrlExpiresAt = signed.expiresAt;
+      }
+
+      res.json({
+        status: replay.status,
+        available: playbackUrl !== null,
+        playbackUrl,
+        playbackUrlExpiresAt,
+        startedAt: replay.started_at,
+        endedAt: replay.ended_at,
+        completedAt: replay.completed_at,
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر تحميل حالة إعادة البث' });
+    }
+  });
+
   // End live stream (host only)
   router.post('/streams/:streamUid/end', async (req, res) => {
     const config = getLiveKitConfig();
@@ -741,10 +868,35 @@ export function createLiveRouter(auth: Auth): Router {
       }
 
       let cleanupPending = false;
-      try {
-        await createRoomServiceClient(config).deleteRoom(result.rows[0].room_name);
-      } catch {
-        cleanupPending = true;
+      const replayResult = await getPool().query(
+        `SELECT egress_id, status FROM live_stream_replays WHERE stream_uid = $1`,
+        [req.params.streamUid],
+      );
+      const replay = replayResult.rows[0] as { egress_id: string | null; status: string } | undefined;
+      if (replay?.egress_id && ['active', 'stopping'].includes(replay.status)) {
+        try {
+          await stopLiveReplayRecording({ liveKit: config, egressId: replay.egress_id });
+          await getPool().query(
+            `UPDATE live_stream_replays
+             SET status = 'stopping', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+             WHERE stream_uid = $1 AND egress_id = $2 AND status = 'active'`,
+            [req.params.streamUid, replay.egress_id],
+          );
+        } catch (error) {
+          cleanupPending = true;
+          logger.warn('Could not stop LiveKit replay egress cleanly', {
+            streamUid: req.params.streamUid,
+            error: error instanceof Error ? error.message : 'UNKNOWN',
+          });
+        }
+      }
+
+      if (!cleanupPending) {
+        try {
+          await createRoomServiceClient(config).deleteRoom(result.rows[0].room_name);
+        } catch {
+          cleanupPending = true;
+        }
       }
 
       res.json({ ended: true, cleanupPending });

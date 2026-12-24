@@ -1,14 +1,14 @@
 import React from 'react';
-import { Trophy, Clock, Users, Heart, Gem, Download, CheckCircle, ArrowLeft } from 'lucide-react';
+import { Trophy, Clock, Users, Heart, Gem } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const EndStreamModal: React.FC = () => {
-  const { isEndStreamModalOpen, lastStreamSummary, confirmEndStreamAndSave, showToast } = useApp();
+  const { isEndStreamModalOpen, lastStreamSummary, confirmEndStreamAndSave, hasEndedStream, lastStreamReplay, setIsEndStreamModalOpen } = useApp();
 
   if (!isEndStreamModalOpen || !lastStreamSummary) return null;
 
-  const handleDownload = () => {
-    showToast('تنزيل التسجيل غير متاح حالياً لأن التسجيل السحابي لم يُفعّل بعد.');
+  const handleSaveReplay = () => {
+    void confirmEndStreamAndSave(true);
   };
 
   return (
@@ -58,29 +58,60 @@ export const EndStreamModal: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-right">
-          <p className="text-xs text-slate-300">
-            التسجيل التلقائي وإعادة مشاهدة البث غير متاحين بعد. يلزم تفعيل خدمة التسجيل السحابي أولاً.
-          </p>
-        </div>
-
-        {/* Buttons */}
-        <div className="space-y-2 pt-2">
-          <button
-            onClick={handleDownload}
-            className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[#00F2FE]" />
-            <span>تحميل تسجيل الفيديو</span>
-          </button>
-
-          <button
-            onClick={() => void confirmEndStreamAndSave(false)}
-            className="w-full py-3.5 rounded-xl bg-neon-gradient text-white text-xs font-extrabold shadow-neon-glow active:scale-98 transition-transform cursor-pointer"
-          >
-            إنهاء البث والعودة إلى الصفحة الرئيسية
-          </button>
-        </div>
+        {hasEndedStream ? (
+          <div className="space-y-3">
+            {lastStreamReplay?.available && lastStreamReplay.playbackUrl ? (
+              <video
+                key={lastStreamReplay.playbackUrl}
+                src={lastStreamReplay.playbackUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full aspect-video rounded-xl bg-black border border-white/10"
+                aria-label="إعادة مشاهدة البث"
+              />
+            ) : (
+              <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-right">
+                <p className="text-xs font-bold text-white">
+                  {lastStreamReplay?.status === 'failed'
+                    ? 'تعذّر إكمال تسجيل الإعادة.'
+                    : lastStreamReplay?.status === 'disabled'
+                      ? 'التسجيل السحابي غير مفعّل على الخادم.'
+                      : lastStreamReplay?.status === 'completed'
+                        ? 'اكتمل التسجيل، لكن رابط التشغيل غير متاح حالياً.'
+                        : lastStreamReplay
+                          ? 'الإعادة قيد المعالجة. ستظهر هنا عند اكتمال التسجيل.'
+                          : 'تعذّر التحقق من حالة الإعادة. قد يكون التسجيل غير مفعّل.'}
+                </p>
+                {lastStreamReplay?.playbackUrlExpiresAt && (
+                  <p className="text-[10px] text-slate-400 mt-2">
+                    رابط التشغيل مؤقت وينتهي: {new Date(lastStreamReplay.playbackUrlExpiresAt).toLocaleTimeString('ar-DZ')}
+                  </p>
+                )}
+              </div>
+            )}
+            <button
+              onClick={() => setIsEndStreamModalOpen(false)}
+              className="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-white text-xs font-bold"
+            >
+              إغلاق
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-right">
+              <p className="text-xs text-slate-300">
+                سيُحفظ التسجيل إذا كانت خدمة LiveKit Egress والتخزين الخاص مهيّأين على الخادم. بعد اكتمال المعالجة سيظهر مشغّل الإعادة هنا.
+              </p>
+            </div>
+            <button
+              onClick={handleSaveReplay}
+              className="w-full py-3.5 rounded-xl bg-neon-gradient text-white text-xs font-extrabold shadow-neon-glow active:scale-98 transition-transform cursor-pointer"
+            >
+              إنهاء البث وحفظ الإعادة
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

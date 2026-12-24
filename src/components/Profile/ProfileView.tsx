@@ -28,6 +28,7 @@ import { useApp } from '../../context/AppContext';
 import { VideoItem, StreamReplay } from '../../types';
 import type { FirestorePost } from '../../services/postService';
 import { subscribeToUserPostAnalytics } from '../../services/postService';
+import { fetchLiveReplays } from '../../services/liveService';
 
 export const ProfileView: React.FC = () => {
   const {
@@ -57,6 +58,9 @@ export const ProfileView: React.FC = () => {
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [activePostOptions, setActivePostOptions] = useState<VideoItem | null>(null);
   const [analyticsPosts, setAnalyticsPosts] = useState<FirestorePost[]>([]);
+  const [serverReplays, setServerReplays] = useState<StreamReplay[]>([]);
+  const [isLoadingReplays, setIsLoadingReplays] = useState(false);
+  const [replayLoadError, setReplayLoadError] = useState(false);
 
   useEffect(() => {
     if (!currentUser?.uid) {
@@ -65,6 +69,58 @@ export const ProfileView: React.FC = () => {
     }
     return subscribeToUserPostAnalytics(currentUser.uid, setAnalyticsPosts);
   }, [currentUser?.uid]);
+
+  useEffect(() => {
+    if (activeTab !== 'replays') return;
+    if (!currentUser) {
+      setServerReplays([]);
+      setReplayLoadError(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingReplays(true);
+    setReplayLoadError(false);
+    void fetchLiveReplays(currentUser)
+      .then((records) => {
+        if (cancelled) return;
+        setServerReplays(records.map((record) => {
+          const start = record.startedAt ? new Date(record.startedAt).getTime() : 0;
+          const end = record.endedAt || record.completedAt
+            ? new Date(record.endedAt || record.completedAt || '').getTime()
+            : start;
+          const seconds = Math.max(0, Math.floor((end - start) / 1000));
+          const hours = Math.floor(seconds / 3600);
+          const minutes = Math.floor((seconds % 3600) / 60);
+          const remainingSeconds = seconds % 60;
+          const duration = hours > 0
+            ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`
+            : `${minutes}:${String(remainingSeconds).padStart(2, '0')}`;
+
+          return {
+            id: record.streamUid,
+            title: record.title,
+            coverUrl: record.coverUrl,
+            videoUrl: record.playbackUrl,
+            duration,
+            date: record.completedAt
+              ? new Date(record.completedAt).toLocaleDateString('ar-DZ')
+              : '',
+            viewsCount: 0,
+            likesCount: 0,
+            diamondsEarned: 0,
+          };
+        }));
+      })
+      .catch(() => {
+        if (!cancelled) setReplayLoadError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingReplays(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [activeTab, currentUser?.uid]);
 
   const analyticsTotals = analyticsPosts.reduce(
     (totals, post) => ({
@@ -100,7 +156,7 @@ export const ProfileView: React.FC = () => {
   );
 
   const likedVideos = videos.filter((v) => v.isLiked);
-  const replays = userProfile.replays || [];
+  const replays = serverReplays;
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -579,7 +635,13 @@ export const ProfileView: React.FC = () => {
         {/* Tab 4: Saved Live Replays */}
         {activeTab === 'replays' && (
           <div className="p-3 space-y-3">
-            {replays.length > 0 ? (
+            {isLoadingReplays ? (
+              <div className="py-16 text-center text-slate-400 text-xs">جارٍ تحميل تسجيلات البث...</div>
+            ) : replayLoadError ? (
+              <div className="py-16 text-center text-amber-300 text-xs">
+                تعذّر تحميل التسجيلات. غيّر التبويب ثم عُد للمحاولة مرة أخرى.
+              </div>
+            ) : replays.length > 0 ? (
               replays.map((replay) => (
                 <div
                   key={replay.id}
@@ -587,7 +649,13 @@ export const ProfileView: React.FC = () => {
                   className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3 cursor-pointer hover:border-red-500/40 transition-colors"
                 >
                   <div className="relative w-20 h-24 rounded-xl overflow-hidden bg-slate-900 shrink-0">
-                    <img src={replay.coverUrl} alt="" className="w-full h-full object-cover" />
+                    {replay.coverUrl ? (
+                      <img src={replay.coverUrl} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-500">
+                        <Tv className="w-7 h-7" />
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                       <Play className="w-6 h-6 text-white fill-white" />
                     </div>
@@ -595,16 +663,13 @@ export const ProfileView: React.FC = () => {
                   <div className="flex-1 min-w-0 space-y-1">
                     <h4 className="text-xs font-bold text-white line-clamp-1">{replay.title}</h4>
                     <p className="text-[11px] text-slate-400 font-mono">{replay.date} · المدة {replay.duration}</p>
-                    <div className="flex items-center gap-3 text-[10px] text-slate-300">
-                      <span>👁️ {(replay.viewsCount / 1000).toFixed(0)}k مشاهدة</span>
-                      <span className="text-[#00F2FE]">💎 {replay.diamondsEarned} ماسة</span>
-                    </div>
+                    <p className="text-[10px] text-emerald-300">تسجيل مكتمل · تشغيل خاص</p>
                   </div>
                 </div>
               ))
             ) : (
               <div className="py-16 text-center text-slate-500 text-xs">
-                لا توجد تسجيلات بث مباشر محفوظة بعد. عند إنهاء البث يمكنك حفظ التسجيل هنا.
+                لا توجد تسجيلات بث محفوظة في حسابك بعد. ستظهر هنا التسجيلات المكتملة فقط.
               </div>
             )}
           </div>
