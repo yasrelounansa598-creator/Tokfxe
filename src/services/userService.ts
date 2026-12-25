@@ -259,3 +259,31 @@ export async function updateUserProfile(
     throw error;
   }
 }
+
+
+/**
+ * Synchronizes the authenticated Firestore profile into the backend's PostgreSQL
+ * user record. Firestore remains the source of truth; the API derives profile
+ * fields from the verified Firebase UID instead of accepting client profile data.
+ */
+export async function syncUserProfileWithBackend(uid: string): Promise<void> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser || currentUser.uid !== uid) {
+    throw new Error('لا يمكن مزامنة ملف مستخدم آخر.');
+  }
+
+  const token = await currentUser.getIdToken();
+  const response = await fetch('/api/users/sync', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+    },
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as
+      | { error?: { message?: string } }
+      | null;
+    throw new Error(payload?.error?.message || `تعذرت مزامنة الحساب مع الخادم (HTTP ${response.status}).`);
+  }
+}
