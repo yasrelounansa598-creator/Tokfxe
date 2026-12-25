@@ -102,7 +102,7 @@ import {
   addPostComment,
   subscribeToPostComments,
 } from '../services/interactionService';
-import { subscribeToGiftNotifications } from '../services/notificationService';
+import { markGiftNotificationAsRead, subscribeToGiftNotifications } from '../services/notificationService';
 import {
   createContentReport,
   markContentReportReviewed,
@@ -319,7 +319,7 @@ interface AppContextType {
 
   // Notifications & Sound
   notifications: NotificationItem[];
-  markNotificationAsRead: (id: string) => void;
+  markNotificationAsRead: (id: string) => Promise<void>;
   isMuted: boolean;
   toggleMute: () => void;
   activeDrawer: 'none' | 'comment' | 'share' | 'sound';
@@ -4106,8 +4106,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('تم إلغاء الحظر بنجاح');
   };
 
-  const markNotificationAsRead = (id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  const markNotificationAsRead = async (id: string): Promise<void> => {
+    const notification = notifications.find((item) => item.id === id);
+    if (!notification || notification.isRead) return;
+
+    if (id.startsWith('gift-remote-')) {
+      try {
+        await markGiftNotificationAsRead(id);
+      } catch (error) {
+        console.warn('[Tok Fxe] Notification read state was not saved:', error);
+        showToast('تعذر حفظ حالة الإشعار. تحقق من الاتصال وحاول مرة أخرى.');
+        return;
+      }
+    }
+
+    setNotifications((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, isRead: true } : item)),
+    );
   };
 
   const updateProfile = (profile: Partial<UserProfile>) => {
