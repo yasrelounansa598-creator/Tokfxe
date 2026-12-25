@@ -439,6 +439,10 @@ export const ProfileView: React.FC = () => {
                 });
                 return;
               }
+              if (!navigator.clipboard?.writeText) {
+                showToast('المشاركة غير مدعومة هنا؛ انسخ رابط الملف الشخصي من شريط المتصفح.');
+                return;
+              }
               void navigator.clipboard.writeText(shareData.url).then(() => {
                 showToast('تم نسخ رابط ملفك الشخصي.');
               }).catch(() => showToast('تعذر نسخ رابط الملف الشخصي.'));
