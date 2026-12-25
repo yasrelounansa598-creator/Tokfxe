@@ -4144,14 +4144,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         whoCanCall: updated.securitySettings.whoCanCall,
       }).catch((error) => {
         console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
-        showToast('لم يتم تأكيد حفظ الإعدادات على الخادم. تحقق من الاتصال وحاول مرة أخرى.');
+        setUserProfile(userProfile);
+        showToast('لم يتم حفظ الإعدادات على الخادم. أُعيدت القيم السابقة؛ تحقق من الاتصال وحاول مرة أخرى.');
       });
     } else {
       showToast('تم تحديث إعدادات المعاينة. سجّل الدخول لحفظها في حسابك.');
       return;
     }
 
-    showToast('تم إرسال تحديث الملف الشخصي إلى الخادم.');
+    showToast('جارٍ حفظ إعدادات الملف الشخصي على الخادم.');
   };
 
   const toggleMute = () => {
