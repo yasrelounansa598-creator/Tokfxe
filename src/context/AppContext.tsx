@@ -1624,7 +1624,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       caption: post.caption,
       hashtags: post.hashtags || ['#TokFxe'],
       musicTitle: post.musicTitle || 'الصوت الأصلي - ' + post.author.displayName,
-      musicAuthor: post.author.displayName,
+      musicAuthor: post.musicAuthor || post.author.displayName,
       likesCount: post.likesCount || 0,
       commentsCount: post.commentsCount || 0,
       sharesCount: post.sharesCount || 0,
@@ -2603,6 +2603,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           thumbnailURL: newVideo.posterUrl,
           photos: newVideo.photos,
           musicTitle: newVideo.musicTitle,
+          musicAuthor: newVideo.musicAuthor,
           hashtags: newVideo.hashtags,
           visibility: (newVideo.privacy as any) || 'public',
         });
