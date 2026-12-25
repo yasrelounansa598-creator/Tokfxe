@@ -2292,6 +2292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: `notif-${Date.now()}`,
         type: 'follow',
         user: {
+          id: req.user.id,
           name: req.user.name,
           username: req.user.username,
           avatar: req.user.avatar,
