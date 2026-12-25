@@ -347,7 +347,7 @@ export const LiveStreamModal: React.FC = () => {
               <input
                 ref={coverInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={handleCoverSelect}
                 className="hidden"
               />
