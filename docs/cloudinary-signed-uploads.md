@@ -32,7 +32,7 @@ Configure each preset's signing mode as **Signed**, and apply the format and
 size restrictions in the preset itself. Client-side MIME and size checks improve
 user feedback but are not a substitute for Cloudinary-side restrictions.
 
-The backend signs the preset name, destination folder, public ID, and timestamp.
+The backend signs the preset name, destination folder, public ID, and timestamp using SHA-256.
 The destination folder is derived from the authenticated Firebase UID; clients
 cannot choose another user's folder. Signature responses are marked
 `Cache-Control: no-store` and are rate limited.
