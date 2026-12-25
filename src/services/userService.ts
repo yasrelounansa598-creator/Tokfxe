@@ -243,7 +243,10 @@ export async function updateUserProfile(
   uid: string,
   updates: Partial<Omit<FirestoreUserProfile, 'uid' | 'email' | 'createdAt'>>
 ): Promise<void> {
-  if (!db) return;
+  if (!db) throw new Error('قاعدة بيانات Firestore غير متاحة.');
+  if (!auth?.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error('لا يمكن تعديل ملف مستخدم آخر.');
+  }
   const path = `users/${uid}`;
   try {
     const userRef = doc(db, 'users', uid);
@@ -252,10 +255,7 @@ export async function updateUserProfile(
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
-    if (error instanceof Error && (error.message.includes('offline') || error.message.includes('permission') || error.message.includes('Permission'))) {
-      console.warn('[Tok Fxe] updateUserProfile warning:', error.message);
-      return;
-    }
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    console.warn('[Tok Fxe] updateUserProfile failed:', error);
+    throw error;
   }
 }
