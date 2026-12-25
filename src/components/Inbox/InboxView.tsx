@@ -594,20 +594,20 @@ export const InboxView: React.FC = () => {
                       <span className="px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-400/20 text-amber-200 text-[11px] font-bold shrink-0">
                         🎁 هدية
                       </span>
+                    ) : notif.type === 'follow' ? (
+                      <button
+                        onClick={() => requestFollow(notif.user.id)}
+                        className="px-3 py-1 bg-neon-gradient text-white text-[11px] font-bold rounded-lg shrink-0 shadow-sm"
+                      >
+                        متابعة
+                      </button>
                     ) : notif.videoPoster ? (
                       <img
                         src={notif.videoPoster}
                         alt="video"
                         className="w-10 h-12 rounded-lg object-cover border border-white/10 shrink-0"
                       />
-                    ) : (
-                      <button
-                        onClick={() => requestFollow(notif.user.id)}
-                        className="px-3 py-1 bg-neon-gradient text-white text-[11px] font-bold rounded-lg shrink-0 shadow-sm"
-                      >
-                        رد المتابعة
-                      </button>
-                    )}
+                    ) : null}
                   </div>
                 ))}
               </div>
