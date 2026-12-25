@@ -24,7 +24,7 @@ export interface AppDependencies {
 }
 
 export function createApp(
-  env: Pick<AppEnv, 'CORS_ORIGINS'> & { FIREBASE_PROJECT_ID: string; CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string },
+  env: Pick<AppEnv, 'CORS_ORIGINS'> & { FIREBASE_PROJECT_ID: string; CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string; CLOUDINARY_UPLOAD_PRESET_VIDEO?: string; CLOUDINARY_UPLOAD_PRESET_IMAGE?: string; CLOUDINARY_UPLOAD_PRESET_AUDIO?: string },
   deps: AppDependencies = {}
 ): Express {
   const app = express();
@@ -102,6 +102,9 @@ export function createApp(
     cloudName: env.CLOUDINARY_CLOUD_NAME,
     apiKey: env.CLOUDINARY_API_KEY,
     apiSecret: env.CLOUDINARY_API_SECRET,
+    videoPreset: env.CLOUDINARY_UPLOAD_PRESET_VIDEO,
+    imagePreset: env.CLOUDINARY_UPLOAD_PRESET_IMAGE,
+    audioPreset: env.CLOUDINARY_UPLOAD_PRESET_AUDIO,
   }));
   app.use('/api/follows', createFollowsRouter(firebaseAuth));
   app.use('/api/wallet', createWalletRouter(firebaseAuth));
