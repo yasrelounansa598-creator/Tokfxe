@@ -38,6 +38,7 @@ import {
   fetchLiveComments,
   fetchLiveStreamState,
   fetchLiveReplayStatus,
+  revokeAllSessions as revokeAllSessionsRequest,
   getLiveStreamAccess,
   inviteUserToLiveAsGuest,
   pinLiveComment,
@@ -281,6 +282,7 @@ interface AppContextType {
   loginUser: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
   signupUser: (name: string, username: string, email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => Promise<void>;
+  logoutAllDevices: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>;
   deleteAccount: () => void;
 
@@ -1960,6 +1962,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem('fextok_auth');
       setIsSettingsModalOpen(false);
       showToast('تم تسجيل الخروج بنجاح 👋');
+    }
+  };
+
+  const logoutAllDevices = async (): Promise<void> => {
+    if (!currentUser || !auth) {
+      showToast('يجب تسجيل الدخول أولاً.');
+      return;
+    }
+    try {
+      await revokeAllSessionsRequest(currentUser);
+      await signOut(auth);
+      setCurrentUser(null);
+      setIsAuthenticated(false);
+      localStorage.removeItem('fextok_auth');
+      setIsSettingsModalOpen(false);
+      showToast('تم إلغاء جلسات الحساب وتسجيل خروج هذا الجهاز.');
+    } catch (error) {
+      console.error('[Tok Fxe] Could not revoke account sessions:', error);
+      showToast(error instanceof Error ? error.message : 'تعذر إلغاء الجلسات. لم يتم تسجيل خروجك.');
     }
   };
 
@@ -4298,6 +4319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginUser,
         signupUser,
         logoutUser,
+        logoutAllDevices,
         sendPasswordReset,
         deleteAccount,
         isSettingsModalOpen,
