@@ -44,7 +44,9 @@ async function getUploadSignature(folder: MediaFolder, userId: string): Promise<
     | (CloudinarySignature & { error?: { message?: string } })
     | null;
 
-  if (!response.ok || !payload?.signature || !payload.cloudName || !payload.apiKey) {
+  if (!response.ok || !payload?.signature || !payload.cloudName || !payload.apiKey
+      || !payload.uploadPreset || !payload.folder || !payload.publicId
+      || !Number.isSafeInteger(payload.timestamp) || payload.timestamp <= 0) {
     throw new Error(payload?.error?.message || 'تعذر الحصول على توقيع آمن لرفع الملف.');
   }
   return payload;
