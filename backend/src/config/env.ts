@@ -16,6 +16,9 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().trim().min(1).optional(),
   CLOUDINARY_API_KEY: z.string().trim().min(1).optional(),
   CLOUDINARY_API_SECRET: z.string().trim().min(1).optional(),
+  CLOUDINARY_UPLOAD_PRESET_VIDEO: z.string().trim().min(1).optional(),
+  CLOUDINARY_UPLOAD_PRESET_IMAGE: z.string().trim().min(1).optional(),
+  CLOUDINARY_UPLOAD_PRESET_AUDIO: z.string().trim().min(1).optional(),
 });
 
 export interface AppEnv {
@@ -33,6 +36,9 @@ export interface AppEnv {
   CLOUDINARY_CLOUD_NAME?: string;
   CLOUDINARY_API_KEY?: string;
   CLOUDINARY_API_SECRET?: string;
+  CLOUDINARY_UPLOAD_PRESET_VIDEO?: string;
+  CLOUDINARY_UPLOAD_PRESET_IMAGE?: string;
+  CLOUDINARY_UPLOAD_PRESET_AUDIO?: string;
 }
 
 export function loadEnv(rawEnv: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -101,6 +107,9 @@ export function loadEnv(rawEnv: NodeJS.ProcessEnv = process.env): AppEnv {
     ...(data.CLOUDINARY_CLOUD_NAME ? { CLOUDINARY_CLOUD_NAME: data.CLOUDINARY_CLOUD_NAME } : {}),
     ...(data.CLOUDINARY_API_KEY ? { CLOUDINARY_API_KEY: data.CLOUDINARY_API_KEY } : {}),
     ...(data.CLOUDINARY_API_SECRET ? { CLOUDINARY_API_SECRET: data.CLOUDINARY_API_SECRET } : {}),
+    ...(data.CLOUDINARY_UPLOAD_PRESET_VIDEO ? { CLOUDINARY_UPLOAD_PRESET_VIDEO: data.CLOUDINARY_UPLOAD_PRESET_VIDEO } : {}),
+    ...(data.CLOUDINARY_UPLOAD_PRESET_IMAGE ? { CLOUDINARY_UPLOAD_PRESET_IMAGE: data.CLOUDINARY_UPLOAD_PRESET_IMAGE } : {}),
+    ...(data.CLOUDINARY_UPLOAD_PRESET_AUDIO ? { CLOUDINARY_UPLOAD_PRESET_AUDIO: data.CLOUDINARY_UPLOAD_PRESET_AUDIO } : {}),
   };
 }
 
