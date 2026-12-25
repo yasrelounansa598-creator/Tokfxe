@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { PlayTogetherMode } from '../../types';
+import { uploadMediaToStorage } from '../../services/storageService';
 
 const CATEGORIES = [
   'سوالف ومواهب',
@@ -37,41 +38,13 @@ const PLAY_TOGETHER_OPTIONS: Array<{ id: PlayTogetherMode; label: string; desc: 
   { id: 'challenge', label: 'تحدي مباشر', desc: 'مهام تفاعلية مع المشاهدين' },
 ];
 
-async function compressCoverImage(file: File): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
-    reader.readAsDataURL(file);
-  });
-
-  return new Promise<string>((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxWidth = 420;
-      const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(dataUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.72));
-    };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
-  });
-}
-
 export const LiveStreamModal: React.FC = () => {
   const {
     isSetupLiveModalOpen,
     setIsSetupLiveModalOpen,
     startBroadcasting,
     userProfile,
+    currentUser,
     showToast,
   } = useApp();
 
@@ -215,15 +188,19 @@ export const LiveStreamModal: React.FC = () => {
 
   const handleCoverSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressCoverImage(file);
-      setCoverUrl(compressed);
-      showToast('تم تحديث صورة غلاف البث 🖼️');
-    } catch {
-      showToast('تعذر تحميل صورة الغلاف.');
-    }
     e.target.value = '';
+    if (!file) return;
+    if (!currentUser) {
+      showToast('سجّل الدخول قبل رفع صورة غلاف البث.');
+      return;
+    }
+    try {
+      const uploaded = await uploadMediaToStorage(file, 'photos', currentUser.uid);
+      setCoverUrl(uploaded.downloadUrl);
+      showToast('تم رفع صورة غلاف البث بنجاح 🖼️');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر رفع صورة الغلاف.');
+    }
   };
 
   const handleSharePreLiveLink = async () => {
