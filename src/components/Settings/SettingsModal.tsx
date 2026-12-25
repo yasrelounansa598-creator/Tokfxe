@@ -53,37 +53,34 @@ export const SettingsModal: React.FC = () => {
     ...(userProfile?.notificationSettings || {}),
   };
 
-  const handleNotificationToggle = (
+  const handleNotificationToggle = async (
     key: keyof typeof notificationSettings
   ) => {
     const nextSettings = {
       ...notificationSettings,
       [key]: !notificationSettings[key],
     };
-    updateProfile({ notificationSettings: nextSettings });
-    showToast('تم حفظ تفضيلات الإشعارات في حسابك.');
+    await updateProfile({ notificationSettings: nextSettings });
   };
 
-  const handleTogglePrivateAccount = () => {
+  const handleTogglePrivateAccount = async () => {
     const nextVal = !security.isPrivateAccount;
-    updateProfile({
+    await updateProfile({
       securitySettings: {
         ...security,
         isPrivateAccount: nextVal,
       },
     });
-    showToast(nextVal ? 'أصبح حسابك خاصاً الآن 🔒' : 'أصبح حسابك عاماً للجميع 🌍');
   };
 
-  const handleToggleDownload = () => {
+  const handleToggleDownload = async () => {
     const nextVal = !security.allowDownloadMyVideos;
-    updateProfile({
+    await updateProfile({
       securitySettings: {
         ...security,
         allowDownloadMyVideos: nextVal,
       },
     });
-    showToast(nextVal ? 'تم تفعيل إمكانية تنزيل فيديوهاتك' : 'تم قفل تنزيل الفيديوهات');
   };
 
   const handleChangePassword = async () => {

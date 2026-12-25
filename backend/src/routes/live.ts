@@ -426,16 +426,47 @@ export function createLiveRouter(auth: Auth): Router {
           try {
             const replay = await startLiveReplayRecording({ liveKit: config, roomName, streamUid });
             if (replay) {
-              await getPool().query(
+              const replayState = await getPool().query<{ status: string }>(
                 `UPDATE live_stream_replays
                  SET egress_id = $1,
                      object_key = $2,
-                     status = CASE WHEN status = 'completed' THEN 'completed' ELSE 'active' END,
+                     status = CASE
+                       WHEN status = 'completed' THEN 'completed'
+                       WHEN EXISTS (
+                         SELECT 1 FROM live_streams
+                         WHERE stream_uid = $3 AND status = 'live'
+                       ) THEN 'active'
+                       ELSE 'stopping'
+                     END,
                      started_at = COALESCE(started_at, NOW()),
+                     ended_at = CASE
+                       WHEN EXISTS (
+                         SELECT 1 FROM live_streams
+                         WHERE stream_uid = $3 AND status <> 'live'
+                       ) THEN COALESCE(ended_at, NOW())
+                       ELSE ended_at
+                     END,
                      updated_at = NOW()
-                 WHERE stream_uid = $3 AND status IN ('starting', 'active', 'completed')`,
+                 WHERE stream_uid = $3 AND status IN ('starting', 'active', 'completed')
+                 RETURNING status`,
                 [replay.egressId, replay.objectKey, streamUid],
               );
+
+              // The host may end the stream while Egress is starting. Do not leave
+              // a recording running after the room has already been closed.
+              if (replayState.rows[0]?.status === 'stopping') {
+                await stopLiveReplayRecording({ liveKit: config, egressId: replay.egressId }).catch((stopError) => {
+                  logger.warn('Replay started after stream end; Egress stop will be reconciled by webhook', {
+                    streamUid,
+                    error: stopError instanceof Error ? stopError.message : 'UNKNOWN',
+                  });
+                });
+                res.status(409).json({
+                  error: 'انتهى البث أثناء بدء التسجيل. تمت جدولة إيقاف التسجيل.',
+                  code: 'STREAM_ENDED_DURING_STARTUP',
+                });
+                return;
+              }
             }
           } catch (error) {
             await getPool().query(

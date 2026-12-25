@@ -14,6 +14,7 @@ import { createLiveRouter } from './routes/live.js';
 import { createWalletRouter } from './routes/wallet.js';
 import { createManualPaymentsRouter } from './routes/manualPayments.js';
 import { createUsersRouter } from './routes/users.js';
+import { createMediaRouter } from './routes/media.js';
 import { createFollowsRouter } from './routes/follows.js';
 import { createLiveReplayWebhookRouter } from './routes/liveReplayWebhook.js';
 import { logger } from './utils/logger.js';
@@ -23,7 +24,7 @@ export interface AppDependencies {
 }
 
 export function createApp(
-  env: Pick<AppEnv, 'CORS_ORIGINS'> & { FIREBASE_PROJECT_ID: string },
+  env: Pick<AppEnv, 'CORS_ORIGINS'> & { FIREBASE_PROJECT_ID: string; CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string; CLOUDINARY_UPLOAD_PRESET_VIDEO?: string; CLOUDINARY_UPLOAD_PRESET_IMAGE?: string; CLOUDINARY_UPLOAD_PRESET_AUDIO?: string },
   deps: AppDependencies = {}
 ): Express {
   const app = express();
@@ -97,6 +98,25 @@ export function createApp(
   );
   app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use('/api/users', createUsersRouter(firebaseAuth));
+  // Nginx is a shared reverse-proxy IP here; the router also applies a
+  // stricter per-authenticated-user limit, so keep this coarse IP ceiling higher.
+  app.use(
+    '/api/media',
+    rateLimit({
+      windowMs: 60_000,
+      limit: 600,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+    }),
+  );
+  app.use('/api/media', createMediaRouter(firebaseAuth, {
+    cloudName: env.CLOUDINARY_CLOUD_NAME,
+    apiKey: env.CLOUDINARY_API_KEY,
+    apiSecret: env.CLOUDINARY_API_SECRET,
+    videoPreset: env.CLOUDINARY_UPLOAD_PRESET_VIDEO,
+    imagePreset: env.CLOUDINARY_UPLOAD_PRESET_IMAGE,
+    audioPreset: env.CLOUDINARY_UPLOAD_PRESET_AUDIO,
+  }));
   app.use('/api/follows', createFollowsRouter(firebaseAuth));
   app.use('/api/wallet', createWalletRouter(firebaseAuth));
   app.use('/api/manual-payments', createManualPaymentsRouter(firebaseAuth));

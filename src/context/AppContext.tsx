@@ -74,6 +74,7 @@ import {
   createUserProfileWithUniqueUsername,
   isUsernameAvailable,
   updateUserProfile as updateFirestoreUserProfile,
+  syncUserProfileWithBackend,
 } from '../services/userService';
 import {
   createFirestorePost,
@@ -102,7 +103,7 @@ import {
   addPostComment,
   subscribeToPostComments,
 } from '../services/interactionService';
-import { subscribeToGiftNotifications } from '../services/notificationService';
+import { markGiftNotificationAsRead, subscribeToGiftNotifications } from '../services/notificationService';
 import {
   createContentReport,
   markContentReportReviewed,
@@ -271,7 +272,7 @@ interface AppContextType {
   currentUser: FirebaseUser | null;
   isAuthReady: boolean;
   isFirebaseConfigured: boolean;
-  updateProfile: (profile: Partial<UserProfile>) => void;
+  updateProfile: (profile: Partial<UserProfile>) => Promise<boolean>;
   isAuthenticated: boolean;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -319,7 +320,7 @@ interface AppContextType {
 
   // Notifications & Sound
   notifications: NotificationItem[];
-  markNotificationAsRead: (id: string) => void;
+  markNotificationAsRead: (id: string) => Promise<void>;
   isMuted: boolean;
   toggleMute: () => void;
   activeDrawer: 'none' | 'comment' | 'share' | 'sound';
@@ -1484,6 +1485,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     migrationError
                   );
                 }
+              }
+
+              // Keep PostgreSQL's user row aligned with the verified Firestore profile.
+              // A transient API failure is logged and retried on the next authenticated session.
+              try {
+                await syncUserProfileWithBackend(user.uid);
+              } catch (syncError) {
+                console.warn('[Tok Fxe] PostgreSQL profile sync is pending:', syncError);
               }
 
               setUserProfile((prev) => ({
@@ -4106,16 +4115,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('تم إلغاء الحظر بنجاح');
   };
 
-  const markNotificationAsRead = (id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  const markNotificationAsRead = async (id: string): Promise<void> => {
+    const notification = notifications.find((item) => item.id === id);
+    if (!notification || notification.isRead) return;
+
+    if (id.startsWith('gift-remote-')) {
+      try {
+        await markGiftNotificationAsRead(id);
+      } catch (error) {
+        console.warn('[Tok Fxe] Notification read state was not saved:', error);
+        showToast('تعذر حفظ حالة الإشعار. تحقق من الاتصال وحاول مرة أخرى.');
+        return;
+      }
+    }
+
+    setNotifications((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, isRead: true } : item)),
+    );
   };
 
-  const updateProfile = (profile: Partial<UserProfile>) => {
+  const updateProfile = async (profile: Partial<UserProfile>): Promise<boolean> => {
+    if (profile.username !== undefined && profile.username.trim() !== userProfile.username) {
+      showToast('تغيير اسم المستخدم يحتاج إلى حجز آمن وفحص التوفر؛ لم يتم تغيير الاسم.');
+      return false;
+    }
     const updated: UserProfile = { ...userProfile, ...profile };
-    setUserProfile(updated);
 
-    if (currentUser && db) {
-      void updateFirestoreUserProfile(currentUser.uid, {
+    if (!currentUser || !db) {
+      showToast('سجّل الدخول للتمكن من حفظ إعدادات الملف الشخصي.');
+      return false;
+    }
+
+    try {
+      await updateFirestoreUserProfile(currentUser.uid, {
         displayName: updated.name,
         bio: updated.bio,
         photoURL: updated.avatar,
@@ -4127,16 +4159,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         whoCanComment: updated.securitySettings.whoCanComment,
         whoCanMessage: updated.securitySettings.whoCanMessage,
         whoCanCall: updated.securitySettings.whoCanCall,
-      }).catch((error) => {
-        console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
-        showToast('لم يتم تأكيد حفظ الإعدادات على الخادم. تحقق من الاتصال وحاول مرة أخرى.');
       });
-    } else {
-      showToast('تم تحديث إعدادات المعاينة. سجّل الدخول لحفظها في حسابك.');
-      return;
+      let backendSynced = true;
+      try {
+        await syncUserProfileWithBackend(currentUser.uid);
+      } catch (syncError) {
+        backendSynced = false;
+        console.warn('[Tok Fxe] Profile saved in Firestore; PostgreSQL sync is pending:', syncError);
+      }
+      setUserProfile(updated);
+      showToast(backendSynced
+        ? 'تم حفظ إعدادات الملف الشخصي ومزامنتها بنجاح.'
+        : 'تم حفظ الملف الشخصي. مزامنة الخادم ستُعاد عند الاتصال.');
+      return true;
+    } catch (error) {
+      console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
+      showToast('لم يتم حفظ الإعدادات على الخادم. بقيت القيم السابقة دون تغيير.');
+      return false;
     }
-
-    showToast('تم إرسال تحديث الملف الشخصي إلى الخادم.');
   };
 
   const toggleMute = () => {

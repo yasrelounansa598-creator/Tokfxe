@@ -1,8 +1,10 @@
 import {
   collection,
+  doc,
   limit,
   onSnapshot,
   query,
+  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -62,4 +64,17 @@ export function subscribeToGiftNotifications(
   }, (error) => {
     onError(error);
   });
+}
+
+
+/** Persist the read state of a server-created gift notification. */
+export async function markGiftNotificationAsRead(notificationId: string): Promise<void> {
+  if (!db) throw new Error('قاعدة بيانات الإشعارات غير متاحة.');
+  const documentId = notificationId.startsWith('gift-remote-')
+    ? notificationId.slice('gift-remote-'.length)
+    : notificationId;
+  if (!documentId || documentId.length > 512) {
+    throw new Error('معرّف الإشعار غير صالح.');
+  }
+  await updateDoc(doc(db, 'notifications', documentId), { isRead: true });
 }

@@ -24,7 +24,9 @@ export interface StoryItem {
 
 export async function createStory(input: Omit<StoryItem, 'id' | 'createdAt' | 'expiresAt'>): Promise<void> {
   if (!db) throw new Error('خدمة القصص غير متاحة حالياً.');
-  if (!input.userId || !input.mediaUrl.startsWith('https://res.cloudinary.com/aurmk69h/')) {
+  let mediaUrl: URL | null = null;
+  try { mediaUrl = new URL(input.mediaUrl); } catch { /* validated below */ }
+  if (!input.userId || mediaUrl?.protocol !== 'https:' || mediaUrl.hostname !== 'res.cloudinary.com' || !/^\/[A-Za-z0-9_-]+\//.test(mediaUrl.pathname)) {
     throw new Error('بيانات القصة أو رابط الوسائط غير صالح.');
   }
   const now = Date.now();

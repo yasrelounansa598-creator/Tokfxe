@@ -140,6 +140,36 @@ try {
     ),
   );
 
+
+  // A notification recipient can mark their own notification as read.
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "notifications", "recipient-notification"), {
+      recipientId: "notification-owner",
+      isRead: false,
+      text: "gift notification",
+    });
+  });
+  await assertSucceeds(
+    updateDoc(
+      doc(env.authenticatedContext("notification-owner").firestore(), "notifications", "recipient-notification"),
+      { isRead: true },
+    ),
+  );
+
+  // Other users cannot change the read state or any other notification field.
+  await assertFails(
+    updateDoc(
+      doc(env.authenticatedContext("another-user").firestore(), "notifications", "recipient-notification"),
+      { isRead: true },
+    ),
+  );
+  await assertFails(
+    updateDoc(
+      doc(env.authenticatedContext("notification-owner").firestore(), "notifications", "recipient-notification"),
+      { isRead: true, recipientId: "another-user" },
+    ),
+  );
+
   console.log("FIRESTORE_RULES_REGRESSION_TESTS_OK");
 } finally {
   await env.cleanup();
