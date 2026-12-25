@@ -13,7 +13,7 @@ test('Cloudinary signatures are stable for the same upload parameters', () => {
   const first = createCloudinaryUploadSignature(input);
   const second = createCloudinaryUploadSignature(input);
   assert.equal(first, second);
-  assert.match(first, /^[a-f0-9]{40}$/);
+  assert.match(first, /^[a-f0-9]{64}$/);
 });
 
 test('Cloudinary signatures change when the secret or upload target changes', () => {
