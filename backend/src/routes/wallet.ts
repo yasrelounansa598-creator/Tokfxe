@@ -127,9 +127,9 @@ export function createWalletRouter(auth:Auth):Router{
    const ur=await client.query('SELECT id,firebase_uid,display_name,username,photo_url FROM users WHERE firebase_uid=ANY($1::varchar[]) ORDER BY id FOR UPDATE',[[sender.uid,receiverUid]]);
    const sr=ur.rows.find(x=>x.firebase_uid===sender.uid),rr=ur.rows.find(x=>x.firebase_uid===receiverUid);
    if(!sr||!rr){await client.query('ROLLBACK');res.status(409).json({error:{code:'USER_NOT_SYNCED',message:'يجب مزامنة حسابَي المرسل والمستلم مع خادم Tokfxe أولاً.'}});return;}
-   const dup=await client.query('SELECT gift_id,quantity,transaction_type,counterparty_user_id FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
+   const dup=await client.query('SELECT gift_id,quantity,transaction_type,counterparty_user_id,stream_uid FROM gift_inventory_transactions WHERE user_id=$1 AND idempotency_key=$2',[sr.id,idempotencyKey]);
    if(dup.rowCount){
-    if(!matchesGiftSend(dup.rows[0],giftId,quantity,rr.id)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب إرسال هدية مختلف.'}});return;}
+    if(!matchesGiftSend(dup.rows[0],giftId,quantity,rr.id,streamUid)){await client.query('ROLLBACK');res.status(409).json({error:{code:'IDEMPOTENCY_KEY_REUSED',message:'مفتاح العملية مستخدم لطلب إرسال هدية مختلف.'}});return;}
     const inv=await client.query('SELECT quantity FROM gift_inventory WHERE user_id=$1 AND gift_id=$2',[sr.id,giftId]);await client.query('COMMIT');res.json({sent:true,duplicate:true,remainingQuantity:String(inv.rows[0]?.quantity??0)});return;
    }
    let liveStreamInfo:{id:number;roomName:string;diamondsCount:number;commentRow:Record<string,unknown>|null}|null=null;
@@ -159,7 +159,7 @@ export function createWalletRouter(auth:Auth):Router{
     await client.query('UPDATE creator_progress SET supporter_xp=supporter_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,sr.id]);
     await client.query('UPDATE creator_progress SET creator_xp=creator_xp+$1,updated_at=NOW() WHERE user_id=$2',[xp,rr.id]);
    }
-   await client.query("INSERT INTO gift_inventory_transactions(user_id,counterparty_user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key) VALUES($1,$2,$3,$4,'sent',0,$5),($2,$1,$3,$4,'received',0,NULL)",[sr.id,rr.id,giftId,quantity,idempotencyKey]);
+   await client.query("INSERT INTO gift_inventory_transactions(user_id,counterparty_user_id,gift_id,quantity,transaction_type,coins_amount,idempotency_key,stream_uid) VALUES($1,$2,$3,$4,'sent',0,$5,$6),($2,$1,$3,$4,'received',0,NULL,NULL)",[sr.id,rr.id,giftId,quantity,idempotencyKey,streamUid??null]);
    if(liveStreamInfo){
     const diamondsDelta=GIFTS[giftId].coins*quantity;
     const updatedStream=await client.query('UPDATE live_streams SET diamonds_count=diamonds_count+$1 WHERE id=$2 RETURNING diamonds_count',[diamondsDelta,liveStreamInfo.id]);
