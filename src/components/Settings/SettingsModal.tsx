@@ -413,8 +413,10 @@ export const SettingsModal: React.FC = () => {
                 تراجع
               </button>
               <button
-                onClick={deleteAccount}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-extrabold shadow-lg"
+                type="button"
+                disabled
+                title="حذف الحساب غير متاح حتى تنفيذ حذف متكامل وآمن من Firebase والخادم وقاعدة البيانات."
+                className="flex-1 py-2.5 rounded-xl bg-slate-700 text-slate-400 text-xs font-extrabold cursor-not-allowed"
               >
                 الحذف غير متاح حالياً
               </button>
