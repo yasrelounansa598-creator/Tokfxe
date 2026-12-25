@@ -100,9 +100,11 @@ export function createApp(
   app.use('/api/users', createUsersRouter(firebaseAuth));
   app.use(
     '/api/media',
+    // Nginx is a shared reverse-proxy IP here; the router also applies a
+    // stricter per-authenticated-user limit, so keep this coarse IP ceiling higher.
     rateLimit({
       windowMs: 60_000,
-      limit: 20,
+      limit: 600,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
     }),
