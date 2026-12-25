@@ -71,7 +71,8 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
       folder,
       publicId,
     });
-  });
+    },
+  );
 
   return router;
 }
