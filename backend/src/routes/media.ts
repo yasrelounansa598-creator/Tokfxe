@@ -15,6 +15,9 @@ export interface CloudinarySigningConfig {
   cloudName?: string;
   apiKey?: string;
   apiSecret?: string;
+  videoPreset?: string;
+  imagePreset?: string;
+  audioPreset?: string;
 }
 
 export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): Router {
@@ -38,7 +41,10 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
       return;
     }
 
-    if (!config.cloudName || !config.apiKey || !config.apiSecret) {
+    const uploadPreset = parsed.data.folder === 'videos'
+      ? config.videoPreset
+      : parsed.data.folder === 'audio' ? config.audioPreset : config.imagePreset;
+    if (!config.cloudName || !config.apiKey || !config.apiSecret || !uploadPreset) {
       res.status(503).json({ error: { code: 'MEDIA_UPLOAD_NOT_CONFIGURED', message: 'رفع الوسائط الآمن غير مهيأ على الخادم.' } });
       return;
     }
@@ -51,6 +57,7 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
       folder,
       publicId,
       timestamp,
+      uploadPreset,
       apiSecret: config.apiSecret,
     });
 
@@ -60,6 +67,7 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
       apiKey: config.apiKey,
       timestamp,
       signature,
+      uploadPreset,
       folder,
       publicId,
     });
