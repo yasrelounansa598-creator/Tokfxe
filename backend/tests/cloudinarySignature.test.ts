@@ -7,6 +7,7 @@ test('Cloudinary signatures are stable for the same upload parameters', () => {
     folder: 'tokfxe/videos/user-123',
     publicId: 'media-123',
     timestamp: 1_800_000_000,
+    uploadPreset: 'tokfxe-images-signed',
     apiSecret: 'test-secret',
   };
   const first = createCloudinaryUploadSignature(input);
@@ -20,11 +21,13 @@ test('Cloudinary signatures change when the secret or upload target changes', ()
     folder: 'tokfxe/videos/user-123',
     publicId: 'media-123',
     timestamp: 1_800_000_000,
+    uploadPreset: 'tokfxe-images-signed',
     apiSecret: 'test-secret',
   };
   const signature = createCloudinaryUploadSignature(input);
   assert.notEqual(signature, createCloudinaryUploadSignature({ ...input, apiSecret: 'another-secret' }));
   assert.notEqual(signature, createCloudinaryUploadSignature({ ...input, publicId: 'media-456' }));
+  assert.notEqual(signature, createCloudinaryUploadSignature({ ...input, uploadPreset: 'tokfxe-videos-signed' }));
 });
 
 test('Cloudinary signatures reject incomplete input', () => {
@@ -32,6 +35,7 @@ test('Cloudinary signatures reject incomplete input', () => {
     folder: '',
     publicId: 'media-123',
     timestamp: 1_800_000_000,
+    uploadPreset: 'tokfxe-images-signed',
     apiSecret: 'test-secret',
   }));
 });
