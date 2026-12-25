@@ -24,6 +24,29 @@ const allowedMimeTypes: Record<MediaFolder, ReadonlySet<string>> = {
   avatars: new Set(['image/jpeg', 'image/png', 'image/webp']),
 };
 
+async function detectMediaMimeType(file: File | Blob, folder: MediaFolder): Promise<string | null> {
+  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
+  const startsWith = (...values: number[]) => values.every((value, index) => bytes[index] === value);
+
+  if (startsWith(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a') return 'image/gif';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return 'audio/wav';
+  if (ascii(0, 4) === 'OggS') return 'audio/ogg';
+  if (ascii(0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
+  if (startsWith(0x1a, 0x45, 0xdf, 0xa3)) {
+    return folder === 'audio' ? 'audio/webm' : 'video/webm';
+  }
+  if (ascii(4, 8) === 'ftyp') {
+    const brand = ascii(8, 12);
+    if (brand === 'qt  ') return 'video/quicktime';
+    return folder === 'audio' ? 'audio/mp4' : 'video/mp4';
+  }
+  return null;
+}
+
 async function getUploadSignature(folder: MediaFolder, userId: string): Promise<CloudinarySignature> {
   const currentUser = auth?.currentUser;
   if (!currentUser || currentUser.uid !== userId) {
@@ -62,13 +85,17 @@ export async function uploadMediaToStorage(
   const isAudio = folder === 'audio';
   const maxBytes = isVideo ? 100 * 1024 * 1024 : isAudio ? 20 * 1024 * 1024 : 10 * 1024 * 1024;
   const allowed = allowedMimeTypes[folder];
-  const mimeType = file.type.trim().toLowerCase();
+  const declaredMimeType = file.type.trim().toLowerCase();
+  const detectedMimeType = await detectMediaMimeType(file, folder);
+  const mimeType = declaredMimeType && declaredMimeType !== 'application/octet-stream'
+    ? declaredMimeType
+    : detectedMimeType;
 
-  if (!mimeType || !allowed.has(mimeType)) {
+  if (!mimeType || !detectedMimeType || !allowed.has(mimeType) || mimeType !== detectedMimeType) {
     throw new Error(isVideo
-      ? 'صيغة الفيديو غير مدعومة. استخدم MP4 أو WebM أو MOV.'
-      : isAudio ? 'صيغة الصوت غير مدعومة.'
-        : 'صيغة الصورة غير مدعومة. استخدم JPEG أو PNG أو WebP.');
+      ? 'صيغة الفيديو غير مدعومة أو لا تطابق محتوى الملف. استخدم MP4 أو WebM أو MOV.'
+      : isAudio ? 'صيغة الصوت غير مدعومة أو لا تطابق محتوى الملف.'
+        : 'صيغة الصورة غير مدعومة أو لا تطابق محتوى الملف. استخدم JPEG أو PNG أو WebP.');
   }
 
   if (file.size <= 0 || file.size > maxBytes) {
