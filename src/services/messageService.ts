@@ -165,7 +165,7 @@ export async function sendFirestoreDirectMessage(
       if (
         parsedMediaUrl.protocol !== 'https:'
         || parsedMediaUrl.hostname !== 'res.cloudinary.com'
-        || !/^\\/[A-Za-z0-9_-]+\\//.test(parsedMediaUrl.pathname)
+        || !/^\/[A-Za-z0-9_-]+\//.test(parsedMediaUrl.pathname)
       ) {
         throw new Error('رابط الوسائط غير موثوق.');
       }
