@@ -14,7 +14,7 @@ interface CloudinarySignature {
 
 const apiBaseUrl = (): string => {
   const value = import.meta.env.VITE_TOKFXE_API_URL?.trim();
-  return value ? value.replace(/\\/+$/, '') : '';
+  return value ? value.replace(/\/+$/, '') : '';
 };
 
 const allowedMimeTypes: Record<MediaFolder, ReadonlySet<string>> = {
