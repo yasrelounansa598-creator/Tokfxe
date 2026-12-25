@@ -46,6 +46,7 @@ export const ExploreView: React.FC = () => {
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [showAllTrending, setShowAllTrending] = useState(false);
   const [isVoiceSearchActive, setIsVoiceSearchActive] = useState(false);
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
   const [qrScanError, setQrScanError] = useState<string | null>(null);
@@ -316,7 +317,11 @@ export const ExploreView: React.FC = () => {
         {/* Featured Challenge Hero Banner */}
         <div
           className="relative rounded-2xl overflow-hidden border border-[#00F2FE]/40 shadow-neon-glow group cursor-pointer"
-          onClick={() => showToast('انضممت إلى تحدي صناع Tok Fxe 🌟')}
+          onClick={() => {
+            setSearchQuery('#تحدي_توك_فيكس_2026');
+            setActiveCategory('trending');
+            showToast('تعرض الآن المنشورات المطابقة لهاشتاج التحدي.');
+          }}
         >
           <img
             src="/src/assets/images/fextok_explore_banner_1793478781984.jpg"
@@ -411,14 +416,14 @@ export const ExploreView: React.FC = () => {
             </div>
             <span
               className="text-xs text-[#00F2FE] hover:underline cursor-pointer"
-              onClick={() => showToast('عرض كل الترندات')}
+              onClick={() => setShowAllTrending((previous) => !previous)}
             >
-              عرض الكل
+              {showAllTrending ? 'عرض الأقل' : 'عرض الكل'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
-            {TRENDING_TAGS.slice(0, 4).map((t, idx) => (
+            {TRENDING_TAGS.slice(0, showAllTrending ? TRENDING_TAGS.length : 4).map((t, idx) => (
               <div
                 key={idx}
                 onClick={() => setSearchQuery(t.tag)}
