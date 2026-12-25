@@ -424,8 +424,28 @@ export const ProfileView: React.FC = () => {
 
           <button
             onClick={() => {
-              navigator.clipboard?.writeText(window.location.href);
-              showToast('تم نسخ رابط ملفك الشخصي في Tok Fxe 🔗');
+              const profileUrl = new URL(window.location.href);
+              profileUrl.searchParams.set('profile', userProfile.username);
+              const shareData = {
+                title: `ملف ${userProfile.name} على Tok Fxe`,
+                text: `تابع ${userProfile.name} على Tok Fxe (@${userProfile.username})`,
+                url: profileUrl.toString(),
+              };
+              if (navigator.share) {
+                void navigator.share(shareData).catch((error: unknown) => {
+                  if (!(error instanceof Error) || error.name !== 'AbortError') {
+                    showToast('تعذرت مشاركة الملف الشخصي من هذا الجهاز.');
+                  }
+                });
+                return;
+              }
+              if (!navigator.clipboard?.writeText) {
+                showToast('المشاركة غير مدعومة هنا؛ انسخ رابط الملف الشخصي من شريط المتصفح.');
+                return;
+              }
+              void navigator.clipboard.writeText(shareData.url).then(() => {
+                showToast('تم نسخ رابط ملفك الشخصي.');
+              }).catch(() => showToast('تعذر نسخ رابط الملف الشخصي.'));
             }}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white transition-all active:scale-95 cursor-pointer"
             title="مشاركة الملف"

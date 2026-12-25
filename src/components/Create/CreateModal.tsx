@@ -37,7 +37,7 @@ interface ExtendedCapabilities extends MediaTrackCapabilities {
 }
 
 export const CreateModal: React.FC = () => {
-  const { setCurrentTab, addNewVideo, showToast, currentUser } = useApp();
+  const { setCurrentTab, addNewVideo, showToast, currentUser, selectedSound, setSelectedSound } = useApp();
 
   const [createMode, setCreateMode] = useState<'video' | 'photo' | 'thought'>('video');
   const [isRecording, setIsRecording] = useState(false);
@@ -650,10 +650,12 @@ export const CreateModal: React.FC = () => {
         textContent: thoughtText,
         mediaType: 'text',
         posterUrl: exploreBanner,
-        musicTitle: 'خواطر نيون هادئة - Tok Fxe',
+        musicTitle: selectedSound?.title || 'خواطر نيون هادئة - Tok Fxe',
+        musicAuthor: selectedSound?.author,
         hashtags: ['#TokFxe', '#خواطر', '#منشور'],
         privacy,
       });
+      setSelectedSound(null);
       return;
     }
 
@@ -680,10 +682,12 @@ export const CreateModal: React.FC = () => {
           mediaType: 'image',
           posterUrl: photoUrls[0],
           photos: photoUrls,
-          musicTitle: 'أجواء تصوير احترافي - Tok Fxe',
+          musicTitle: selectedSound?.title || 'أجواء تصوير احترافي - Tok Fxe',
+          musicAuthor: selectedSound?.author,
           hashtags: ['#TokFxe', '#تصوير', '#ألبوم_صور'],
           privacy,
         });
+        setSelectedSound(null);
       } catch (error) {
         console.error('[Tok Fxe] Photo upload failed:', error);
         showToast('فشل رفع الصور. تحقق من الاتصال وإعدادات التخزين ثم أعد المحاولة.');
@@ -708,11 +712,13 @@ export const CreateModal: React.FC = () => {
         caption: caption || 'مقطع جديد على Tok Fxe 🚀✨ #TokFxe',
         videoUrl,
         posterUrl: '/posters/fextok_cyber_city.jpg',
-        musicTitle: 'الصوت الأصلي - Tok Fxe',
+        musicTitle: selectedSound?.title || 'الصوت الأصلي - Tok Fxe',
+        musicAuthor: selectedSound?.author,
         mediaType: 'video',
         hashtags: ['#TokFxe', '#ترند', '#إبداع'],
         privacy,
       });
+      setSelectedSound(null);
     } catch (error) {
       console.error('[Tok Fxe] Video upload failed:', error);
       showToast('فشل رفع الفيديو. تحقق من الاتصال وإعدادات التخزين ثم أعد المحاولة.');

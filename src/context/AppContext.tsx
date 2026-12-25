@@ -160,6 +160,8 @@ interface AppContextType {
   toggleCommentLike: (videoId: string, commentId: string) => void;
   addNewVideo: (video: Partial<VideoItem>) => void;
   downloadVideo: (video: VideoItem) => Promise<void>;
+  selectedSound: { title: string; author: string } | null;
+  setSelectedSound: (sound: { title: string; author: string } | null) => void;
 
   // Live Streaming Suite
   liveRooms: LiveStreamRoom[];
@@ -340,6 +342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeVideoIndex, setActiveVideoIndex] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(true);
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'comment' | 'share' | 'sound'>('none');
+  const [selectedSound, setSelectedSound] = useState<{ title: string; author: string } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Real Firebase Auth State (Zero reliance on localStorage for authentication status)
@@ -1621,7 +1624,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       caption: post.caption,
       hashtags: post.hashtags || ['#TokFxe'],
       musicTitle: post.musicTitle || 'الصوت الأصلي - ' + post.author.displayName,
-      musicAuthor: post.author.displayName,
+      musicAuthor: post.musicAuthor || post.author.displayName,
       likesCount: post.likesCount || 0,
       commentsCount: post.commentsCount || 0,
       sharesCount: post.sharesCount || 0,
@@ -2289,6 +2292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: `notif-${Date.now()}`,
         type: 'follow',
         user: {
+          id: req.user.id,
           name: req.user.name,
           username: req.user.username,
           avatar: req.user.avatar,
@@ -2558,7 +2562,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       caption: videoData.caption || 'منشور جديد على Tok Fxe 🚀✨ #TokFxe',
       hashtags: videoData.hashtags || ['#TokFxe', '#جديد', '#إبداع'],
       musicTitle: videoData.musicTitle || 'الصوت الأصلي - ' + userProfile.name,
-      musicAuthor: userProfile.name,
+      musicAuthor: videoData.musicAuthor || userProfile.name,
       likesCount: 0,
       commentsCount: 0,
       sharesCount: 0,
@@ -2599,6 +2603,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           thumbnailURL: newVideo.posterUrl,
           photos: newVideo.photos,
           musicTitle: newVideo.musicTitle,
+          musicAuthor: newVideo.musicAuthor,
           hashtags: newVideo.hashtags,
           visibility: (newVideo.privacy as any) || 'public',
         });
@@ -4226,6 +4231,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleCommentLike,
         addNewVideo,
         downloadVideo,
+        selectedSound,
+        setSelectedSound,
         liveRooms,
         activeLiveRoom,
         isBroadcasting,

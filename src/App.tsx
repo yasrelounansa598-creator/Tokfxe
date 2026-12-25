@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { BottomNav } from './components/Navigation/BottomNav';
 import { FeedView } from './components/Feed/FeedView';
@@ -40,6 +40,9 @@ const PageLoading: React.FC = () => (
 const AppContent: React.FC = () => {
   const {
     currentTab,
+    videos,
+    setActiveVideoIndex,
+    openUserProfile,
     activeLiveRoom,
     isAuthenticated,
     setCurrentTab,
@@ -55,6 +58,32 @@ const AppContent: React.FC = () => {
     selectedUserProfile,
     isFollowRequestsModalOpen,
   } = useApp();
+
+  const handledDeepLinkRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const linkKey = window.location.search;
+    if (!linkKey || handledDeepLinkRef.current === linkKey) return;
+    const params = new URLSearchParams(linkKey);
+    const videoId = params.get('video');
+    if (videoId) {
+      const index = videos.findIndex((video) => video.id === videoId);
+      if (index >= 0) {
+        handledDeepLinkRef.current = linkKey;
+        setActiveVideoIndex(index);
+        setCurrentTab('feed');
+        return;
+      }
+    }
+    const profileUsername = params.get('profile');
+    if (profileUsername) {
+      const profileVideo = videos.find((video) => video.creator.username === profileUsername);
+      if (profileVideo) {
+        handledDeepLinkRef.current = linkKey;
+        void openUserProfile(profileVideo.creator);
+      }
+    }
+  }, [videos, setActiveVideoIndex, setCurrentTab, openUserProfile]);
 
   return (
     <div className="fixed inset-0 w-full h-full bg-[#05070B] text-white flex flex-col overflow-hidden font-arabic select-none antialiased">
