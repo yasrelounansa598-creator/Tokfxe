@@ -73,7 +73,7 @@ import {
   getUserProfileByUsername,
   createUserProfileWithUniqueUsername,
   isUsernameAvailable,
-  updateUserProfile as updateFirestoreUserProfile,
+  updateUserProfile as updateFirestoreUserProfile,\n  syncUserProfileWithBackend,
 } from '../services/userService';
 import {
   createFirestorePost,
@@ -1484,6 +1484,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     migrationError
                   );
                 }
+              }
+
+              // Keep PostgreSQL's user row aligned with the verified Firestore profile.
+              // A transient API failure is logged and retried on the next authenticated session.
+              try {
+                await syncUserProfileWithBackend(user.uid);
+              } catch (syncError) {
+                console.warn('[Tok Fxe] PostgreSQL profile sync is pending:', syncError);
               }
 
               setUserProfile((prev) => ({
