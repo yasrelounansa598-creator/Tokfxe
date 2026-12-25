@@ -176,11 +176,10 @@ export const ProfileView: React.FC = () => {
     }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile({ name, username, bio, website, avatar, coverImage });
-    setIsEditModalOpen(false);
-    showToast('تم تحديث ملفك الشخصي بنجاح ✨');
+    const saved = await updateProfile({ name, username, bio, website, avatar, coverImage });
+    if (saved) setIsEditModalOpen(false);
   };
 
   const handleOpenVideo = (video: VideoItem) => {
