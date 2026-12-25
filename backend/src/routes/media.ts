@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { createCloudinaryUploadSignature } from '../utils/cloudinarySignature.js';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
@@ -46,14 +47,12 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
     const timestamp = Math.floor(Date.now() / 1000);
     const folder = `tokfxe/${parsed.data.folder}/${user.uid}`;
     const publicId = `media_${randomUUID()}`;
-    const parameters = { folder, public_id: publicId, timestamp: String(timestamp) };
-    const toSign = Object.entries(parameters)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, value]) => `${key}=${value}`)
-      .join('&');
-    const signature = createHash('sha1')
-      .update(toSign + config.apiSecret, 'utf8')
-      .digest('hex');
+    const signature = createCloudinaryUploadSignature({
+      folder,
+      publicId,
+      timestamp,
+      apiSecret: config.apiSecret,
+    });
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
