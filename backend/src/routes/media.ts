@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createCloudinaryUploadSignature } from '../utils/cloudinarySignature.js';
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
@@ -22,18 +21,9 @@ export interface CloudinarySigningConfig {
 
 export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): Router {
   const router = Router();
-  router.use(requireAuth(auth));
+  router.use(requireAuth(auth), userRateLimit({ scope: 'media-signature', maxRequests: 20, windowMs: 60_000 }));
 
-  router.post(
-    '/cloudinary/signature',
-    rateLimit({
-      windowMs: 60_000,
-      limit: 20,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-    }),
-    userRateLimit({ scope: 'media-signature', maxRequests: 20, windowMs: 60_000 }),
-    (req, res) => {
+  router.post('/cloudinary/signature', (req, res) => {
       const parsed = signatureSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: { code: 'INVALID_UPLOAD_REQUEST', message: 'نوع الملف المطلوب رفعه غير صالح.' } });
@@ -70,8 +60,7 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
         folder,
         publicId,
       });
-    },
-  );
+  });
 
   return router;
 }
