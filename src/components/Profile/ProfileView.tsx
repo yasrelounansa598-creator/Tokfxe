@@ -29,6 +29,7 @@ import { VideoItem, StreamReplay } from '../../types';
 import type { FirestorePost } from '../../services/postService';
 import { subscribeToUserPostAnalytics } from '../../services/postService';
 import { fetchLiveReplays } from '../../services/liveService';
+import { uploadMediaToStorage } from '../../services/storageService';
 
 export const ProfileView: React.FC = () => {
   const {
@@ -158,21 +159,39 @@ export const ProfileView: React.FC = () => {
   const likedVideos = videos.filter((v) => v.isLiked);
   const replays = serverReplays;
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setAvatar(url);
-      showToast('تم اختيار الصورة الشخصية الجديدة');
+    e.target.value = '';
+    if (!file) return;
+    if (!currentUser) {
+      showToast('سجّل الدخول قبل تغيير صورتك الشخصية.');
+      return;
+    }
+
+    try {
+      const uploaded = await uploadMediaToStorage(file, 'avatars', currentUser.uid);
+      setAvatar(uploaded.downloadUrl);
+      showToast('تم رفع الصورة الشخصية بنجاح. احفظ الملف الشخصي لتأكيد التغيير.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر رفع الصورة الشخصية.');
     }
   };
 
-  const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setCoverImage(url);
-      showToast('تم اختيار صورة الغلاف الجديدة');
+    e.target.value = '';
+    if (!file) return;
+    if (!currentUser) {
+      showToast('سجّل الدخول قبل تغيير صورة الغلاف.');
+      return;
+    }
+
+    try {
+      const uploaded = await uploadMediaToStorage(file, 'photos', currentUser.uid);
+      setCoverImage(uploaded.downloadUrl);
+      showToast('تم رفع صورة الغلاف بنجاح. احفظ الملف الشخصي لتأكيد التغيير.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر رفع صورة الغلاف.');
     }
   };
 
