@@ -28,7 +28,7 @@ import { useApp } from '../../context/AppContext';
 import { VideoItem, StreamReplay } from '../../types';
 import type { FirestorePost } from '../../services/postService';
 import { subscribeToUserPostAnalytics } from '../../services/postService';
-import { fetchLiveReplays } from '../../services/liveService';
+import { fetchLiveReplayStatus, fetchLiveReplays } from '../../services/liveService';
 import { uploadMediaToStorage } from '../../services/storageService';
 
 export const ProfileView: React.FC = () => {
@@ -158,6 +158,26 @@ export const ProfileView: React.FC = () => {
 
   const likedVideos = videos.filter((v) => v.isLiked);
   const replays = serverReplays;
+
+  const handleOpenReplay = async (replay: StreamReplay) => {
+    if (!currentUser) {
+      showToast('سجّل الدخول لتشغيل تسجيلات البث.');
+      return;
+    }
+
+    try {
+      // Replay URLs are short-lived. Request a fresh host-authorized URL
+      // when the user opens a replay instead of reusing the list response.
+      const latest = await fetchLiveReplayStatus(currentUser, replay.id);
+      if (!latest.available || !latest.playbackUrl) {
+        showToast('هذا التسجيل غير جاهز للتشغيل حالياً.');
+        return;
+      }
+      setSelectedReplay({ ...replay, videoUrl: latest.playbackUrl });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تعذر تجهيز تسجيل البث للتشغيل.');
+    }
+  };
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -683,7 +703,7 @@ export const ProfileView: React.FC = () => {
               replays.map((replay) => (
                 <div
                   key={replay.id}
-                  onClick={() => setSelectedReplay(replay)}
+                  onClick={() => void handleOpenReplay(replay)}
                   className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3 cursor-pointer hover:border-red-500/40 transition-colors"
                 >
                   <div className="relative w-20 h-24 rounded-xl overflow-hidden bg-slate-900 shrink-0">
