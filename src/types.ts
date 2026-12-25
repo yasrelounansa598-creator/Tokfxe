@@ -157,6 +157,7 @@ export interface NotificationItem {
   id: string;
   type: 'like' | 'comment' | 'reply' | 'follow' | 'mention' | 'live' | 'gift';
   user: {
+    id?: string;
     name: string;
     username: string;
     avatar: string;
