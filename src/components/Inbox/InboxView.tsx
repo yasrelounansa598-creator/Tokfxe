@@ -33,6 +33,7 @@ export const InboxView: React.FC = () => {
     callLogs,
     openReportModal,
     openUserProfile,
+    requestFollow,
     currentUser,
     userProfile,
   } = useApp();
@@ -236,20 +237,16 @@ export const InboxView: React.FC = () => {
                     <span>إبلاغ عن الحساب</span>
                   </button>
                   <button
-                    onClick={() => {
-                      setShowChatOptions(false);
-                      showToast('ميزة كتم إشعارات المحادثة غير مفعّلة بعد.');
-                    }}
-                    className="w-full px-3 py-2 text-right text-xs text-slate-300 hover:bg-white/5"
+                    disabled
+                    title="كتم إشعارات المحادثة غير متاح حتى إضافة إعدادات إشعارات مستقلة لكل محادثة."
+                    className="w-full px-3 py-2 text-right text-xs text-slate-500 opacity-60 cursor-not-allowed"
                   >
                     كتم الإشعارات
                   </button>
                   <button
-                    onClick={() => {
-                      setShowChatOptions(false);
-                      showToast('حذف المحادثة غير متاح حالياً؛ لم يتم حذف أي بيانات.');
-                    }}
-                    className="w-full px-3 py-2 text-right text-xs text-slate-400 hover:bg-white/5 border-t border-white/5"
+                    disabled
+                    title="لا يمكن حذف سجل المحادثة قبل توفير حذف آمن من الخادم لجميع المشاركين."
+                    className="w-full px-3 py-2 text-right text-xs text-slate-500 opacity-60 cursor-not-allowed border-t border-white/5"
                   >
                     مسح المحادثة
                   </button>
@@ -605,7 +602,7 @@ export const InboxView: React.FC = () => {
                       />
                     ) : (
                       <button
-                        onClick={() => showToast(`تمت متابعة ${notif.user.name}`)}
+                        onClick={() => requestFollow(notif.user.id)}
                         className="px-3 py-1 bg-neon-gradient text-white text-[11px] font-bold rounded-lg shrink-0 shadow-sm"
                       >
                         رد المتابعة
