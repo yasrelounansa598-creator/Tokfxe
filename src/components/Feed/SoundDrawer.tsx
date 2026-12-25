@@ -24,6 +24,7 @@ export const SoundDrawer: React.FC = () => {
   const currentVideo = videos[activeVideoIndex];
   const storageKey = `tokfxe_favorite_sounds_${currentUser?.uid || 'guest'}`;
   const [favoriteSounds, setFavoriteSounds] = useState<FavoriteSound[]>([]);
+  const [loadedStorageKey, setLoadedStorageKey] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -34,12 +35,19 @@ export const SoundDrawer: React.FC = () => {
       ) : []);
     } catch {
       setFavoriteSounds([]);
+    } finally {
+      setLoadedStorageKey(storageKey);
     }
   }, [storageKey]);
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(favoriteSounds));
-  }, [favoriteSounds, storageKey]);
+    if (loadedStorageKey !== storageKey) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(favoriteSounds));
+    } catch {
+      // Keep the in-memory favorites usable when browser storage is unavailable.
+    }
+  }, [favoriteSounds, loadedStorageKey, storageKey]);
 
   if (activeDrawer !== 'sound' || !currentVideo) return null;
 
