@@ -13,6 +13,9 @@ const envSchema = z.object({
   POSTGRES_USER: z.string().min(1),
   POSTGRES_PASSWORD: z.string().min(1),
   DATABASE_URL: z.string().min(1).optional(),
+  CLOUDINARY_CLOUD_NAME: z.string().trim().min(1).optional(),
+  CLOUDINARY_API_KEY: z.string().trim().min(1).optional(),
+  CLOUDINARY_API_SECRET: z.string().trim().min(1).optional(),
 });
 
 export interface AppEnv {
@@ -27,6 +30,9 @@ export interface AppEnv {
   POSTGRES_USER: string;
   POSTGRES_PASSWORD: string;
   DATABASE_URL: string;
+  CLOUDINARY_CLOUD_NAME?: string;
+  CLOUDINARY_API_KEY?: string;
+  CLOUDINARY_API_SECRET?: string;
 }
 
 export function loadEnv(rawEnv: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -92,6 +98,9 @@ export function loadEnv(rawEnv: NodeJS.ProcessEnv = process.env): AppEnv {
     POSTGRES_USER: data.POSTGRES_USER,
     POSTGRES_PASSWORD: data.POSTGRES_PASSWORD,
     DATABASE_URL: effectiveDatabaseUrl,
+    ...(data.CLOUDINARY_CLOUD_NAME ? { CLOUDINARY_CLOUD_NAME: data.CLOUDINARY_CLOUD_NAME } : {}),
+    ...(data.CLOUDINARY_API_KEY ? { CLOUDINARY_API_KEY: data.CLOUDINARY_API_KEY } : {}),
+    ...(data.CLOUDINARY_API_SECRET ? { CLOUDINARY_API_SECRET: data.CLOUDINARY_API_SECRET } : {}),
   };
 }
 
