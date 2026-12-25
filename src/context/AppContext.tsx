@@ -271,7 +271,7 @@ interface AppContextType {
   currentUser: FirebaseUser | null;
   isAuthReady: boolean;
   isFirebaseConfigured: boolean;
-  updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
+  updateProfile: (profile: Partial<UserProfile>) => Promise<boolean>;
   isAuthenticated: boolean;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -4125,12 +4125,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const updateProfile = async (profile: Partial<UserProfile>): Promise<void> => {
+  const updateProfile = async (profile: Partial<UserProfile>): Promise<boolean> => {
     const updated: UserProfile = { ...userProfile, ...profile };
 
     if (!currentUser || !db) {
       showToast('سجّل الدخول للتمكن من حفظ إعدادات الملف الشخصي.');
-      return;
+      return false;
     }
 
     try {
@@ -4149,9 +4149,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setUserProfile(updated);
       showToast('تم حفظ إعدادات الملف الشخصي بنجاح.');
+      return true;
     } catch (error) {
       console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
       showToast('لم يتم حفظ الإعدادات على الخادم. بقيت القيم السابقة دون تغيير.');
+      return false;
     }
   };
 
