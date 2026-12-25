@@ -596,7 +596,10 @@ export const InboxView: React.FC = () => {
                       </span>
                     ) : notif.type === 'follow' && notif.user.id ? (
                       <button
-                        onClick={() => requestFollow(notif.user.id)}
+                        onClick={() => {
+                          const actorId = notif.user.id;
+                          if (actorId) void requestFollow(actorId);
+                        }}
                         className="px-3 py-1 bg-neon-gradient text-white text-[11px] font-bold rounded-lg shrink-0 shadow-sm"
                       >
                         متابعة
