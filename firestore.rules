@@ -243,6 +243,13 @@ service cloud.firestore {
         && request.resource.data.caption.size() <= 2200
         && request.resource.data.mediaType in ['video', 'image', 'text']
         && request.resource.data.mediaURL is string
+        && request.resource.data.mediaURL.size() <= 2048
+        && (
+          (request.resource.data.mediaType == 'video'
+            && request.resource.data.mediaURL.matches('^https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/.+'))
+          || (request.resource.data.mediaType in ['image', 'text']
+            && request.resource.data.mediaURL.size() == 0)
+        )
         && request.resource.data.visibility in ['public', 'followers', 'private']
         && request.resource.data.likesCount == 0
         && request.resource.data.commentsCount == 0
