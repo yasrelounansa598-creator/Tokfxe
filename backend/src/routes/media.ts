@@ -22,8 +22,10 @@ export interface CloudinarySigningConfig {
 
 export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): Router {
   const router = Router();
-  router.use(
-    requireAuth(auth),
+  router.use(requireAuth(auth));
+
+  router.post(
+    '/cloudinary/signature',
     rateLimit({
       windowMs: 60_000,
       limit: 20,
@@ -32,9 +34,7 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
       legacyHeaders: false,
     }),
     userRateLimit({ scope: 'media-signature', maxRequests: 20, windowMs: 60_000 }),
-  );
-
-  router.post('/cloudinary/signature', (req, res) => {
+    (req, res) => {
     const parsed = signatureSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: { code: 'INVALID_UPLOAD_REQUEST', message: 'نوع الملف المطلوب رفعه غير صالح.' } });
