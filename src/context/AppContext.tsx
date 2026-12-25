@@ -271,7 +271,7 @@ interface AppContextType {
   currentUser: FirebaseUser | null;
   isAuthReady: boolean;
   isFirebaseConfigured: boolean;
-  updateProfile: (profile: Partial<UserProfile>) => void;
+  updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
   isAuthenticated: boolean;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -4125,12 +4125,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const updateProfile = (profile: Partial<UserProfile>) => {
+  const updateProfile = async (profile: Partial<UserProfile>): Promise<void> => {
     const updated: UserProfile = { ...userProfile, ...profile };
-    setUserProfile(updated);
 
-    if (currentUser && db) {
-      void updateFirestoreUserProfile(currentUser.uid, {
+    if (!currentUser || !db) {
+      showToast('سجّل الدخول للتمكن من حفظ إعدادات الملف الشخصي.');
+      return;
+    }
+
+    try {
+      await updateFirestoreUserProfile(currentUser.uid, {
         displayName: updated.name,
         bio: updated.bio,
         photoURL: updated.avatar,
@@ -4142,17 +4146,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         whoCanComment: updated.securitySettings.whoCanComment,
         whoCanMessage: updated.securitySettings.whoCanMessage,
         whoCanCall: updated.securitySettings.whoCanCall,
-      }).catch((error) => {
-        console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
-        setUserProfile(userProfile);
-        showToast('لم يتم حفظ الإعدادات على الخادم. أُعيدت القيم السابقة؛ تحقق من الاتصال وحاول مرة أخرى.');
       });
-    } else {
-      showToast('تم تحديث إعدادات المعاينة. سجّل الدخول لحفظها في حسابك.');
-      return;
+      setUserProfile(updated);
+      showToast('تم حفظ إعدادات الملف الشخصي بنجاح.');
+    } catch (error) {
+      console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
+      showToast('لم يتم حفظ الإعدادات على الخادم. بقيت القيم السابقة دون تغيير.');
     }
-
-    showToast('جارٍ حفظ إعدادات الملف الشخصي على الخادم.');
   };
 
   const toggleMute = () => {
