@@ -160,6 +160,8 @@ interface AppContextType {
   toggleCommentLike: (videoId: string, commentId: string) => void;
   addNewVideo: (video: Partial<VideoItem>) => void;
   downloadVideo: (video: VideoItem) => Promise<void>;
+  selectedSound: { title: string; author: string } | null;
+  setSelectedSound: (sound: { title: string; author: string } | null) => void;
 
   // Live Streaming Suite
   liveRooms: LiveStreamRoom[];
@@ -340,6 +342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeVideoIndex, setActiveVideoIndex] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(true);
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'comment' | 'share' | 'sound'>('none');
+  const [selectedSound, setSelectedSound] = useState<{ title: string; author: string } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Real Firebase Auth State (Zero reliance on localStorage for authentication status)
@@ -2558,7 +2561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       caption: videoData.caption || 'منشور جديد على Tok Fxe 🚀✨ #TokFxe',
       hashtags: videoData.hashtags || ['#TokFxe', '#جديد', '#إبداع'],
       musicTitle: videoData.musicTitle || 'الصوت الأصلي - ' + userProfile.name,
-      musicAuthor: userProfile.name,
+      musicAuthor: videoData.musicAuthor || userProfile.name,
       likesCount: 0,
       commentsCount: 0,
       sharesCount: 0,
@@ -4226,6 +4229,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleCommentLike,
         addNewVideo,
         downloadVideo,
+        selectedSound,
+        setSelectedSound,
         liveRooms,
         activeLiveRoom,
         isBroadcasting,
