@@ -73,7 +73,8 @@ import {
   getUserProfileByUsername,
   createUserProfileWithUniqueUsername,
   isUsernameAvailable,
-  updateUserProfile as updateFirestoreUserProfile,\n  syncUserProfileWithBackend,
+  updateUserProfile as updateFirestoreUserProfile,
+  syncUserProfileWithBackend,
 } from '../services/userService';
 import {
   createFirestorePost,
