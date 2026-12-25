@@ -4,9 +4,10 @@ export function createCloudinaryUploadSignature(input: {
   folder: string;
   publicId: string;
   timestamp: number;
+  uploadPreset: string;
   apiSecret: string;
 }): string {
-  if (!input.folder || !input.publicId || !Number.isSafeInteger(input.timestamp) || input.timestamp <= 0 || !input.apiSecret) {
+  if (!input.folder || !input.publicId || !Number.isSafeInteger(input.timestamp) || input.timestamp <= 0 || !input.apiSecret || !input.uploadPreset) {
     throw new Error('Invalid Cloudinary signature input.');
   }
 
@@ -14,6 +15,7 @@ export function createCloudinaryUploadSignature(input: {
     folder: input.folder,
     public_id: input.publicId,
     timestamp: String(input.timestamp),
+    upload_preset: input.uploadPreset,
   };
   const toSign = Object.entries(parameters)
     .sort(([left], [right]) => left.localeCompare(right))
