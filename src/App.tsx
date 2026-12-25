@@ -42,6 +42,7 @@ const AppContent: React.FC = () => {
     currentTab,
     videos,
     setActiveVideoIndex,
+    openUserProfile,
     activeLiveRoom,
     isAuthenticated,
     setCurrentTab,
@@ -59,14 +60,22 @@ const AppContent: React.FC = () => {
   } = useApp();
 
   useEffect(() => {
-    const videoId = new URLSearchParams(window.location.search).get('video');
-    if (!videoId) return;
-    const index = videos.findIndex((video) => video.id === videoId);
-    if (index >= 0) {
-      setActiveVideoIndex(index);
-      setCurrentTab('feed');
+    const params = new URLSearchParams(window.location.search);
+    const videoId = params.get('video');
+    if (videoId) {
+      const index = videos.findIndex((video) => video.id === videoId);
+      if (index >= 0) {
+        setActiveVideoIndex(index);
+        setCurrentTab('feed');
+        return;
+      }
     }
-  }, [videos, setActiveVideoIndex, setCurrentTab]);
+    const profileUsername = params.get('profile');
+    if (profileUsername) {
+      const profileVideo = videos.find((video) => video.creator.username === profileUsername);
+      if (profileVideo) void openUserProfile(profileVideo.creator);
+    }
+  }, [videos, setActiveVideoIndex, setCurrentTab, openUserProfile]);
 
   return (
     <div className="fixed inset-0 w-full h-full bg-[#05070B] text-white flex flex-col overflow-hidden font-arabic select-none antialiased">
