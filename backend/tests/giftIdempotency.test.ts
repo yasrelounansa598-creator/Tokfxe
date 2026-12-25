@@ -10,7 +10,7 @@ test('purchase idempotency accepts only the original gift and quantity', () => {
   assert.equal(matchesGiftPurchase({ ...record, transaction_type: 'sent' }, 'gift-rose', 2), false);
 });
 
-test('send idempotency accepts only the original gift, quantity, and receiver', () => {
+test('send idempotency accepts only the original gift, quantity, receiver, and stream', () => {
   const record = {
     gift_id: 'gift-neon-heart',
     quantity: 4,
