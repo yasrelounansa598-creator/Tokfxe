@@ -210,6 +210,29 @@ try {
     mediaMessage("https://res.cloudinary.com.evil.example/tokfxe/image/upload/sample.jpg"),
   ));
 
+  // Stories must accept the configured Cloudinary account, not a legacy hardcoded account.
+  const storyDb = env.authenticatedContext("story-owner").firestore();
+  const storyData = (mediaUrl) => ({
+    userId: "story-owner",
+    displayName: "Story Owner",
+    username: "storyowner",
+    avatar: "",
+    mediaUrl,
+    mediaType: "image",
+    caption: "rules test",
+    createdAt: "2026-12-25T00:00:00.000Z",
+    expiresAt: "2026-12-26T00:00:00.000Z",
+    visibility: "public",
+  });
+  await assertSucceeds(setDoc(
+    doc(storyDb, "stories", "configured-cloud-story"),
+    storyData("https://res.cloudinary.com/tokfxe-media/image/upload/story.jpg"),
+  ));
+  await assertFails(setDoc(
+    doc(storyDb, "stories", "external-host-story"),
+    storyData("https://example.com/story.jpg"),
+  ));
+
   console.log("FIRESTORE_RULES_REGRESSION_TESTS_OK");
 } finally {
   await env.cleanup();
