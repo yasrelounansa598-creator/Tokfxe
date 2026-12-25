@@ -4160,8 +4160,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         whoCanMessage: updated.securitySettings.whoCanMessage,
         whoCanCall: updated.securitySettings.whoCanCall,
       });
+      let backendSynced = true;
+      try {
+        await syncUserProfileWithBackend(currentUser.uid);
+      } catch (syncError) {
+        backendSynced = false;
+        console.warn('[Tok Fxe] Profile saved in Firestore; PostgreSQL sync is pending:', syncError);
+      }
       setUserProfile(updated);
-      showToast('تم حفظ إعدادات الملف الشخصي بنجاح.');
+      showToast(backendSynced
+        ? 'تم حفظ إعدادات الملف الشخصي ومزامنتها بنجاح.'
+        : 'تم حفظ الملف الشخصي. مزامنة الخادم ستُعاد عند الاتصال.');
       return true;
     } catch (error) {
       console.warn('[Tok Fxe] Firestore updateProfile warning:', error);
