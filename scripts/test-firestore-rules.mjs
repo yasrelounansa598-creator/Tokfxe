@@ -170,6 +170,46 @@ try {
     ),
   );
 
+  // Signed media URLs may use the Cloudinary account configured for this deployment.
+  // Do not pin Firestore authorization to one historical cloud name.
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users", "media-sender"), { uid: "media-sender", whoCanMessage: "everyone" });
+    await setDoc(doc(db, "users", "media-recipient"), { uid: "media-recipient", whoCanMessage: "everyone" });
+    await setDoc(doc(db, "conversations", "media-sender_media-recipient"), {
+      participantIds: ["media-sender", "media-recipient"],
+      createdAt: "2026-12-25T00:00:00.000Z",
+      updatedAt: "2026-12-25T00:00:00.000Z",
+      lastMessage: "",
+      lastMessageAt: "2026-12-25T00:00:00.000Z",
+      lastSenderId: "media-sender",
+    });
+  });
+  const mediaDb = env.authenticatedContext("media-sender").firestore();
+  const mediaMessage = (mediaUrl) => ({
+    senderId: "media-sender",
+    text: "",
+    mediaType: "image",
+    mediaUrl,
+    createdAt: "2026-12-25T00:00:00.000Z",
+  });
+  await assertSucceeds(setDoc(
+    doc(mediaDb, "conversations", "media-sender_media-recipient", "messages", "configured-cloud"),
+    mediaMessage("https://res.cloudinary.com/tokfxe-media/image/upload/sample.jpg"),
+  ));
+  await assertSucceeds(setDoc(
+    doc(mediaDb, "conversations", "media-sender_media-recipient", "messages", "legacy-cloud"),
+    mediaMessage("https://res.cloudinary.com/aurmk69h/video/upload/sample.mp4"),
+  ));
+  await assertFails(setDoc(
+    doc(mediaDb, "conversations", "media-sender_media-recipient", "messages", "external-host"),
+    mediaMessage("https://example.com/uploads/sample.jpg"),
+  ));
+  await assertFails(setDoc(
+    doc(mediaDb, "conversations", "media-sender_media-recipient", "messages", "lookalike-host"),
+    mediaMessage("https://res.cloudinary.com.evil.example/tokfxe/image/upload/sample.jpg"),
+  ));
+
   console.log("FIRESTORE_RULES_REGRESSION_TESTS_OK");
 } finally {
   await env.cleanup();
