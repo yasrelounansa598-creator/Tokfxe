@@ -105,6 +105,10 @@ async function authenticatedRequest<T>(
   return payload as T;
 }
 
+export async function revokeAllSessions(user: User): Promise<void> {
+  await authenticatedRequest<{ revoked: boolean }>(user, '/api/auth/sessions/revoke', 'POST', {});
+}
+
 export async function syncLiveAccount(user: User): Promise<void> {
   await authenticatedRequest<{ synced: boolean }>(user, '/api/users/sync', 'POST');
 }

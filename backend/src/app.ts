@@ -96,6 +96,22 @@ export function createApp(
       res.json({ authenticated: true, user: res.locals.authUser });
     },
   );
+  app.post(
+    '/api/auth/sessions/revoke',
+    rateLimit(authPreAuthRateLimitOptions()),
+    requireAuth(firebaseAuth),
+    authMeRateLimit,
+    async (_req, res) => {
+      const user = res.locals.authUser as AuthenticatedUser;
+      try {
+        await firebaseAuth.revokeRefreshTokens(user.uid);
+        res.json({ revoked: true, message: 'تم إلغاء جلسات الحساب. سيتم تسجيل خروج هذا الجهاز أيضاً.' });
+      } catch (error) {
+        logger.error('Firebase session revocation failed', { uid: user.uid, error });
+        res.status(503).json({ error: { code: 'SESSION_REVOCATION_FAILED', message: 'تعذر إلغاء الجلسات حالياً. لم يتم تسجيل الخروج.' } });
+      }
+    },
+  );
   app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use('/api/users', createUsersRouter(firebaseAuth));
   // Nginx is a shared reverse-proxy IP here; the router also applies a

@@ -35,7 +35,7 @@ export function requireAuth(auth: Auth): RequestHandler {
     }
 
     try {
-      const decodedToken = await auth.verifyIdToken(idToken);
+      const decodedToken = await auth.verifyIdToken(idToken, true);
 
       const user: AuthenticatedUser = {
         uid: decodedToken.uid,

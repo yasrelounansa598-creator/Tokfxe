@@ -28,6 +28,7 @@ export const SettingsModal: React.FC = () => {
     userProfile,
     updateProfile,
     logoutUser,
+    logoutAllDevices,
     deleteAccount,
     currentUser,
     sendPasswordReset,
@@ -92,8 +93,10 @@ export const SettingsModal: React.FC = () => {
     await sendPasswordReset(email);
   };
 
-  const handleLogoutAllDevices = () => {
-    showToast('تسجيل الخروج من الأجهزة الأخرى غير متاح حالياً؛ يحتاج إلى دعم آمن من الخادم.');
+  const handleLogoutAllDevices = async () => {
+    if (!currentUser) { showToast('يجب تسجيل الدخول أولاً.'); return; }
+    if (!window.confirm('سيتم إلغاء جلسات حسابك على جميع الأجهزة، بما فيها هذا الجهاز. ستحتاج إلى تسجيل الدخول مجدداً. هل تريد المتابعة؟')) return;
+    await logoutAllDevices();
   };
 
   return (
@@ -327,18 +330,14 @@ export const SettingsModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Session revocation is server-managed and not available in this client yet. */}
             <div className="space-y-2 p-3 rounded-xl bg-white/5 border border-white/10">
-              <span className="font-bold text-white block">الأجهزة والجلسات النشطة</span>
+              <span className="font-bold text-white block">تسجيل الخروج من جميع الأجهزة</span>
               <p className="text-[10px] text-slate-400 leading-relaxed">
-                عرض الجلسات وإغلاقها عن بُعد غير مفعّل بعد. لن نعرض جلسات تجريبية أو ندّعي تسجيل خروج أجهزة أخرى.
+                يلغي الخادم رموز تحديث الجلسات المرتبطة بحسابك. سيتم تسجيل خروج هذا الجهاز أيضاً، وقد يستغرق رفض الرموز القديمة وقتاً قصيراً حتى إعادة التحقق.
               </p>
-              <button
-                type="button"
-                disabled
-                className="w-full py-2 rounded-xl bg-white/5 text-slate-500 text-[10px] font-bold cursor-not-allowed"
-              >
-                إدارة الجلسات غير متاحة حالياً
+              <button type="button" onClick={() => void handleLogoutAllDevices()}
+                className="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-[10px] font-bold hover:bg-red-500/25">
+                إلغاء جميع الجلسات وتسجيل الخروج
               </button>
             </div>
           </div>
