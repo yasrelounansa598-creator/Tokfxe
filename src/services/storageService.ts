@@ -7,6 +7,7 @@ interface CloudinarySignature {
   apiKey: string;
   timestamp: number;
   signature: string;
+  uploadPreset: string;
   folder: string;
   publicId: string;
 }
@@ -85,6 +86,7 @@ export async function uploadMediaToStorage(
   formData.append('api_key', signed.apiKey);
   formData.append('timestamp', String(signed.timestamp));
   formData.append('signature', signed.signature);
+  formData.append('upload_preset', signed.uploadPreset);
   formData.append('folder', signed.folder);
   formData.append('public_id', signed.publicId);
 
