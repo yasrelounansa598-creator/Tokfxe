@@ -60,10 +60,14 @@ export const ShareDrawer: React.FC = () => {
       });
       return;
     }
+    if (!navigator.clipboard?.writeText) {
+      showToast('المشاركة غير مدعومة هنا؛ انسخ رابط الصفحة من شريط المتصفح.');
+      return;
+    }
     void navigator.clipboard.writeText(url).then(() => {
       showToast('تم نسخ رابط الفيديو. يمكنك لصقه في القصة أو الرسالة.');
       close();
-    }).catch(() => showToast('المشاركة غير مدعومة هنا؛ انسخ رابط الصفحة يدوياً.'));
+    }).catch(() => showToast('تعذر نسخ الرابط تلقائياً.'));
   };
 
   const handleRepost = async () => {
