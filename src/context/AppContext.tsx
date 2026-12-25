@@ -4126,6 +4126,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateProfile = async (profile: Partial<UserProfile>): Promise<boolean> => {
+    if (profile.username !== undefined && profile.username.trim() !== userProfile.username) {
+      showToast('تغيير اسم المستخدم يحتاج إلى حجز آمن وفحص التوفر؛ لم يتم تغيير الاسم.');
+      return false;
+    }
     const updated: UserProfile = { ...userProfile, ...profile };
 
     if (!currentUser || !db) {
