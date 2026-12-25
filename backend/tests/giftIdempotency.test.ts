@@ -16,10 +16,13 @@ test('send idempotency accepts only the original gift, quantity, receiver, and s
     quantity: 4,
     transaction_type: 'sent',
     counterparty_user_id: '42',
+    stream_uid: 'stream-123',
   };
-  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 4, 42), true);
-  assert.equal(matchesGiftSend(record, 'gift-rose', 4, 42), false);
-  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 3, 42), false);
-  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 4, 43), false);
-  assert.equal(matchesGiftSend({ ...record, transaction_type: 'purchase' }, 'gift-neon-heart', 4, 42), false);
+  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 4, 42, 'stream-123'), true);
+  assert.equal(matchesGiftSend(record, 'gift-rose', 4, 42, 'stream-123'), false);
+  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 3, 42, 'stream-123'), false);
+  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 4, 43, 'stream-123'), false);
+  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 4, 42, 'another-stream'), false);
+  assert.equal(matchesGiftSend(record, 'gift-neon-heart', 4, 42), false);
+  assert.equal(matchesGiftSend({ ...record, transaction_type: 'purchase' }, 'gift-neon-heart', 4, 42, 'stream-123'), false);
 });
