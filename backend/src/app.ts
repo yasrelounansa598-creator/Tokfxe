@@ -98,25 +98,25 @@ export function createApp(
   );
   app.use('/api/live', createLiveRouter(firebaseAuth));
   app.use('/api/users', createUsersRouter(firebaseAuth));
+  // Nginx is a shared reverse-proxy IP here; the router also applies a
+  // stricter per-authenticated-user limit, so keep this coarse IP ceiling higher.
   app.use(
     '/api/media',
-    // Nginx is a shared reverse-proxy IP here; the router also applies a
-    // stricter per-authenticated-user limit, so keep this coarse IP ceiling higher.
     rateLimit({
       windowMs: 60_000,
       limit: 600,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
     }),
-    createMediaRouter(firebaseAuth, {
-      cloudName: env.CLOUDINARY_CLOUD_NAME,
-      apiKey: env.CLOUDINARY_API_KEY,
-      apiSecret: env.CLOUDINARY_API_SECRET,
-      videoPreset: env.CLOUDINARY_UPLOAD_PRESET_VIDEO,
-      imagePreset: env.CLOUDINARY_UPLOAD_PRESET_IMAGE,
-      audioPreset: env.CLOUDINARY_UPLOAD_PRESET_AUDIO,
-    }),
   );
+  app.use('/api/media', createMediaRouter(firebaseAuth, {
+    cloudName: env.CLOUDINARY_CLOUD_NAME,
+    apiKey: env.CLOUDINARY_API_KEY,
+    apiSecret: env.CLOUDINARY_API_SECRET,
+    videoPreset: env.CLOUDINARY_UPLOAD_PRESET_VIDEO,
+    imagePreset: env.CLOUDINARY_UPLOAD_PRESET_IMAGE,
+    audioPreset: env.CLOUDINARY_UPLOAD_PRESET_AUDIO,
+  }));
   app.use('/api/follows', createFollowsRouter(firebaseAuth));
   app.use('/api/wallet', createWalletRouter(firebaseAuth));
   app.use('/api/manual-payments', createManualPaymentsRouter(firebaseAuth));
