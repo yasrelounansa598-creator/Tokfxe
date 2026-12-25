@@ -22,5 +22,5 @@ export function createCloudinaryUploadSignature(input: {
     .map(([key, value]) => `${key}=${value}`)
     .join('&');
 
-  return createHash('sha1').update(toSign + input.apiSecret, 'utf8').digest('hex');
+  return createHash('sha256').update(toSign + input.apiSecret, 'utf8').digest('hex');
 }
