@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import { z } from 'zod';
-import { requireAuth, type AuthenticatedUser } from '../middleware/requireAuth.js';
+import { requireAuth } from '../middleware/requireAuth.js';
 import { userRateLimit } from '../middleware/userRateLimit.js';
 
 const signatureSchema = z.object({
@@ -29,7 +29,6 @@ export function createMediaRouter(auth: Auth, config: CloudinarySigningConfig): 
     rateLimit({
       windowMs: 60_000,
       limit: 20,
-      keyGenerator: (_req, res) => (res.locals.authUser as AuthenticatedUser).uid,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
     }),
