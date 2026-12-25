@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { BottomNav } from './components/Navigation/BottomNav';
 import { FeedView } from './components/Feed/FeedView';
@@ -40,6 +40,8 @@ const PageLoading: React.FC = () => (
 const AppContent: React.FC = () => {
   const {
     currentTab,
+    videos,
+    setActiveVideoIndex,
     activeLiveRoom,
     isAuthenticated,
     setCurrentTab,
@@ -55,6 +57,16 @@ const AppContent: React.FC = () => {
     selectedUserProfile,
     isFollowRequestsModalOpen,
   } = useApp();
+
+  useEffect(() => {
+    const videoId = new URLSearchParams(window.location.search).get('video');
+    if (!videoId) return;
+    const index = videos.findIndex((video) => video.id === videoId);
+    if (index >= 0) {
+      setActiveVideoIndex(index);
+      setCurrentTab('feed');
+    }
+  }, [videos, setActiveVideoIndex, setCurrentTab]);
 
   return (
     <div className="fixed inset-0 w-full h-full bg-[#05070B] text-white flex flex-col overflow-hidden font-arabic select-none antialiased">
