@@ -27,6 +27,33 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + targetUserId)).data.status == 'active';
     }
 
+    function isCloudinaryMediaUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && url.matches('^https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/.+');
+    }
+
+    // Photo albums are limited to ten Cloudinary-hosted images. Video and text
+    // posts must not smuggle unrelated photo URLs into their Firestore document.
+    function validPostPhotoUrls(postData) {
+      return postData.photos is list
+        && postData.photos.size() <= 10
+        && (
+          (postData.mediaType == 'image' && postData.photos.size() > 0)
+          || (postData.mediaType in ['video', 'text'] && postData.photos.size() == 0)
+        )
+        && (postData.photos.size() < 1 || isCloudinaryMediaUrl(postData.photos[0]))
+        && (postData.photos.size() < 2 || isCloudinaryMediaUrl(postData.photos[1]))
+        && (postData.photos.size() < 3 || isCloudinaryMediaUrl(postData.photos[2]))
+        && (postData.photos.size() < 4 || isCloudinaryMediaUrl(postData.photos[3]))
+        && (postData.photos.size() < 5 || isCloudinaryMediaUrl(postData.photos[4]))
+        && (postData.photos.size() < 6 || isCloudinaryMediaUrl(postData.photos[5]))
+        && (postData.photos.size() < 7 || isCloudinaryMediaUrl(postData.photos[6]))
+        && (postData.photos.size() < 8 || isCloudinaryMediaUrl(postData.photos[7]))
+        && (postData.photos.size() < 9 || isCloudinaryMediaUrl(postData.photos[8]))
+        && (postData.photos.size() < 10 || isCloudinaryMediaUrl(postData.photos[9]));
+    }
+
     function canAccessPost(postData) {
       return postData.visibility == 'public'
         || (isSignedIn() && (
@@ -246,10 +273,11 @@ service cloud.firestore {
         && request.resource.data.mediaURL.size() <= 2048
         && (
           (request.resource.data.mediaType == 'video'
-            && request.resource.data.mediaURL.matches('^https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/.+'))
+            && isCloudinaryMediaUrl(request.resource.data.mediaURL))
           || (request.resource.data.mediaType in ['image', 'text']
             && request.resource.data.mediaURL.size() == 0)
         )
+        && validPostPhotoUrls(request.resource.data)
         && request.resource.data.visibility in ['public', 'followers', 'private']
         && request.resource.data.likesCount == 0
         && request.resource.data.commentsCount == 0
