@@ -236,7 +236,7 @@ export const LiveStreamModal: React.FC = () => {
     handedOffToBroadcastRef.current = true;
     const streamToReuse = previewStreamRef.current;
     try {
-      await startBroadcasting({
+      const started = await startBroadcasting({
         title,
         category,
         coverUrl: coverUrl || userProfile.avatar,
@@ -253,7 +253,10 @@ export const LiveStreamModal: React.FC = () => {
           playTogetherMode,
         },
       });
-      if (openGuestDrawerOnStart) {
+      // Keep ownership of the preview tracks when startup fails so closing
+      // the setup modal still stops the camera and microphone.
+      if (!started) handedOffToBroadcastRef.current = false;
+      if (started && openGuestDrawerOnStart) {
         showToast('يمكنك الآن قبول أو دعوة ضيف من زر الضيوف أسفل البث.');
       }
     } finally {

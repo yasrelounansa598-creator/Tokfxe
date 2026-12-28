@@ -211,7 +211,7 @@ interface AppContextType {
     facingMode?: 'user' | 'environment';
     previewStream?: MediaStream | null;
     settings?: Partial<LiveStreamSettings>;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   switchLiveCamera: () => Promise<void>;
   toggleLiveMic: () => Promise<void>;
   toggleLiveCamera: () => Promise<void>;
@@ -2791,16 +2791,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     facingMode?: 'user' | 'environment';
     previewStream?: MediaStream | null;
     settings?: Partial<LiveStreamSettings>;
-  }): Promise<void> => {
+  }): Promise<boolean> => {
     if (!currentUser) {
       showToast('سجّل الدخول قبل بدء البث المباشر.');
       setIsAuthModalOpen(true);
-      return;
+      return false;
     }
 
     if (params.isPrivate) {
       showToast('البث الخاص غير متاح حالياً. اختر البث العام.');
-      return;
+      return false;
     }
 
     let stream: MediaStream | null = null;
@@ -2920,6 +2920,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsSetupLiveModalOpen(false);
       await attachLiveKitListeners(room, access.streamUid, true);
       showToast('تم الاتصال بـ LiveKit ونشر الكاميرا والصوت. أنت الآن على الهواء! 🔴');
+      return true;
     } catch (error) {
       if (room) {
         intentionalLiveDisconnectRef.current = true;
@@ -2949,6 +2950,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 : 'تعذر بدء البث المباشر. تحقق من اتصال LiveKit ثم أعد المحاولة.';
       console.error('[Tok Fxe Live] Broadcast startup failed:', error);
       showToast(message);
+      return false;
     }
   };
 
