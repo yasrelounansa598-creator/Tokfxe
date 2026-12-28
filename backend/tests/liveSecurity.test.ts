@@ -182,6 +182,16 @@ test('live routes reject unauthenticated requests and malformed payloads', async
     body: JSON.stringify({ text: '   ' }),
   });
   assert.equal(badCommentRes.status, 400);
+
+  const badLikeRes = await fetch(`${baseUrl}/streams/stream-1/like`, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer valid-token',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ count: 11 }),
+  });
+  assert.equal(badLikeRes.status, 400);
 });
 
 
@@ -248,6 +258,104 @@ test('re-inviting an accepted live guest preserves their accepted state', {
     );
     assert.equal(guest.rows[0].status, 'accepted');
     assert.equal(guest.rows[0].direction, 'request');
+  } finally {
+    if (server?.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server?.close((error) => error ? reject(error) : resolve());
+      });
+    }
+    if (streamUid) await pool.query('DELETE FROM live_streams WHERE stream_uid=$1', [streamUid]);
+    if (userIds.length) await pool.query('DELETE FROM users WHERE id=ANY($1::bigint[])', [userIds]);
+  }
+});
+
+
+
+test('live poll votes are single-use and cannot be recorded after poll closure', {
+  skip: process.env.CI_DATABASE_TEST !== 'true' || process.env.CI !== 'true',
+}, async (t) => {
+  const pool = getPool();
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
+  const hostUid = `poll-host-${suffix}`;
+  const voterUid = `poll-voter-${suffix}`;
+  const secondVoterUid = `poll-voter-two-${suffix}`;
+  const streamUid = `poll-stream-${suffix}`;
+  const pollUid = `poll-${suffix}`;
+  const userIds: string[] = [];
+  let server: ReturnType<typeof createServer> | undefined;
+
+  const insertUser = async (uid: string, label: string): Promise<string> => {
+    const result = await pool.query(
+      `INSERT INTO users(firebase_uid,username,username_lowercase,display_name,email)
+       VALUES($1,$2,$3,$4,$5) RETURNING id`,
+      [uid, `${label}-${suffix}`, `${label}-${suffix}`, label, `${uid}@tokfxe.test`],
+    );
+    const id = String(result.rows[0].id);
+    userIds.push(id);
+    return id;
+  };
+
+  try {
+    const hostId = await insertUser(hostUid, 'pollhost');
+    const voterId = await insertUser(voterUid, 'pollvoter');
+    await insertUser(secondVoterUid, 'pollvoter2');
+    const stream = await pool.query(
+      `INSERT INTO live_streams(stream_uid,host_id,title,room_name,status,allow_polls)
+       VALUES($1,$2,'Poll vote test',$3,'live',TRUE) RETURNING id`,
+      [streamUid, hostId, `room-${suffix}`],
+    );
+    await pool.query(
+      `INSERT INTO live_stream_polls(poll_uid,stream_id,created_by_user_id,question,options,status,ends_at)
+       VALUES($1,$2,$3,'Choose one',$4::jsonb,'active',NOW() + INTERVAL '5 minutes')`,
+      [pollUid, stream.rows[0].id, hostId, JSON.stringify([
+        { id: 'option-a', label: 'Option A' },
+        { id: 'option-b', label: 'Option B' },
+      ])],
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/live', createLiveRouter(createMockAuth({
+      'voter-token': voterUid,
+      'second-voter-token': secondVoterUid,
+    })));
+    server = createServer(app);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const endpoint = `http://127.0.0.1:${address.port}/api/live/streams/${streamUid}/polls/${pollUid}/vote`;
+
+    const firstVote = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer voter-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ optionId: 'option-a' }),
+    });
+    assert.equal(firstVote.status, 200);
+
+    const duplicateVote = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer voter-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ optionId: 'option-b' }),
+    });
+    assert.equal(duplicateVote.status, 409);
+
+    await pool.query(
+      `UPDATE live_stream_polls SET status='closed',closed_at=NOW() WHERE poll_uid=$1`,
+      [pollUid],
+    );
+    const voteAfterClosure = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer second-voter-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ optionId: 'option-b' }),
+    });
+    assert.equal(voteAfterClosure.status, 409);
+
+    const storedVotes = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM live_poll_votes WHERE poll_id=(SELECT id FROM live_stream_polls WHERE poll_uid=$1)',
+      [pollUid],
+    );
+    assert.equal(Number(storedVotes.rows[0].count), 1);
   } finally {
     if (server?.listening) {
       await new Promise<void>((resolve, reject) => {
