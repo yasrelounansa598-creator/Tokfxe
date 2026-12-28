@@ -842,10 +842,14 @@ service cloud.firestore {
         ])
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
         && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 30
         && request.resource.data.avatar is string
-        && request.resource.data.mediaUrl is string
-        && request.resource.data.mediaUrl.matches('^https://res[.]cloudinary[.]com/[A-Za-z0-9_-]+/.+')
+        && request.resource.data.avatar.size() <= 2048
+        && isCloudinaryMediaUrl(request.resource.data.mediaUrl)
         && request.resource.data.mediaType in ['image', 'video']
         && request.resource.data.caption is string
         && request.resource.data.caption.size() <= 180
