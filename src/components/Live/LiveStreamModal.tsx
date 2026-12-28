@@ -256,7 +256,7 @@ export const LiveStreamModal: React.FC = () => {
       // Keep ownership of the preview tracks when startup fails so closing
       // the setup modal still stops the camera and microphone.
       if (!started) handedOffToBroadcastRef.current = false;
-      if (openGuestDrawerOnStart) {
+      if (started && openGuestDrawerOnStart) {
         showToast('يمكنك الآن قبول أو دعوة ضيف من زر الضيوف أسفل البث.');
       }
     } finally {
