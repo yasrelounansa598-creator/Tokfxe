@@ -232,6 +232,22 @@ try {
     doc(storyDb, "stories", "external-host-story"),
     storyData("https://example.com/story.jpg"),
   ));
+  await assertFails(setDoc(
+    doc(storyDb, "stories", "oversized-media-url"),
+    storyData(`https://res.cloudinary.com/tokfxe-media/${"a".repeat(2100)}`),
+  ));
+  await assertFails(setDoc(
+    doc(storyDb, "stories", "oversized-display-name"),
+    { ...storyData("https://res.cloudinary.com/tokfxe-media/image/upload/story.jpg"), displayName: "a".repeat(81) },
+  ));
+  await assertFails(setDoc(
+    doc(storyDb, "stories", "oversized-username"),
+    { ...storyData("https://res.cloudinary.com/tokfxe-media/image/upload/story.jpg"), username: "a".repeat(31) },
+  ));
+  await assertFails(setDoc(
+    doc(storyDb, "stories", "oversized-avatar"),
+    { ...storyData("https://res.cloudinary.com/tokfxe-media/image/upload/story.jpg"), avatar: "a".repeat(2049) },
+  ));
 
   // New video posts must reference media hosted on the exact Cloudinary CDN.
   const postDb = env.authenticatedContext("post-author").firestore();
