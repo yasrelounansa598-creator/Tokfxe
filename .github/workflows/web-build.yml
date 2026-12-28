@@ -88,6 +88,14 @@ jobs:
       - name: Build production web app
         run: npm run build
 
+      - name: Install browser smoke-test runner
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2
+          npx playwright install --with-deps chromium
+
+      - name: Smoke-test production web UI in Chromium
+        run: node --test tests/ui-smoke.test.mjs
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
