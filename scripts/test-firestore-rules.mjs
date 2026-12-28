@@ -235,13 +235,14 @@ try {
 
   // New video posts must reference media hosted on the exact Cloudinary CDN.
   const postDb = env.authenticatedContext("post-author").firestore();
-  const validPost = (postId, mediaType, mediaURL) => ({
+  const validPost = (postId, mediaType, mediaURL, photos = []) => ({
     postId,
     userId: "post-author",
     author: { uid: "post-author", username: "postauthor" },
     caption: "rules test",
     mediaType,
     mediaURL,
+    photos,
     visibility: "public",
     likesCount: 0,
     commentsCount: 0,
@@ -266,7 +267,24 @@ try {
   ));
   await assertSucceeds(setDoc(
     doc(postDb, "posts", "photo-album"),
-    validPost("photo-album", "image", ""),
+    validPost("photo-album", "image", "", [
+      "https://res.cloudinary.com/tokfxe-media/image/upload/one.jpg",
+      "https://res.cloudinary.com/tokfxe-media/image/upload/two.jpg",
+    ]),
+  ));
+
+  await assertFails(setDoc(
+    doc(postDb, "posts", "external-photo-album"),
+    validPost("external-photo-album", "image", "", [
+      "https://example.com/uploads/photo.jpg",
+    ]),
+  ));
+  await assertFails(setDoc(
+    doc(postDb, "posts", "too-many-photos"),
+    validPost("too-many-photos", "image", "", Array.from(
+      { length: 11 },
+      (_, index) => `https://res.cloudinary.com/tokfxe-media/image/upload/photo-${index}.jpg`,
+    )),
   ));
 
   console.log("FIRESTORE_RULES_REGRESSION_TESTS_OK");
