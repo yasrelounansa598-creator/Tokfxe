@@ -297,7 +297,7 @@ test('live poll votes are single-use and cannot be recorded after poll closure',
 
   try {
     const hostId = await insertUser(hostUid, 'pollhost');
-    const voterId = await insertUser(voterUid, 'pollvoter');
+    await insertUser(voterUid, 'pollvoter');
     await insertUser(secondVoterUid, 'pollvoter2');
     const stream = await pool.query(
       `INSERT INTO live_streams(stream_uid,host_id,title,room_name,status,allow_polls)
