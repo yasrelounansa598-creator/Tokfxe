@@ -22,8 +22,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # Use Docker's verified public ECR mirror to avoid Docker Hub auth failures on hosted runners.
-        image: public.ecr.aws/docker/library/postgres:16-alpine
+        # Use the official PostgreSQL image from Docker Hub; avoid the ECR public-registry data quota.
+        image: postgres:16-alpine
         env:
           POSTGRES_DB: tokfxe
           POSTGRES_USER: tokfxe
@@ -106,7 +106,7 @@ jobs:
         shell: bash
         env:
           IMAGE: tokfxe-api-ci:${{ github.sha }}
-          POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine
+          POSTGRES_IMAGE: postgres:16-alpine
         run: |
           set -Eeuo pipefail
           NETWORK="tokfxe-api-smoke-${GITHUB_RUN_ID}"
