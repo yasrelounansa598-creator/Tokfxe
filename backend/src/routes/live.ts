@@ -1493,8 +1493,14 @@ export function createLiveRouter(auth: Auth): Router {
         `INSERT INTO live_stream_guests (stream_id, user_id, direction, status)
          VALUES ($1, $2, 'invite', 'pending')
          ON CONFLICT (stream_id, user_id) DO UPDATE SET
-           direction = 'invite',
-           status = 'pending',
+           direction = CASE
+             WHEN live_stream_guests.status = 'accepted' THEN live_stream_guests.direction
+             ELSE 'invite'
+           END,
+           status = CASE
+             WHEN live_stream_guests.status = 'accepted' THEN 'accepted'
+             ELSE 'pending'
+           END,
            updated_at = NOW()`,
         [row.stream_id, row.target_user_id],
       );
