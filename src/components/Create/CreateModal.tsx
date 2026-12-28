@@ -629,13 +629,16 @@ export const CreateModal: React.FC = () => {
     const files = e.target.files;
     if (files && files.length > 0) {
       stopAllCameraTracks();
-      const selectedFiles = Array.from(files);
+      const allSelectedFiles = Array.from(files);
+      const selectedFiles = allSelectedFiles.slice(0, 10);
       const urls = selectedFiles.map((file) => URL.createObjectURL(file));
       setSelectedMediaFiles(selectedFiles);
       setUploadedPhotos(urls);
       setUploadedMediaUrl(urls[0]);
       setIsReadyToPost(true);
-      showToast(`تم اختيار ${urls.length} صور للألبوم 📸`);
+      showToast(allSelectedFiles.length > 10
+        ? `تم اختيار أول 10 صور فقط من أصل ${allSelectedFiles.length} 📸`
+        : `تم اختيار ${urls.length} صور للألبوم 📸`);
     }
   };
 
