@@ -233,6 +233,42 @@ try {
     storyData("https://example.com/story.jpg"),
   ));
 
+  // New video posts must reference media hosted on the exact Cloudinary CDN.
+  const postDb = env.authenticatedContext("post-author").firestore();
+  const validPost = (postId, mediaType, mediaURL) => ({
+    postId,
+    userId: "post-author",
+    author: { uid: "post-author", username: "postauthor" },
+    caption: "rules test",
+    mediaType,
+    mediaURL,
+    visibility: "public",
+    likesCount: 0,
+    commentsCount: 0,
+    viewsCount: 0,
+    createdAt: "2026-12-25T00:00:00.000Z",
+  });
+  await assertSucceeds(setDoc(
+    doc(postDb, "posts", "valid-cloudinary-video"),
+    validPost("valid-cloudinary-video", "video", "https://res.cloudinary.com/tokfxe-media/video/upload/sample.mp4"),
+  ));
+  await assertFails(setDoc(
+    doc(postDb, "posts", "external-video"),
+    validPost("external-video", "video", "https://example.com/uploads/sample.mp4"),
+  ));
+  await assertFails(setDoc(
+    doc(postDb, "posts", "lookalike-video"),
+    validPost("lookalike-video", "video", "https://res.cloudinary.com.evil.example/tokfxe/video.mp4"),
+  ));
+  await assertSucceeds(setDoc(
+    doc(postDb, "posts", "text-post"),
+    validPost("text-post", "text", ""),
+  ));
+  await assertSucceeds(setDoc(
+    doc(postDb, "posts", "photo-album"),
+    validPost("photo-album", "image", ""),
+  ));
+
   console.log("FIRESTORE_RULES_REGRESSION_TESTS_OK");
 } finally {
   await env.cleanup();
