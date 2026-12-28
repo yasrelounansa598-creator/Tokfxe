@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright';
+
+const port = 4173;
+const baseUrl = `http://127.0.0.1:${port}`;
+let server;
+let browser;
+
+before(async () => {
+  server = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, CI: 'true' },
+  });
+
+  let ready = false;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (server.exitCode !== null) {
+      throw new Error('Vite preview exited before becoming ready.');
+    }
+    try {
+      const response = await fetch(baseUrl);
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      // The preview server is still starting.
+    }
+    await delay(500);
+  }
+  assert.equal(ready, true, 'Vite preview server should become ready');
+
+  browser = await chromium.launch({
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+});
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+  }
+});
+
+test('production web app renders and core guest navigation/auth validation work', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.locator('#root > *').waitFor({ state: 'attached' });
+  assert.match(await page.title(), /Tok Fxe/);
+
+  const explore = page.getByRole('button', { name: 'استكشف' });
+  await explore.click();
+  await page.getByRole('button', { name: 'استكشف' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'استكشف' }).getAttribute('aria-current'), 'page');
+
+  await page.getByRole('button', { name: 'الرئيسية' }).click();
+  await page.getByRole('button', { name: 'الرئيسية' }).waitFor();
+
+  await page.getByRole('button', { name: 'صفحتي' }).click();
+  await page.getByText('تسجيل الدخول إلى Tok Fxe').waitFor();
+
+  await page.locator('form').first().locator('button[type="submit"]').click();
+  await page.getByText('يرجى إدخال عنوان بريد إلكتروني صالح.').waitFor();
+
+  assert.deepEqual(pageErrors, [], 'the page should not emit uncaught JavaScript errors');
+  await page.close();
+});
