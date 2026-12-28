@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import express from 'express';
 import { TokenVerifier, TrackSource, trackSourceToString } from 'livekit-server-sdk';
 import type { Auth } from 'firebase-admin/auth';
 import { createLiveRouter } from '../src/routes/live.js';
+import { getPool } from '../src/db/pool.js';
 import {
   issueLiveKitParticipantToken,
   kickLiveKitParticipant,
@@ -180,4 +182,79 @@ test('live routes reject unauthenticated requests and malformed payloads', async
     body: JSON.stringify({ text: '   ' }),
   });
   assert.equal(badCommentRes.status, 400);
+});
+
+
+test('re-inviting an accepted live guest preserves their accepted state', {
+  skip: process.env.CI_DATABASE_TEST !== 'true' || process.env.CI !== 'true',
+}, async (t) => {
+  const pool = getPool();
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
+  const hostUid = `live-host-${suffix}`;
+  const guestUid = `live-guest-${suffix}`;
+  const streamUid = `live-stream-${suffix}`;
+  const userIds: string[] = [];
+  let server: ReturnType<typeof createServer> | undefined;
+
+  const insertUser = async (uid: string, label: string): Promise<string> => {
+    const result = await pool.query(
+      `INSERT INTO users(firebase_uid,username,username_lowercase,display_name,email)
+       VALUES($1,$2,$3,$4,$5) RETURNING id`,
+      [uid, `${label}-${suffix}`, `${label}-${suffix}`, label, `${uid}@tokfxe.test`],
+    );
+    const id = String(result.rows[0].id);
+    userIds.push(id);
+    return id;
+  };
+
+  try {
+    const hostId = await insertUser(hostUid, 'livehost');
+    const guestId = await insertUser(guestUid, 'liveguest');
+    const stream = await pool.query(
+      `INSERT INTO live_streams(stream_uid,host_id,title,room_name,status)
+       VALUES($1,$2,'Guest state test',$3,'live') RETURNING id`,
+      [streamUid, hostId, `room-${suffix}`],
+    );
+    await pool.query(
+      `INSERT INTO live_stream_guests(stream_id,user_id,direction,status)
+       VALUES($1,$2,'request','accepted')`,
+      [stream.rows[0].id, guestId],
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/live', createLiveRouter(createMockAuth({ 'host-token': hostUid })));
+    server = createServer(app);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/api/live/streams/${streamUid}/guests/invite`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer host-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetUid: guestUid }),
+      },
+    );
+    assert.equal(response.status, 201);
+    const guest = await pool.query(
+      'SELECT direction,status FROM live_stream_guests WHERE stream_id=$1 AND user_id=$2',
+      [stream.rows[0].id, guestId],
+    );
+    assert.equal(guest.rows[0].status, 'accepted');
+    assert.equal(guest.rows[0].direction, 'request');
+  } finally {
+    if (server?.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server?.close((error) => error ? reject(error) : resolve());
+      });
+    }
+    if (streamUid) await pool.query('DELETE FROM live_streams WHERE stream_uid=$1', [streamUid]);
+    if (userIds.length) await pool.query('DELETE FROM users WHERE id=ANY($1::bigint[])', [userIds]);
+  }
 });
