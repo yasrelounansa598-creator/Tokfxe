@@ -18,7 +18,8 @@ concurrency:
 jobs:
   build:
     name: Build React/Vite app
-    runs-on: ubuntu-latest
+    # Pin to Ubuntu 24.04 until Playwright supports the ubuntu-latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
