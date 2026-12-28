@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import express from 'express';
@@ -188,7 +189,7 @@ test('re-inviting an accepted live guest preserves their accepted state', {
   skip: process.env.CI_DATABASE_TEST !== 'true' || process.env.CI !== 'true',
 }, async (t) => {
   const pool = getPool();
-  const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 16);
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
   const hostUid = `live-host-${suffix}`;
   const guestUid = `live-guest-${suffix}`;
   const streamUid = `live-stream-${suffix}`;
