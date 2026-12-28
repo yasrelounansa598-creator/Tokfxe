@@ -273,6 +273,19 @@ try {
     ]),
   ));
 
+  await assertSucceeds(setDoc(
+    doc(postDb, "posts", "ten-photo-album"),
+    validPost("ten-photo-album", "image", "", Array.from(
+      { length: 10 },
+      (_, index) => `https://res.cloudinary.com/tokfxe-media/image/upload/photo-${index}.jpg`,
+    )),
+  ));
+  await assertFails(setDoc(
+    doc(postDb, "posts", "lookalike-photo-album"),
+    validPost("lookalike-photo-album", "image", "", [
+      "https://res.cloudinary.com.evil.example/tokfxe/photo.jpg",
+    ]),
+  ));
   await assertFails(setDoc(
     doc(postDb, "posts", "external-photo-album"),
     validPost("external-photo-album", "image", "", [
