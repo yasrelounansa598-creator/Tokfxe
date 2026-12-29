@@ -170,7 +170,7 @@ export const ProfileView: React.FC = () => {
         escapeCsv(post[key] ?? (key === 'viewsCount' || key === 'sharesCount' ? 0 : ''))
       ).join(',')),
     ];
-    const blob = new Blob(['\\uFEFF', rows.join('\\r\\n')], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF', rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
