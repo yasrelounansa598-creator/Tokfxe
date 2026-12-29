@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Mic, QrCode, Flame, TrendingUp, Sparkles, Play, Users, Check, Plus, Radio } from 'lucide-react';
+import { Search, Mic, QrCode, Flame, TrendingUp, Sparkles, Play, Users, Check, Plus, Radio, Bell } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TRENDING_TAGS } from '../../data/mockData';
 import { CommunityHub } from './CommunityHub';
@@ -41,11 +41,18 @@ export const ExploreView: React.FC = () => {
     requestFollow,
     openUserProfile,
     liveRooms,
+    userProfile,
     joinLiveRoom,
     setIsSetupLiveModalOpen,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [followingLiveOnly, setFollowingLiveOnly] = useState(false);
+  const [liveAlertsEnabled, setLiveAlertsEnabled] = useState(
+    typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
+  );
+  const seenLiveRoomIdsRef = useRef<Set<string>>(new Set());
+  const initializedLiveAlertsRef = useRef(false);
   const [showAllTrending, setShowAllTrending] = useState(false);
   const [isVoiceSearchActive, setIsVoiceSearchActive] = useState(false);
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
@@ -210,6 +217,58 @@ export const ExploreView: React.FC = () => {
   ];
 
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+  const followedCreatorIds = new Set(videos.filter((video) => video.creator.isFollowed).map((video) => video.creator.id));
+  const liveRoomsForDisplay = liveRooms.filter((room) => {
+    const matchesFollowing = !followingLiveOnly || followedCreatorIds.has(room.host.id);
+    const liveSearchableText = [room.title, room.host.name, room.host.username, room.category]
+      .join(' ')
+      .toLocaleLowerCase();
+    return matchesFollowing && (!normalizedQuery || liveSearchableText.includes(normalizedQuery));
+  });
+
+  // Browser alerts are opt-in and only run while Tok Fxe is open and polling live rooms.
+  useEffect(() => {
+    if (!liveRooms.length) return;
+    if (!initializedLiveAlertsRef.current) {
+      liveRooms.forEach((room) => seenLiveRoomIdsRef.current.add(room.id));
+      initializedLiveAlertsRef.current = true;
+      return;
+    }
+
+    for (const room of liveRooms) {
+      if (seenLiveRoomIdsRef.current.has(room.id)) continue;
+      seenLiveRoomIdsRef.current.add(room.id);
+      if (!followedCreatorIds.has(room.host.id) || !userProfile.notificationSettings.liveStreams) continue;
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('بدأ بث مباشر على Tok Fxe', {
+          body: `${room.host.name}: ${room.title}`,
+          icon: room.host.avatar,
+          tag: `tokfxe-live-${room.id}`,
+        });
+      }
+    }
+  }, [liveRooms, videos, userProfile.notificationSettings.liveStreams]);
+
+  const enableLiveAlerts = async () => {
+    if (!('Notification' in window)) {
+      showToast('تنبيهات المتصفح غير مدعومة هنا. ستبقى إشعارات التطبيق متاحة داخل صندوق الوارد.');
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      setLiveAlertsEnabled(true);
+      showToast('تنبيهات البث مفعّلة بالفعل.');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      showToast('تم حظر تنبيهات المتصفح. غيّر إذن الإشعارات من إعدادات المتصفح.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setLiveAlertsEnabled(permission === 'granted');
+    showToast(permission === 'granted'
+      ? 'تم تفعيل تنبيهات البث للمبدعين الذين تتابعهم.'
+      : 'لم يتم منح إذن تنبيهات المتصفح.');
+  };
 
   const filteredVideos = videos.filter((v) => {
     const searchableText = [
@@ -342,70 +401,103 @@ export const ExploreView: React.FC = () => {
           </div>
         </div>
 
-        {/* Dedicated Live Streams Section (قسم البث المباشر) */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
-              <h3 className="text-sm font-bold text-white font-heading">البث المباشر الآن (LIVE)</h3>
+        {/* Live discovery: all streams, followed creators, and opt-in browser alerts. */}
+        <section className="space-y-3" aria-labelledby="live-discovery-heading">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping shrink-0" />
+              <h3 id="live-discovery-heading" className="text-sm font-bold text-white font-heading">اكتشف البثوث المباشرة</h3>
+              <span className="text-[10px] text-slate-400 tabular-nums">{liveRoomsForDisplay.length}</span>
             </div>
             <button
               onClick={() => setIsSetupLiveModalOpen(true)}
-              className="text-xs text-[#00F2FE] hover:underline font-bold flex items-center gap-1 cursor-pointer"
+              className="text-xs text-[#00F2FE] hover:underline font-bold flex items-center gap-1 cursor-pointer shrink-0"
             >
               <Radio className="w-3.5 h-3.5" />
               <span>ابدأ بثك</span>
             </button>
           </div>
 
-          {/* Horizontal Live Cards Carousel */}
-          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
-            {liveRooms.map((room) => (
-              <div
-                key={room.id}
-                onClick={() => joinLiveRoom(room.id)}
-                className="min-w-[200px] w-[200px] aspect-9/14 rounded-2xl overflow-hidden bg-slate-900 border border-white/10 hover:border-[#00F2FE]/50 transition-all relative group cursor-pointer shrink-0 shadow-lg"
+          <div className="flex items-center gap-2">
+            <div className="flex flex-1 rounded-full bg-white/5 border border-white/10 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setFollowingLiveOnly(false)}
+                aria-pressed={!followingLiveOnly}
+                className={`flex-1 rounded-full px-3 py-2 text-[11px] font-bold transition-colors ${!followingLiveOnly ? 'bg-neon-gradient text-white' : 'text-slate-400 hover:text-white'}`}
               >
-                <img
-                  src={room.coverUrl}
-                  alt={room.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30 flex flex-col justify-between p-3 text-right">
-                  {/* LIVE Badge */}
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center gap-1 shadow-md">
-                      <Radio className="w-2.5 h-2.5 animate-pulse" />
-                      LIVE
-                    </span>
-
-                    <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[9px] font-mono text-emerald-400">
-                      <Users className="w-2.5 h-2.5" />
-                      {room.viewersCount}
-                    </span>
-                  </div>
-
-                  {/* Room Details */}
-                  <div>
-                    <h4 className="text-[11px] font-bold text-white line-clamp-2 leading-tight mb-1.5">
-                      {room.title}
-                    </h4>
-                    <div className="flex items-center gap-1.5">
-                      <img
-                        src={room.host.avatar}
-                        alt=""
-                        className="w-5 h-5 rounded-full object-cover border border-[#00F2FE]"
-                      />
-                      <span className="text-[10px] text-slate-300 font-bold truncate">
-                        {room.host.name}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+                كل البثوث
+              </button>
+              <button
+                type="button"
+                onClick={() => setFollowingLiveOnly(true)}
+                aria-pressed={followingLiveOnly}
+                className={`flex-1 rounded-full px-3 py-2 text-[11px] font-bold transition-colors ${followingLiveOnly ? 'bg-neon-gradient text-white' : 'text-slate-400 hover:text-white'}`}
+              >
+                أتابعهم
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => void enableLiveAlerts()}
+              aria-pressed={liveAlertsEnabled}
+              title="تنبيهات بدء بث المبدعين الذين تتابعهم"
+              className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 transition-colors ${liveAlertsEnabled ? 'border-violet-300/50 bg-violet-400/15 text-violet-200' : 'border-white/10 bg-white/5 text-slate-300'}`}
+            >
+              <Bell className="w-4 h-4" />
+            </button>
           </div>
-        </div>
+
+          {liveRoomsForDisplay.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-6 text-center">
+              <Radio className="w-6 h-6 mx-auto mb-2 text-slate-500" />
+              <p className="text-xs font-semibold text-slate-300">
+                {followingLiveOnly
+                  ? 'لا يوجد بث مباشر حالياً من الحسابات التي تتابعها.'
+                  : normalizedQuery
+                    ? 'لا توجد بثوث تطابق البحث الحالي.'
+                    : 'لا توجد بثوث مباشرة متاحة الآن.'}
+              </p>
+              {followingLiveOnly && (
+                <button type="button" onClick={() => setFollowingLiveOnly(false)} className="mt-2 text-[11px] text-violet-300 hover:underline">
+                  عرض كل البثوث
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
+              {liveRoomsForDisplay.map((room) => (
+                <button
+                  type="button"
+                  key={room.id}
+                  onClick={() => joinLiveRoom(room.id)}
+                  aria-label={`مشاهدة بث ${room.host.name}: ${room.title}`}
+                  className="text-right min-w-[200px] w-[200px] aspect-9/14 rounded-2xl overflow-hidden bg-slate-900 border border-white/10 hover:border-[#00F2FE]/50 transition-all relative group cursor-pointer shrink-0 shadow-lg"
+                >
+                  <img src={room.coverUrl} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30" />
+                  <span className="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center gap-1">
+                    <Radio className="w-2.5 h-2.5 animate-pulse" /> LIVE
+                  </span>
+                  <span className="absolute top-3 left-3 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/60 text-[9px] font-mono text-emerald-300">
+                    <Users className="w-2.5 h-2.5" /> {room.viewersCount}
+                  </span>
+                  <span className="absolute bottom-3 inset-x-3 text-right">
+                    <span className="block text-[11px] font-bold text-white line-clamp-2 leading-tight mb-2">{room.title}</span>
+                    <span className="flex items-center gap-1.5">
+                      <img src={room.host.avatar} alt="" className="w-5 h-5 rounded-full object-cover border border-violet-300/60" />
+                      <span className="text-[10px] text-slate-200 font-bold truncate">{room.host.name}</span>
+                      {followedCreatorIds.has(room.host.id) && <span className="text-[9px] text-emerald-300">تتابعه</span>}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="text-[10px] text-slate-500">
+            تنبيهات البث تعمل أثناء فتح التطبيق عند السماح بإشعارات المتصفح، وتحترم إعداد إشعارات البث في حسابك.
+          </p>
+        </section>
 
         {TRENDING_TAGS.length > 0 && (
         <div className="space-y-3">
