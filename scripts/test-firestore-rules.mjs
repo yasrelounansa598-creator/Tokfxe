@@ -5,7 +5,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 
 const projectId = "demo-tokfxe";
 const rules = await readFile(new URL("../firestore.rules", import.meta.url), "utf8");
@@ -169,6 +169,76 @@ try {
       { isRead: true, recipientId: "another-user" },
     ),
   );
+
+  // Username validation must match the web and backend schemas, which allow dots.
+  const dottedUsernameDb = env.authenticatedContext("username-dot-user").firestore();
+  await assertSucceeds(setDoc(
+    doc(dottedUsernameDb, "usernames", "creator.name_7"),
+    {
+      uid: "username-dot-user",
+      username: "creator.name_7",
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+  ));
+  await assertFails(setDoc(
+    doc(dottedUsernameDb, "usernames", "creator-name"),
+    {
+      uid: "username-dot-user",
+      username: "creator-name",
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+  ));
+
+  // Conversation document IDs must be bound to their actual participants.
+  // A caller cannot create a document under another user's UID to exploit get access.
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const uid of ["conversation-attacker", "conversation-recipient", "conversation-other"]) {
+      await setDoc(doc(db, "users", uid), { uid, whoCanMessage: "everyone" });
+    }
+    await setDoc(doc(db, "conversations", "conversation-recipient_conversation-other"), {
+      participantIds: ["conversation-attacker", "conversation-other"],
+      createdAt: "2026-12-25T00:00:00.000Z",
+      updatedAt: "2026-12-25T00:00:00.000Z",
+      lastMessage: "private metadata",
+      lastMessageAt: "2026-12-25T00:00:00.000Z",
+      lastSenderId: "conversation-attacker",
+    });
+  });
+  const recipientDb = env.authenticatedContext("conversation-recipient").firestore();
+  await assertFails(getDoc(doc(
+    recipientDb,
+    "conversations",
+    "conversation-recipient_conversation-other",
+  )));
+
+  const attackerDb = env.authenticatedContext("conversation-attacker").firestore();
+  await assertSucceeds(getDoc(doc(
+    attackerDb,
+    "conversations",
+    "conversation-attacker_conversation-other",
+  )));
+  const attackerConversation = {
+    participantIds: ["conversation-attacker", "conversation-other"],
+    createdAt: "2026-12-25T00:00:00.000Z",
+    updatedAt: "2026-12-25T00:00:00.000Z",
+    lastMessage: "",
+    lastMessageAt: "2026-12-25T00:00:00.000Z",
+    lastSenderId: "conversation-attacker",
+  };
+  await assertFails(setDoc(
+    doc(attackerDb, "conversations", "conversation-recipient_conversation-attacker"),
+    attackerConversation,
+  ));
+  await assertSucceeds(setDoc(
+    doc(attackerDb, "conversations", "conversation-attacker_conversation-recipient"),
+    { ...attackerConversation, participantIds: ["conversation-attacker", "conversation-recipient"] },
+  ));
+  await assertSucceeds(getDoc(doc(
+    attackerDb,
+    "conversations",
+    "conversation-attacker_conversation-recipient",
+  )));
 
   // Signed media URLs may use the Cloudinary account configured for this deployment.
   // Do not pin Firestore authorization to one historical cloud name.
