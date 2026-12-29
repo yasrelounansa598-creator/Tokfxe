@@ -132,6 +132,16 @@ export const ProfileView: React.FC = () => {
     { views: 0, likes: 0, comments: 0 },
   );
 
+  const averageViews = analyticsPosts.length > 0
+    ? Math.round(analyticsTotals.views / analyticsPosts.length)
+    : 0;
+  const engagementRate = analyticsTotals.views > 0
+    ? ((analyticsTotals.likes + analyticsTotals.comments) / analyticsTotals.views) * 100
+    : 0;
+  const topAnalyticsPosts = [...analyticsPosts]
+    .sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0))
+    .slice(0, 3);
+
   // Edit form state
   const [name, setName] = useState(userProfile.name);
   const [username, setUsername] = useState(userProfile.username);
@@ -391,6 +401,34 @@ export const ProfileView: React.FC = () => {
               <div className="text-[10px] text-slate-400 mt-1">تعليقات</div>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-2 mt-2 text-center">
+            <div className="rounded-xl bg-black/20 p-2">
+              <div className="text-sm font-black font-mono tabular-nums">{averageViews.toLocaleString('ar-DZ')}</div>
+              <div className="text-[10px] text-slate-400 mt-1">متوسط المشاهدات لكل منشور</div>
+            </div>
+            <div className="rounded-xl bg-black/20 p-2">
+              <div className="text-sm font-black font-mono tabular-nums">{engagementRate.toFixed(1)}%</div>
+              <div className="text-[10px] text-slate-400 mt-1">معدل التفاعل من المشاهدات</div>
+            </div>
+          </div>
+          {topAnalyticsPosts.length > 0 && (
+            <div className="mt-3 space-y-2">
+              <div className="text-[11px] font-bold text-slate-300">أفضل منشوراتك حسب المشاهدات</div>
+              {topAnalyticsPosts.map((post, index) => (
+                <div key={post.postId} className="flex items-center gap-2 rounded-xl bg-black/20 p-2">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-black text-cyan-200">{index + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[11px] text-white">{post.caption || (post.mediaType === 'video' ? 'فيديو' : post.mediaType === 'image' ? 'صورة' : 'منشور')}</div>
+                    <div className="text-[9px] text-slate-500">{post.mediaType === 'video' ? 'فيديو' : post.mediaType === 'image' ? 'صورة' : 'نص'}</div>
+                  </div>
+                  <div className="shrink-0 text-left">
+                    <div className="text-xs font-bold font-mono tabular-nums">{(post.viewsCount || 0).toLocaleString('ar-DZ')}</div>
+                    <div className="text-[9px] text-slate-500">مشاهدة</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
