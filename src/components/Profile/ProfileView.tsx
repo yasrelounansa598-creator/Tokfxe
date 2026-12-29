@@ -161,8 +161,10 @@ export const ProfileView: React.FC = () => {
       ['sharesCount', 'المشاركات'],
     ] as const;
     const escapeCsv = (value: unknown) => {
-      const text = String(value ?? '');
-      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      const rawText = String(value ?? '');
+      // Neutralize spreadsheet formula injection from user-controlled text.
+      const text = /^[\\u0000-\\u0020]*[=+\\-@]/.test(rawText) ? `'${rawText}` : rawText;
+      return /[",\\r\\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     const rows = [
       columns.map(([, label]) => escapeCsv(label)).join(','),
