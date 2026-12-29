@@ -28,6 +28,7 @@ export const InboxView: React.FC = () => {
     setCurrentTab,
     sendDirectMessage,
     notifications,
+    markNotificationAsRead,
     showToast,
     startCall,
     callLogs,
@@ -125,6 +126,13 @@ export const InboxView: React.FC = () => {
     }
     return notification.type === activityFilter;
   });
+
+  const unreadFilteredNotifications = filteredNotifications.filter((notification) => !notification.isRead);
+
+  const markAllFilteredNotificationsAsRead = async () => {
+    if (unreadFilteredNotifications.length === 0) return;
+    await Promise.all(unreadFilteredNotifications.map((notification) => markNotificationAsRead(notification.id)));
+  };
 
   const getPartnerCreator = (user: {
     id: string;
@@ -533,8 +541,8 @@ export const InboxView: React.FC = () => {
           {/* Tab 3: Activity & Notifications */}
           {activeTab === 'activity' && (
             <div className="flex-1 overflow-y-auto no-scrollbar">
-              {/* Activity Filters */}
-              <div className="flex items-center gap-2 p-3 overflow-x-auto no-scrollbar border-b border-white/5">
+              {/* Activity Filters and read-state actions */}
+              <div className="space-y-2 p-3 border-b border-white/5">
                 {[
                   { label: 'الكل', key: 'all' },
                   { label: 'الإعجابات ❤️', key: 'like' },
@@ -554,6 +562,18 @@ export const InboxView: React.FC = () => {
                     {item.label}
                   </button>
                 ))}
+                {unreadFilteredNotifications.length > 0 && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[10px] text-slate-500">{unreadFilteredNotifications.length} غير مقروء</span>
+                    <button
+                      type="button"
+                      onClick={() => void markAllFilteredNotificationsAsRead()}
+                      className="text-[11px] font-bold text-violet-300 hover:text-white transition-colors"
+                    >
+                      تحديد الكل كمقروء
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Notification Items */}
@@ -585,9 +605,18 @@ export const InboxView: React.FC = () => {
                         <span className="font-bold">{notif.user.name}</span>{' '}
                         <span className="text-slate-300">{notif.text}</span>
                       </p>
-                      <span className="text-[10px] text-slate-500 font-mono mt-1 block">
-                        {notif.time}
-                      </span>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="text-[10px] text-slate-500 font-mono">{notif.time}</span>
+                        {!notif.isRead && (
+                          <button
+                            type="button"
+                            onClick={() => void markNotificationAsRead(notif.id)}
+                            className="text-[10px] text-violet-300 hover:text-white"
+                          >
+                            تحديد كمقروء
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {notif.type === 'gift' ? (
