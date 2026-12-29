@@ -199,16 +199,21 @@ try {
     "conversations",
     "conversation-attacker_conversation-other",
   )));
+  const attackerConversation = {
+    participantIds: ["conversation-attacker", "conversation-other"],
+    createdAt: "2026-12-25T00:00:00.000Z",
+    updatedAt: "2026-12-25T00:00:00.000Z",
+    lastMessage: "",
+    lastMessageAt: "2026-12-25T00:00:00.000Z",
+    lastSenderId: "conversation-attacker",
+  };
   await assertFails(setDoc(
-    doc(attackerDb, "conversations", "conversation-recipient_conversation-other"),
-    {
-      participantIds: ["conversation-attacker", "conversation-other"],
-      createdAt: "2026-12-25T00:00:00.000Z",
-      updatedAt: "2026-12-25T00:00:00.000Z",
-      lastMessage: "",
-      lastMessageAt: "2026-12-25T00:00:00.000Z",
-      lastSenderId: "conversation-attacker",
-    },
+    doc(attackerDb, "conversations", "conversation-recipient_conversation-attacker"),
+    attackerConversation,
+  ));
+  await assertSucceeds(setDoc(
+    doc(attackerDb, "conversations", "conversation-attacker_conversation-recipient"),
+    { ...attackerConversation, participantIds: ["conversation-attacker", "conversation-recipient"] },
   ));
   await assertSucceeds(getDoc(doc(
     attackerDb,
