@@ -588,7 +588,7 @@ service cloud.firestore {
         && conversationData.participantIds.hasAny([request.auth.uid]);
     }
 
-    function validConversationParticipants(data) {
+    function validConversationParticipants(conversationId, data) {
       return data.keys().hasOnly([
           'participantIds', 'createdAt', 'updatedAt',
           'lastMessage', 'lastMessageAt', 'lastSenderId'
@@ -599,6 +599,9 @@ service cloud.firestore {
         && data.participantIds[0] is string
         && data.participantIds[1] is string
         && data.participantIds[0] != data.participantIds[1]
+        // Bind the document path to the exact two participants; otherwise a caller
+        // could create a document whose ID grants an unrelated user get access.
+        && conversationId == data.participantIds[0] + '_' + data.participantIds[1]
         && exists(/databases/$(database)/documents/users/$(data.participantIds[0]))
         && exists(/databases/$(database)/documents/users/$(data.participantIds[1]))
         && canMessageUser(
@@ -615,12 +618,15 @@ service cloud.firestore {
     }
 
     match /conversations/{conversationId} {
-      // IDs are the two sorted UIDs joined with an underscore.
-      allow get: if isSignedIn() && conversationId.matches('^' + request.auth.uid + '_.*');
-      allow get: if isSignedIn() && conversationId.matches('.*_' + request.auth.uid + '$');
-      allow get: if isConversationParticipant(resource.data);
+      // Permit a caller to check whether a canonical conversation exists, but
+      // existing conversation documents are readable only by listed participants.
+      allow get: if isSignedIn()
+        && (
+          !exists(/databases/$(database)/documents/conversations/$(conversationId))
+          || isConversationParticipant(resource.data)
+        );
       allow list: if isConversationParticipant(resource.data);
-      allow create: if validConversationParticipants(request.resource.data);
+      allow create: if validConversationParticipants(conversationId, request.resource.data);
       allow update: if isConversationParticipant(resource.data)
         && request.resource.data.participantIds == resource.data.participantIds
         && request.resource.data.createdAt == resource.data.createdAt
