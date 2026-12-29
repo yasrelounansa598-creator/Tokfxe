@@ -23,6 +23,7 @@ import {
   Shield,
   Camera,
   Layers,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { VideoItem, StreamReplay } from '../../types';
@@ -141,6 +142,45 @@ export const ProfileView: React.FC = () => {
   const topAnalyticsPosts = [...analyticsPosts]
     .sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0))
     .slice(0, 3);
+
+  const handleExportAnalytics = () => {
+    if (!analyticsPosts.length) {
+      showToast('لا توجد بيانات إحصائية لتصديرها حالياً.');
+      return;
+    }
+
+    const columns = [
+      ['postId', 'معرّف المنشور'],
+      ['createdAt', 'تاريخ النشر'],
+      ['mediaType', 'نوع المنشور'],
+      ['caption', 'الوصف'],
+      ['visibility', 'الخصوصية'],
+      ['viewsCount', 'المشاهدات'],
+      ['likesCount', 'الإعجابات'],
+      ['commentsCount', 'التعليقات'],
+      ['sharesCount', 'المشاركات'],
+    ] as const;
+    const escapeCsv = (value: unknown) => {
+      const text = String(value ?? '');
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const rows = [
+      columns.map(([, label]) => escapeCsv(label)).join(','),
+      ...analyticsPosts.map((post) => columns.map(([key]) =>
+        escapeCsv(post[key] ?? (key === 'viewsCount' || key === 'sharesCount' ? 0 : ''))
+      ).join(',')),
+    ];
+    const blob = new Blob(['\\uFEFF', rows.join('\\r\\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `tokfxe-creator-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('تم تجهيز ملف إحصائيات منشوراتك للتنزيل.');
+  };
 
   // Edit form state
   const [name, setName] = useState(userProfile.name);
@@ -385,7 +425,19 @@ export const ProfileView: React.FC = () => {
         <section className="mx-4 mb-4 rounded-2xl border border-cyan-400/15 bg-cyan-400/[0.045] p-3">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-xs font-bold text-cyan-100">إحصاءات منشوراتك</h3>
-            <span className="text-[10px] text-slate-400">آخر {analyticsPosts.length} منشوراً · تحديث مباشر</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-slate-400">آخر {analyticsPosts.length} منشوراً · تحديث مباشر</span>
+              <button
+                type="button"
+                onClick={handleExportAnalytics}
+                disabled={analyticsPosts.length === 0}
+                className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/20 px-2 py-1 text-[10px] font-bold text-cyan-200 transition-colors hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"
+                aria-label="تصدير إحصائيات المنشورات بصيغة CSV"
+              >
+                <Download className="h-3 w-3" />
+                تصدير CSV
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-xl bg-black/20 p-2">
