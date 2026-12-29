@@ -6,6 +6,8 @@ on:
     paths:
       - "src/**"
       - "public/**"
+      - "android/**"
+      - "capacitor.config.json"
       - "package.json"
       - "bun.lock"
       - "package-lock.json"
@@ -20,6 +22,8 @@ on:
     paths:
       - "src/**"
       - "public/**"
+      - "android/**"
+      - "capacitor.config.json"
       - "package.json"
       - "bun.lock"
       - "package-lock.json"
@@ -41,7 +45,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build installable Android APK
+    name: Build and verify installable Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -80,6 +84,9 @@ jobs:
       - name: Install project dependencies
         run: npm ci
 
+      - name: Type-check web application
+        run: npm run lint
+
       - name: Build Tokfxe web application
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -90,16 +97,16 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: npm run build
 
-      # Build in a clean staging directory so the existing Android/Compose
-      # prototype in this repository remains untouched.
+      # Build in an isolated staging directory: the legacy Compose prototype
+      # remains untouched, while the APK packages the current React web app.
       - name: Create Capacitor Android wrapper
         run: |
           mkdir -p /tmp/tokfxe-capacitor
           cp -R dist /tmp/tokfxe-capacitor/dist
           cd /tmp/tokfxe-capacitor
           npm init -y
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
-          npx cap init "Tokfxe" "com.tokfxe.mobile" --web-dir dist
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init "Tok Fxe" "com.tokfxe.mobile" --web-dir dist
           npx cap add android
           npx cap sync android
 
@@ -110,14 +117,19 @@ jobs:
           p = Path("/tmp/tokfxe-capacitor/android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
           marker = '<uses-permission android:name="android.permission.INTERNET" />'
-          extra = marker + '''
-              <uses-permission android:name="android.permission.CAMERA" />
-              <uses-permission android:name="android.permission.RECORD_AUDIO" />
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-              <uses-feature android:name="android.hardware.camera" android:required="false" />
-          '''
-          if "android.permission.CAMERA" not in s:
-              s = s.replace(marker, extra)
+          if marker not in s:
+              raise SystemExit("Capacitor manifest is missing INTERNET permission")
+          permissions = [
+              '<uses-permission android:name="android.permission.CAMERA" />',
+              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+              '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
+          ]
+          for item in permissions:
+              if item not in s:
+                  s = s.replace(marker, marker + "\\n    " + item, 1)
           p.write_text(s)
           PY
 
@@ -127,10 +139,24 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
+      - name: Verify APK package and alignment
+        run: |
+          APK="/tmp/tokfxe-capacitor/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.tokfxe.mobile'"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+
+      - name: Prepare APK and checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/tokfxe-android-artifact"
+          cp /tmp/tokfxe-capacitor/android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/tokfxe-android-artifact/Tok-Fxe-Android-debug.apk"
+          cd "$RUNNER_TEMP/tokfxe-android-artifact"
+          sha256sum Tok-Fxe-Android-debug.apk > SHA256SUMS.txt
+
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tokfxe-Android-APK
-          path: /tmp/tokfxe-capacitor/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Tok-Fxe-Android-APK
+          path: ${{ runner.temp }}/tokfxe-android-artifact/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
