@@ -48,6 +48,7 @@ after(async () => {
 
 test('production web app renders and core guest navigation/auth validation work', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5_000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
@@ -57,17 +58,32 @@ test('production web app renders and core guest navigation/auth validation work'
 
   const explore = page.getByRole('button', { name: 'استكشف' });
   await explore.click();
-  await page.getByRole('button', { name: 'استكشف' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'استكشف' }).getAttribute('aria-current'), 'page');
+  assert.equal(await explore.getAttribute('aria-current'), 'page');
 
-  await page.getByRole('button', { name: 'الرئيسية' }).click();
-  await page.getByRole('button', { name: 'الرئيسية' }).waitFor();
+  const home = page.getByRole('button', { name: 'الرئيسية' });
+  await home.click();
+  assert.equal(await home.getAttribute('aria-current'), 'page');
 
   await page.getByRole('button', { name: 'صفحتي' }).click();
   await page.getByText('تسجيل الدخول إلى Tok Fxe').waitFor();
 
-  await page.locator('form').first().locator('button[type="submit"]').click();
-  await page.getByText('يرجى إدخال عنوان بريد إلكتروني صالح.').waitFor();
+  // The email field uses native HTML required/type=email validation. A real
+  // click is blocked by the browser before React's submit handler runs.
+  const email = page.locator('form input[type="email"]').first();
+  const submit = page.locator('form').first().locator('button[type="submit"]');
+  await submit.click();
+  assert.equal(
+    await email.evaluate((element) => element.validity.valueMissing),
+    true,
+    'empty email should be blocked by native required-field validation',
+  );
+
+  await email.fill('not-an-email');
+  assert.equal(
+    await email.evaluate((element) => element.validity.typeMismatch),
+    true,
+    'malformed email should be blocked by native email validation',
+  );
 
   assert.deepEqual(pageErrors, [], 'the page should not emit uncaught JavaScript errors');
   await page.close();
