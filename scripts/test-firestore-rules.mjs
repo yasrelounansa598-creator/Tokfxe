@@ -170,6 +170,25 @@ try {
     ),
   );
 
+  // Username validation must match the web and backend schemas, which allow dots.
+  const dottedUsernameDb = env.authenticatedContext("username-dot-user").firestore();
+  await assertSucceeds(setDoc(
+    doc(dottedUsernameDb, "usernames", "creator.name_7"),
+    {
+      uid: "username-dot-user",
+      username: "creator.name_7",
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+  ));
+  await assertFails(setDoc(
+    doc(dottedUsernameDb, "usernames", "creator-name"),
+    {
+      uid: "username-dot-user",
+      username: "creator-name",
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+  ));
+
   // Conversation document IDs must be bound to their actual participants.
   // A caller cannot create a document under another user's UID to exploit get access.
   await env.withSecurityRulesDisabled(async (context) => {
