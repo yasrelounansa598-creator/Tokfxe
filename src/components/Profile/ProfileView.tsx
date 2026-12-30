@@ -164,7 +164,7 @@ export const ProfileView: React.FC = () => {
       const rawText = String(value ?? '');
       // Neutralize spreadsheet formula injection from user-controlled text.
       const text = /^[\u0000-\u0020]*[=+\-@]/.test(rawText) ? `'${rawText}` : rawText;
-      return /[",\\r\\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     const rows = [
       columns.map(([, label]) => escapeCsv(label)).join(','),
