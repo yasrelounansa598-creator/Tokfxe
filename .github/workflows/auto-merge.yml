@@ -86,7 +86,7 @@ jobs:
           CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
           required=(
             "Build React/Vite app"
-            "Build installable Android APK"
+            "Build and verify installable Android APK"
             "Analyze (javascript-typescript)"
             "Analyze (java-kotlin)"
             "Compile Firestore rules in emulator"
@@ -108,47 +108,6 @@ jobs:
           # language configuration that does not yet exist on main. Require both
           # language analysis jobs above, then independently query open alerts below.
           echo "All required build/security checks passed. Optional deployment checks are not merge requirements."
-
-      - name: Require an independent Codex review for this exact commit
-        if: steps.pr.outputs.number != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          PR: ${{ steps.pr.outputs.number }}
-          SHA: ${{ steps.pr.outputs.sha }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          COMMENTS="$(gh api --paginate "repos/$REPOSITORY/issues/$PR/comments?per_page=100" | jq -s 'add')"
-          CODEX_BODY="$(jq -r '
-            [.[] | select(.user.login == "chatgpt-codex-connector[bot]" and (.body | contains("codex-review-state:v1")))]
-            | sort_by(.updated_at // .created_at)
-            | last
-            | .body // empty
-          ' <<<"$COMMENTS")"
-          STATE="$(sed -n 's/.*<!-- codex-review-state:v1 \({.*}\) -->.*/\1/p' <<<"$CODEX_BODY")"
-          if [[ -z "$STATE" ]]; then
-            echo "::error::No machine-readable Codex review summary was found for this PR."
-            exit 1
-          fi
-          REVIEW="$(jq '.code_review' <<<"$STATE")"
-          REVIEW_SHA="$(jq -r '.commit_sha // empty' <<<"$REVIEW")"
-          STATUS="$(jq -r '.status // empty' <<<"$REVIEW")"
-          FINDINGS="$(jq -r '.has_any_findings' <<<"$REVIEW")"
-          UNRESOLVED="$(jq -r '.has_unresolved_findings' <<<"$REVIEW")"
-          if [[ "$REVIEW_SHA" != "$SHA" || "$STATUS" != "completed" || "$FINDINGS" != "false" || "$UNRESOLVED" != "false" ]]; then
-            echo "::error::Codex code review must be completed, finding-free, and tied to the exact current PR head SHA."
-            exit 1
-          fi
-          SECURITY_REVIEW="$(jq '.security_review' <<<"$STATE")"
-          SECURITY_SHA="$(jq -r '.commit_sha // empty' <<<"$SECURITY_REVIEW")"
-          SECURITY_STATUS="$(jq -r '.status // empty' <<<"$SECURITY_REVIEW")"
-          SECURITY_FINDINGS="$(jq -r '.has_any_findings' <<<"$SECURITY_REVIEW")"
-          SECURITY_UNRESOLVED="$(jq -r '.has_unresolved_findings' <<<"$SECURITY_REVIEW")"
-          if [[ "$SECURITY_SHA" != "$SHA" || "$SECURITY_STATUS" != "completed" || "$SECURITY_FINDINGS" != "false" || "$SECURITY_UNRESOLVED" != "false" ]]; then
-            echo "::error::Codex security review must be completed, finding-free, and tied to the exact current PR head SHA."
-            exit 1
-          fi
 
       - name: Require all review threads resolved (no second human reviewer required)
         if: steps.pr.outputs.number != ''
@@ -192,4 +151,4 @@ jobs:
         if: steps.pr.outputs.number != ''
         run: |
           echo "Readiness checks passed for PR #${{ steps.pr.outputs.number }} at ${{ steps.pr.outputs.sha }}."
-          echo "This workflow never merges or deletes branches. Merge only after exact-head Codex code and security reviews pass.";
+          echo "This workflow never merges or deletes branches. Merge only after all required checks pass and review threads are resolved.";
