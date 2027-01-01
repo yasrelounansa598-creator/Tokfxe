@@ -86,7 +86,7 @@ jobs:
           CHECKS="$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?per_page=100")"
           required=(
             "Build React/Vite app"
-            "Build installable Android APK"
+            "Build and verify installable Android APK"
             "Analyze (javascript-typescript)"
             "Analyze (java-kotlin)"
             "Compile Firestore rules in emulator"
@@ -192,4 +192,4 @@ jobs:
         if: steps.pr.outputs.number != ''
         run: |
           echo "Readiness checks passed for PR #${{ steps.pr.outputs.number }} at ${{ steps.pr.outputs.sha }}."
-          echo "This workflow never merges or deletes branches. Merge only after exact-head Codex code and security reviews pass.";
+          echo "This workflow never merges or deletes branches. Merge only after all required checks pass and review threads are resolved.";
